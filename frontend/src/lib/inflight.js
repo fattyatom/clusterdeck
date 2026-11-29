@@ -29,9 +29,43 @@ export function waitText(row) {
   }
 }
 
-export function change(row) {
+const DIGEST = /sha256:([0-9a-f]{7})[0-9a-f]{5,}/gi;
+
+export function shortTag(text) {
+  return text ? String(text).replace(DIGEST, "$1") : text;
+}
+
+function fullChange(row) {
   if (row.from && row.to) return `${row.from} → ${row.to}`;
   return row.to || row.from || "–";
+}
+
+export function change(row) {
+  return shortTag(fullChange(row));
+}
+
+export function changeTitle(row) {
+  const full = fullChange(row);
+  return full === change(row) ? "" : full;
+}
+
+const GATE_MARKS = { success: "✓", failure: "✗", unknown: "?" };
+
+function gate(label, state, detail) {
+  const title = [`${label}: ${state}`, detail].filter(Boolean).join(" · ");
+  return { text: `${label} ${GATE_MARKS[state] ?? state}`, tone: stateTone(state), title };
+}
+
+export function gates(row) {
+  const out = [];
+  if (row.health && row.health !== "merged" && row.health !== row.argo?.health) out.push(gate("health", row.health, row.health_detail));
+  if (row.ci && row.ci !== "merged") out.push(gate("CI", row.ci, row.ci_detail));
+  for (const [label, s] of [["soak", row.soak_remaining_s], ["watch", row.watch_remaining_s]]) {
+    if (s == null) continue;
+    const d = fmtDuration(s);
+    out.push({ text: `${label} ${d}`, tone: d === "done" ? "muted" : "info", title: d === "done" ? `${label} window done` : `${label}: ${d} left` });
+  }
+  return out;
 }
 
 const STATE_TONES = { success: "good", pending: "info", failure: "bad", unknown: "muted", merged: "muted" };

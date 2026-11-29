@@ -210,3 +210,13 @@ select { font: inherit; padding: 5px 8px; border-radius: 6px; border: 1px solid 
   .log-line { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .log-line .log-lvl { display: none; }
 }
+.nowrap { white-space: nowrap; }
+.inflight table { min-width: 1000px; }
+.inflight td { vertical-align: middle; }
+.inflight td.app { width: 24%; min-width: 190px; max-width: 0; }
+.inflight td.change { min-width: 9em; }
+.inflight td.gates { min-width: 190px; }
+.inflight td.argo-cell { min-width: 170px; }
+.inflight td.app .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clamp1 { -webkit-line-clamp: 1; line-clamp: 1; }
+.inflight td .chips { gap: 4px; }
