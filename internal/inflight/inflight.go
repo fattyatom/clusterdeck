@@ -42,7 +42,6 @@ const (
 const (
 	KindPromotion = "promotion"
 	KindRollback  = "rollback"
-	KindDeploy    = "deploy"
 	KindSync      = "sync"
 
 	WaitSoak   = "soak"
@@ -100,21 +99,16 @@ type ArgoLister interface {
 	ArgoApplications(ctx context.Context) ([]kube.ArgoApplication, error)
 }
 
-type DeploySource interface {
-	Deploys(ctx context.Context) ([]Row, error)
-}
-
 type Service struct {
-	GitHub  GitHub
-	Argo    ArgoLister
-	Deploys DeploySource
-	Owner   string
-	Repo    string
-	Branch  string
-	Soak    time.Duration
-	Watch   time.Duration
-	TTL     time.Duration
-	Now     func() time.Time
+	GitHub GitHub
+	Argo   ArgoLister
+	Owner  string
+	Repo   string
+	Branch string
+	Soak   time.Duration
+	Watch  time.Duration
+	TTL    time.Duration
+	Now    func() time.Time
 
 	mu       sync.Mutex
 	cached   *Report
@@ -183,14 +177,6 @@ func (s *Service) build(ctx context.Context, now time.Time) *Report {
 	rep.Rows = append(rep.Rows, s.openRows(ctx, now, argoByName, &n)...)
 	rep.Rows = append(rep.Rows, s.mergedRows(ctx, now, argoByName, &n)...)
 	rep.Rows = append(rep.Rows, argoRows(apps)...)
-
-	if s.Deploys == nil {
-		n.add("Dokploy deploys are not shown: no deploy source is configured.")
-	} else if rows, err := s.Deploys.Deploys(ctx); err != nil {
-		n.add("Dokploy deploys could not be read: " + err.Error())
-	} else {
-		rep.Rows = append(rep.Rows, rows...)
-	}
 
 	sortRows(rep.Rows)
 	rep.Notices = n.list

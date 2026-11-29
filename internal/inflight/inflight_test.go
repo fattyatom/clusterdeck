@@ -302,37 +302,9 @@ func TestPullsForbiddenStillShowsArgo(t *testing.T) {
 	}
 }
 
-func TestDokployNotice(t *testing.T) {
+func TestNoNoticesWhenEverySourceAnswers(t *testing.T) {
 	rep, _ := service(baseAPI(), nil).Report(context.Background())
-	if !strings.Contains(strings.Join(rep.Notices, "\n"), "Dokploy deploys are not shown") {
-		t.Fatalf("notices = %v", rep.Notices)
-	}
-}
-
-type fakeDeploys struct{ err error }
-
-func (f fakeDeploys) Deploys(context.Context) ([]Row, error) {
-	if f.err != nil {
-		return nil, f.err
-	}
-	return []Row{{App: "pocket-id", Env: "testing", Kind: KindDeploy, WaitingOn: WaitHealth}}, nil
-}
-
-func TestDeploySource(t *testing.T) {
-	s := service(baseAPI(), nil)
-	s.Deploys = fakeDeploys{}
-	rep, _ := s.Report(context.Background())
-	found := false
-	for _, r := range rep.Rows {
-		found = found || r.Kind == KindDeploy
-	}
-	if !found || strings.Contains(strings.Join(rep.Notices, "\n"), "Dokploy") {
-		t.Fatalf("rows = %+v notices = %v", rep.Rows, rep.Notices)
-	}
-	s = service(baseAPI(), nil)
-	s.Deploys = fakeDeploys{err: errors.New("boom")}
-	rep, _ = s.Report(context.Background())
-	if !strings.Contains(strings.Join(rep.Notices, "\n"), "Dokploy deploys could not be read: boom") {
+	if len(rep.Notices) != 0 {
 		t.Fatalf("notices = %v", rep.Notices)
 	}
 }

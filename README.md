@@ -285,9 +285,6 @@ the health and CI columns also **Commit statuses: read** and **Actions: read**.
 Without the last two the rows stay, the column shows `unknown`, and the page
 names the missing permission.
 
-Deploys that no Argo CD application tracks (Dokploy, plain compose) have no
-source yet; the page says so.
-
 ## Metrics
 
 | `metrics.provider` | Needs | Metrics used |

@@ -299,7 +299,7 @@ func (demoInFlight) Report(context.Context) (*inflight.Report, error) {
 	secs := func(d time.Duration) *int64 { v := int64(d / time.Second); return &v }
 	return &inflight.Report{
 		GeneratedAt: now, SoakSeconds: 3600, WatchSeconds: 3600,
-		Notices: []string{inflight.MissingActions + ": grant it to the GitHub App and accept the new permissions on the installation.", "Dokploy deploys are not shown: no deploy source is configured."},
+		Notices: []string{inflight.MissingActions + ": grant it to the GitHub App and accept the new permissions on the installation."},
 		Rows: []inflight.Row{
 			{App: "shop", Env: "testing", Kind: inflight.KindSync, To: "3f2a9c1", Health: "Progressing", Argo: &inflight.Argo{Application: "shop-testing", Sync: "OutOfSync", Health: "Progressing", Revision: "3f2a9c1e5b7d"}, WaitingOn: inflight.WaitSync, Since: ago(time.Minute)},
 			{App: "photos", Env: "production", Kind: inflight.KindPromotion, PR: 412, URL: "https://github.com/example/infra/pull/412", Title: "promote(pin): photos 2.4.0 → 2.4.1", From: "2.4.0", To: "2.4.1", Health: "success", CI: "unknown", SoakRemainingS: secs(0), WaitingOn: inflight.WaitCI, Since: ago(12 * time.Minute), Notes: []string{inflight.MissingActions}},
