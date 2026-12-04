@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fmtBytes, fmtCores, fmtValue, fmtAgo, pct, tone, bounds, linePath, parseRoute, appHref, shortRev, autoRollbackText, linkify, envOf, appGroup, groupApps, matchesApp } from "./format.js";
+import { fmtBytes, fmtCores, fmtValue, fmtAgo, pct, tone, bounds, linePath, parseRoute, appHref, shortRev, autoRollbackText, linkify, envOf, appGroup, groupApps, matchesApp, pointAt, seriesStats, panelTarget } from "./format.js";
 
 test("fmtBytes picks a binary unit", () => {
   assert.equal(fmtBytes(512), "512 B");
@@ -119,4 +119,25 @@ test("matchesApp needs every word to appear somewhere on the card", () => {
   assert.equal(matchesApp(a, "sure worker"), true);
   assert.equal(matchesApp(a, "sure redis"), false);
   assert.equal(matchesApp(a, "nextexplorer"), false);
+});
+
+test("pointAt finds the nearest point", () => {
+  const pts = [{ t: 0, v: 1 }, { t: 10, v: 2 }, { t: 20, v: 3 }];
+  assert.equal(pointAt(pts, -5).v, 1);
+  assert.equal(pointAt(pts, 4).v, 1);
+  assert.equal(pointAt(pts, 5).v, 1);
+  assert.equal(pointAt(pts, 6).v, 2);
+  assert.equal(pointAt(pts, 19).v, 3);
+  assert.equal(pointAt(pts, 99).v, 3);
+  assert.equal(pointAt([], 3), null);
+});
+
+test("seriesStats sums up a series", () => {
+  assert.deepEqual(seriesStats([{ t: 0, v: 2 }, { t: 1, v: 6 }, { t: 2, v: 4 }]), { latest: 4, avg: 4, peak: 6 });
+  assert.deepEqual(seriesStats([]), { latest: null, avg: null, peak: null });
+});
+
+test("panelTarget reads the label kind from a panel id", () => {
+  assert.equal(panelTarget("node_cpu"), "node");
+  assert.equal(panelTarget("namespace_restarts"), "namespace");
 });
