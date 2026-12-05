@@ -1,0 +1,52 @@
+// Shared e2e fixtures. Every spec imports { test, expect } from here, never
+// from @playwright/test directly, so these guards apply to every flow:
+//
+//   - any uncaught page error or console.error fails the test
+//   - any /api response >= 400 fails the test, unless the test calls
+//     allowApiErrors() first because the error is the behavior under test
+//
+// That turns "the page silently broke" into a red build without a reviewer
+// having to look at a screenshot.
+import { test as base, expect } from "@playwright/test";
+
+export const test = base.extend({
+  guard: [
+    async ({ page }, use) => {
+      const problems = [];
+      const state = { allowApi: false };
+      page.on("pageerror", (e) => problems.push(`page error: ${e.message}`));
+      page.on("console", (m) => m.type() === "error" && problems.push(`console.error: ${m.text()}`));
+      page.on("response", (r) => {
+        const url = new URL(r.url());
+        if (url.pathname.startsWith("/api/") && r.status() >= 400 && !state.allowApi) {
+          problems.push(`${r.request().method()} ${url.pathname} -> ${r.status()}`);
+        }
+      });
+      await use(state);
+      expect(problems, "the page logged errors or an API call failed").toEqual([]);
+    },
+    { auto: true },
+  ],
+  allowApiErrors: async ({ guard }, use) => {
+    await use(() => (guard.allowApi = true));
+  },
+});
+
+export { expect };
+
+// dialog returns an open <dialog> by its exact title.
+export function dialog(page, title) {
+  return page.getByRole("dialog", { name: title, exact: true });
+}
+
+// answer clicks a button in the in-page confirmation (lib/notify.svelte.js ask())
+// after checking it asks the expected question.
+export async function answer(page, { title, text, button }) {
+  const d = dialog(page, title);
+  await expect(d).toBeVisible();
+  if (text) await expect(d).toContainText(text);
+  const btn = d.getByRole("button", { name: button, exact: true });
+  await btn.click();
+  // The result dialog can reuse the title (act("Run now", ...)), so wait for the button, not the title.
+  await expect(btn).toBeHidden();
+}

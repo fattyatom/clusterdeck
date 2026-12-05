@@ -250,19 +250,29 @@ func main() {
 		log.Fatal(err)
 	}
 	cluster.Git = &demoGit{}
-	h := server.New(demoLogs{cluster}, wave{}, server.Options{
-		ClusterName: "demo-cluster", AuthHeader: "X-Forwarded-Email", ActionsEnabled: true, AutoRollback: true, GitRollback: true,
-		Static: web.FS(), Logger: slog.New(slog.NewTextHandler(os.Stderr, nil)), InFlight: demoInFlight{},
-	})
+	handler := func(actions bool) http.Handler {
+		h := server.New(demoLogs{cluster}, wave{}, server.Options{
+			ClusterName: "demo-cluster", AuthHeader: "X-Forwarded-Email", ActionsEnabled: actions, AutoRollback: true, GitRollback: true,
+			Static: web.FS(), Logger: slog.New(slog.NewTextHandler(os.Stderr, nil)), InFlight: demoInFlight{},
+		})
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			r.Header.Set("X-Forwarded-Email", "demo@example.com")
+			h.ServeHTTP(w, r)
+		})
+	}
 	addr := ":8099"
 	if v := os.Getenv("LISTEN_ADDR"); v != "" {
 		addr = v
 	}
+	// READONLY_LISTEN_ADDR serves the same fake cluster with actions off (used by e2e).
+	if ro := os.Getenv("READONLY_LISTEN_ADDR"); ro != "" {
+		go func() {
+			log.Printf("read-only demo on %s", ro)
+			log.Fatal(http.ListenAndServe(ro, handler(false)))
+		}()
+	}
 	log.Printf("demo on %s", addr)
-	log.Fatal(http.ListenAndServe(addr, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Header.Set("X-Forwarded-Email", "demo@example.com")
-		h.ServeHTTP(w, r)
-	})))
+	log.Fatal(http.ListenAndServe(addr, handler(true)))
 }
 
 type demoLogs struct{ *kube.Client }

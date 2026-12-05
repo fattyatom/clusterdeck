@@ -1,0 +1,78 @@
+---
+name: go-backend
+description: How to change and test the clusterdeck Go backend (internal/, cmd/): package layout, fakes for Kubernetes, GitHub and metrics, table-driven tests, HTTP handler tests, and the safety rules for actions. Use with the tdd skill for any Go change.
+---
+
+# Go backend
+
+Read `tdd` first; this skill is the Go half of its inner loop.
+
+## Layout
+
+| Package | Owns | Test seam |
+|---|---|---|
+| `internal/server` | HTTP routes, auth, CSRF header, action audit log, JSON errors | `Cluster`, `InFlight`, `metrics.Provider` interfaces; `newServer()` and `do()` helpers in `server_test.go` with `fakeCluster` |
+| `internal/kube` | reading the cluster, rollouts, rollback, backups, restore, logs | `k8s.io/client-go/kubernetes/fake` and `dynamic/fake` clientsets |
+| `internal/gitops` | GitHub App auth, rollback pull requests | `httptest.NewServer` standing in for the GitHub API |
+| `internal/metrics` | SigNoz and Prometheus queries | `httptest.NewServer` |
+| `internal/inflight` | promotions, soak and watch windows | fakes of its GitHub and Argo readers |
+| `internal/auth`, `internal/config` | OIDC and env config | `httptest`, `t.Setenv` |
+| `cmd/clusterdeck` | wiring only, no logic | covered through the packages it wires |
+| `hack/demo` | the fake cluster the UI and e2e run against | e2e specs |
+
+New logic goes in an `internal/` package behind a small interface, never
+in `cmd/` or a handler body.
+
+## Writing the test first
+
+- **Table-driven** for anything with more than two cases:
+  ```go
+  for _, tc := range []struct{ name string; in X; want Y; wantErr error }{...} {
+      t.Run(tc.name, func(t *testing.T) { ... })
+  }
+  ```
+- Name the test after the behavior, not the function:
+  `TestRunRestoreRefusesWrongConfirmation`, not `TestRunRestore2`.
+- Failure messages state got and want and the input: `t.Fatalf("Health(%v) = %q, want %q", in, got, tc.want)`.
+- Use `errors.Is` against exported sentinel errors (`kube.ErrInvalid`,
+  `metrics.ErrUnknownPanel`), not string matching.
+- Time: pass `now` in or use fixed times; never `time.Sleep` in tests.
+- No network and no real cluster. Fakes only: `fake.NewSimpleClientset(objs...)`,
+  `dynamicfake.NewSimpleDynamicClientWithCustomListKinds`, `httptest.NewServer`.
+  Use reactors (`cs.PrependReactor`) to inject API errors.
+- Assert side effects on the fake (what was created or patched), not just the
+  return value.
+
+## A new or changed endpoint
+
+Every route needs a handler test in `internal/server/server_test.go` that
+covers all of these that apply:
+1. Happy path: status and JSON body.
+2. **No identity** gives 401 and **not allowed** gives 403 (`AllowedUsers`).
+3. For `POST` actions: **refused when `ActionsEnabled` is false**, refused
+   without the `X-Requested-With: clusterdeck` header, and the fake records
+   **no** side effect in either case.
+4. The action writes an audit log line with user, action and path (check the
+   `logs` buffer from `newServer`).
+5. Bad input gives 400 with a JSON `error`, and domain errors map to the right
+   status through `s.fail`.
+6. The user from the auth header reaches the domain call (`"by me@example.com"`).
+
+Then add the fake method to `fakeCluster`, and add realistic data to
+`hack/demo/main.go` so the UI and e2e can exercise it (`e2e` skill).
+
+## Safety rules (the review checklist reviewers no longer do by hand)
+
+- Anything that mutates the cluster or GitHub is a `POST` behind `s.action`,
+  off unless `ActionsEnabled`. Tests prove the off state.
+- Destructive operations need an explicit confirmation value checked in the
+  domain package (see `RunRestore`), tested with a wrong value.
+- Never log secrets or tokens; log user, action, target.
+- Errors returned to the browser are short and contain no stack traces or
+  internal hostnames.
+
+## Done
+
+`go test ./internal/<pkg>/ -count=1` green, then `./hack/test.sh`: gofmt,
+vet, and coverage of at least 80% for every `internal/` package. CI also runs
+`go test -race ./...`. If you touched goroutines, run it locally too.

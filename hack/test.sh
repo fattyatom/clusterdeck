@@ -1,10 +1,37 @@
 #!/usr/bin/env bash
-# The one command that says whether the repo is green. Mirrors CI (minus helm).
+# The one command that says whether the repo is green. CI runs the same steps.
+#
+#   ./hack/test.sh            everything: format, vet, unit + coverage floors, build, e2e
+#   ./hack/test.sh --unit     skip the browser (fast inner loop; never the definition of done)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+GO_COVERAGE_FLOOR=${GO_COVERAGE_FLOOR:-80}   # percent, per internal/ package
+step() { printf '\n== %s\n' "$*"; }
+
+step "governance rules"
+./hack/check-tests-changed_test.sh >/dev/null
+
+step "gofmt"
 unformatted=$(gofmt -l .)
 if [ -n "$unformatted" ]; then echo "gofmt needed:"; echo "$unformatted"; exit 1; fi
+
+step "go vet"
 go vet ./...
-go test ./...
-(cd frontend && npm test --silent)
+
+step "go test (coverage floor ${GO_COVERAGE_FLOOR}% per package)"
+go build ./...
+out=$(go test -count=1 -cover ./internal/... 2>&1) || { echo "$out"; exit 1; }
+echo "$out"
+low=$(echo "$out" | awk -v floor="$GO_COVERAGE_FLOOR" '
+  /^ok/ && /coverage:/ { for (i = 1; i <= NF; i++) if ($i == "coverage:") { pct = $(i + 1); sub("%", "", pct); if (pct + 0 < floor) print $2 " " pct "%" } }
+  /no test files/ { print $2 " has no tests" }')
+if [ -n "$low" ]; then echo "below the ${GO_COVERAGE_FLOOR}% coverage floor:"; echo "$low"; exit 1; fi
+
+step "frontend unit tests (coverage floor)"
+(cd frontend && npm run --silent test:coverage)
+
+[ "${1:-}" = "--unit" ] && { echo; echo "unit green (e2e skipped: run ./hack/test.sh before finishing)"; exit 0; }
+
+step "frontend e2e (builds the UI, runs hack/demo)"
+(cd frontend && npx playwright test)

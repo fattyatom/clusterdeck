@@ -5,9 +5,12 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build && touch ../web/dist/.gitkeep",
-    "test": "node --test src/lib/*.test.js"
+    "test": "node --test src/lib/*.test.js",
+    "e2e": "playwright test",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-exclude=src/lib/*.test.js --test-coverage-lines=90 --test-coverage-branches=85 --test-coverage-functions=90 src/lib/*.test.js"
   },
   "devDependencies": {
+    "@playwright/test": "1.63.0",
     "@sveltejs/vite-plugin-svelte": "7.3.1",
     "svelte": "5.57.3",
     "vite": "8.3.6"

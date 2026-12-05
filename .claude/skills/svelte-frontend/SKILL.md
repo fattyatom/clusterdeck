@@ -1,0 +1,74 @@
+---
+name: svelte-frontend
+description: How to change and test the clusterdeck Svelte 5 frontend (frontend/src): thin components, logic in lib/ with node:test unit tests, accessible markup that e2e tests can target, and how API calls and confirmations work. Use with the tdd skill for any frontend change.
+---
+
+# Svelte frontend
+
+Read `tdd` first. A UI change is two loops: an e2e spec for the flow (`e2e`
+skill) and unit tests for the logic behind it (here).
+
+## Layout
+
+- `src/App.svelte`: header, tab nav, hash router (`parseRoute` in `lib/format.js`),
+  the shared result and confirm dialogs.
+- `src/views/*.svelte`: one per tab (`Overview`, `Apps`, `AppDetail`, `InFlight`,
+  `Backups`, `Load`).
+- `src/components/*.svelte`: `Modal` (native `<dialog>`), `DataTable`, `Chart`,
+  `LogViewer`, `Badge`, `UsageBar`.
+- `src/lib/*.js`: all logic, each with a `*.test.js` beside it.
+  - `api.js`: `api(path)` and `post(path, body)`. They always send
+    `X-Requested-With: clusterdeck`, throw on errors, and send the user to login on 401.
+  - `notify.svelte.js`: `ask(title, text, label)` for confirmations and
+    `act(label, fn)` to run an action and show its result. Never use
+    `window.confirm` or `alert`.
+  - `format.js`, `inflight.js`, `logs.js`: pure formatting and decisions.
+
+## Keep `.svelte` files thin
+
+If an expression in a template has a branch, arithmetic, string building or a
+lookup table, move it to a function in `lib/` and unit-test it there first.
+Components wire state to markup; `lib/` decides. This keeps most behavior in
+fast unit tests and leaves the e2e suite for flows.
+
+## Unit tests (`node:test`)
+
+```js
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { waitText } from "./inflight.js";
+
+test("waitText names the remaining window", () => {
+  assert.equal(waitText({ waiting_on: "soak", soak_remaining_s: 600 }), "soak · 10m left");
+  assert.equal(waitText({}), "–");          // the empty case is always on the test list
+});
+```
+- One behavior per `test(...)`, named as a sentence.
+- Cover empty, null or missing fields, and error inputs. API payloads use
+  optional fields freely.
+- No DOM and no fetch in `lib/` tests. If logic needs `fetch`, pass it in or
+  test the pure part (see `loginTarget` in `api.js`).
+- Run: `cd frontend && npm test`. With coverage floors (lines 90, branches 85,
+  functions 90): `npm run test:coverage`.
+
+## Markup e2e can rely on
+
+E2E specs find elements by role and accessible name, so accessible markup is
+part of the contract:
+- Real `<button>` for actions and `<a href>` for navigation, with visible text
+  or `aria-label`.
+- Toggles carry `aria-pressed`; groups of toggles have `role="group"` and an
+  `aria-label` (see the Load time range and the log severity chips).
+- Inputs have a `<label for>` or `aria-label`.
+- Dialogs use `Modal`, whose title becomes the dialog's accessible name.
+- Tables use `DataTable` so rows and cells have roles.
+- When you rename visible text, update the e2e spec in the same change: the
+  text is what users see, so the spec is right to depend on it.
+
+Fix Svelte a11y warnings you introduce (`npm run build` prints them).
+
+## Done
+
+Unit tests for the new `lib/` logic, an e2e spec for the flow, then
+`./hack/test.sh` green. For a visual change, also look at it: run
+`make demo` and open `http://localhost:8099`, or take a Playwright screenshot.
