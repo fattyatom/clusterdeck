@@ -18,7 +18,8 @@ Every change follows red → green → refactor. No exceptions.
 2. **Green.** Write the least code that makes the test pass.
 3. **Refactor.** Clean up with the tests still passing.
 4. **Repeat** for the next behavior.
-5. **Done** only when `./hack/test.sh` passes (gofmt, vet, Go tests, frontend tests).
+5. **Done** only when `./hack/test.sh` passes (gofmt, vet, Go tests, frontend tests,
+   frontend build).
    If it fails, fix and rerun. Loop until green.
 
 Rules:
