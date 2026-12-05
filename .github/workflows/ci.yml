@@ -15,6 +15,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the PR governance check diffs against the base branch
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -25,14 +27,23 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci --no-audit --no-fund
         working-directory: frontend
-      - run: npm test
+      - run: npx playwright install --with-deps chromium
         working-directory: frontend
-      - run: npm run build
-        working-directory: frontend
-      - name: gofmt
-        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
-      - run: go vet ./...
+      - name: every code change carries the test that covers it
+        if: github.event_name == 'pull_request'
+        run: git diff --name-only "origin/${{ github.base_ref }}...HEAD" | ./hack/check-tests-changed.sh
+      # The same gate Claude must pass locally: format, vet, unit tests with
+      # coverage floors, UI build, and Playwright e2e against hack/demo.
+      - run: ./hack/test.sh
       - run: go test -race ./...
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+          retention-days: 14
       - uses: azure/setup-helm@v4
       - run: helm lint deploy/helm/clusterdeck
       - run: helm template t deploy/helm/clusterdeck --set actions.enabled=true --set auth.header=X-Forwarded-Email > /dev/null

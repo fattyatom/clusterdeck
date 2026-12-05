@@ -363,6 +363,19 @@ on, including a failing rollout, an Argo CD self-healed app and an
 auto-rollback record. For UI work, run it and `npm run dev` in `frontend/`
 (Vite proxies `/api` to the demo).
 
+### Tests
+
+`./hack/test.sh` is the single definition of green, locally and in CI. It runs
+gofmt, vet, Go tests with an 80% per-package coverage floor, the frontend unit
+tests with coverage floors, the UI build, and Playwright end-to-end tests
+(`frontend/e2e/`) against the demo cluster, including a read-only instance.
+`./hack/test.sh --unit` skips the browser for a quicker loop.
+
+Every pull request must carry the tests that cover its code
+(`hack/check-tests-changed.sh`) and fill in the Behavior → test table in the
+PR template. The workflow is described in `.claude/skills/` (`tdd`,
+`go-backend`, `svelte-frontend`, `e2e`, `pr-governance`).
+
 ## Design and alternatives
 
 See [docs/DESIGN.md](docs/DESIGN.md) for where to run it, what it deliberately

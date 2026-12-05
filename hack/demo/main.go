@@ -249,6 +249,8 @@ func main() {
 					}}}}, "argocd")
 	}
 
+	emulateControllers(cs, dyn)
+
 	cluster, err := kube.New(cs, dyn, kube.Options{
 		BackupSelector: "clusterdeck.io/role=backup", RestoreCheckSelector: "clusterdeck.io/role=restore-check",
 		RestoreTemplateSelector: "clusterdeck.io/role=restore-template",
@@ -258,19 +260,29 @@ func main() {
 	}
 	cluster.Git = &demoGit{}
 	cluster.ActionNamespaces = []string{"shop-testing", "photos", "blog"}
-	h := server.New(demoLogs{cluster}, wave{}, server.Options{
-		ClusterName: "demo-cluster", AuthHeader: "X-Forwarded-Email", ActionsEnabled: true, ActionNamespaces: cluster.ActionNamespaces, AutoRollback: true, GitRollback: true,
-		Static: web.FS(), Logger: slog.New(slog.NewTextHandler(os.Stderr, nil)), InFlight: demoInFlight{},
-	})
+	handler := func(actions bool) http.Handler {
+		h := server.New(demoLogs{cluster}, wave{}, server.Options{
+			ClusterName: "demo-cluster", AuthHeader: "X-Forwarded-Email", ActionsEnabled: actions, ActionNamespaces: cluster.ActionNamespaces, AutoRollback: true, GitRollback: true,
+			Static: web.FS(), Logger: slog.New(slog.NewTextHandler(os.Stderr, nil)), InFlight: demoInFlight{},
+		})
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			r.Header.Set("X-Forwarded-Email", "demo@example.com")
+			h.ServeHTTP(w, r)
+		})
+	}
 	addr := ":8099"
 	if v := os.Getenv("LISTEN_ADDR"); v != "" {
 		addr = v
 	}
+	// READONLY_LISTEN_ADDR serves the same fake cluster with actions off (used by e2e).
+	if ro := os.Getenv("READONLY_LISTEN_ADDR"); ro != "" {
+		go func() {
+			log.Printf("read-only demo on %s", ro)
+			log.Fatal(http.ListenAndServe(ro, handler(false)))
+		}()
+	}
 	log.Printf("demo on %s", addr)
-	log.Fatal(http.ListenAndServe(addr, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Header.Set("X-Forwarded-Email", "demo@example.com")
-		h.ServeHTTP(w, r)
-	})))
+	log.Fatal(http.ListenAndServe(addr, handler(true)))
 }
 
 type demoLogs struct{ *kube.Client }
@@ -317,4 +329,47 @@ func (demoInFlight) Report(context.Context) (*inflight.Report, error) {
 			{App: "blog", Env: "production", Kind: inflight.KindPromotion, PR: 405, URL: "https://github.com/example/infra/pull/405", Title: "promote(pin): blog 0.9 → 1.0", From: "0.9", To: "1.0", Health: "failure", HealthDetail: "3 error lines in testing", CI: "success", SoakRemainingS: secs(0), WaitingOn: inflight.WaitHealth, Since: ago(3 * time.Hour)},
 		},
 	}, nil
+}
+
+// emulateControllers stands in for the controllers a real cluster runs, so
+// actions in the demo (and in e2e tests) behave as they would there and can be
+// repeated: a deleted pod gets a replacement, as its ReplicaSet would make, and
+// a requested Argo CD sync finishes shortly after it is queued.
+func emulateControllers(cs *fake.Clientset, dyn *dynamicfake.FakeDynamicClient) {
+	pods := corev1.SchemeGroupVersion.WithResource("pods")
+	cs.PrependReactor("delete", "pods", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		d := a.(k8stesting.DeleteAction)
+		obj, err := cs.Tracker().Get(pods, d.GetNamespace(), d.GetName())
+		if err != nil {
+			return false, nil, nil
+		}
+		old := obj.(*corev1.Pod)
+		if err := cs.Tracker().Delete(pods, old.Namespace, old.Name); err != nil {
+			return true, nil, err
+		}
+		repl := old.DeepCopy()
+		repl.ResourceVersion, repl.UID = "", types.UID(fmt.Sprintf("%s-%d", old.UID, time.Now().UnixNano()))
+		repl.Name = old.Name[:strings.LastIndex(old.Name, "-")+1] + strconv.FormatInt(time.Now().UnixNano()%60466176, 36)
+		repl.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: old.Spec.Containers[0].Name, Ready: true, State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{StartedAt: metav1.Now()}}}}
+		repl.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}
+		return true, nil, cs.Tracker().Add(repl)
+	})
+
+	apps := schema.GroupVersionResource{Group: "argoproj.io", Version: "v1alpha1", Resource: "applications"}
+	dyn.PrependReactor("patch", "applications", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		ns, name := a.GetNamespace(), a.(k8stesting.PatchAction).GetName()
+		go func() {
+			time.Sleep(1500 * time.Millisecond)
+			obj, err := dyn.Tracker().Get(apps, ns, name)
+			if err != nil {
+				return
+			}
+			app := obj.(*unstructured.Unstructured).DeepCopy()
+			unstructured.RemoveNestedField(app.Object, "operation")
+			unstructured.SetNestedField(app.Object, "Synced", "status", "sync", "status")
+			unstructured.SetNestedMap(app.Object, map[string]any{"phase": "Succeeded", "finishedAt": time.Now().UTC().Format(time.RFC3339)}, "status", "operationState")
+			dyn.Tracker().Update(apps, app, ns)
+		}()
+		return false, nil, nil
+	})
 }

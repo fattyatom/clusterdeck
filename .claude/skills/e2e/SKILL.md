@@ -1,0 +1,97 @@
+---
+name: e2e
+description: Write and run clusterdeck's Playwright end-to-end tests (frontend/e2e) against hack/demo, the fake cluster running the real server. Use when a change adds or alters anything a user can see or do, when adding demo data, or when an e2e test fails.
+---
+
+# End-to-end tests
+
+E2E is the outer loop of `tdd`: for a user-visible change, the spec is written
+first and seen failing. It proves the built UI, the real Go server and its
+auth, routing and JSON all work together in Chromium.
+
+## How it runs
+
+- `frontend/playwright.config.js` builds the UI (`npm run build` into
+  `web/dist`), then starts `go run ../hack/demo` with:
+  - `LISTEN_ADDR=127.0.0.1:18099`: actions on, used by project **actions** (every spec except `readonly.spec.js`)
+  - `READONLY_LISTEN_ADDR=127.0.0.1:18100`: same cluster with actions off, used by project **readonly**
+- One worker, specs run in order: actions change the shared fake cluster.
+- No retries: a flaky test is a bug.
+- Traces and screenshots are kept for failures in `frontend/test-results/`
+  (uploaded as a CI artifact). Open one with `npx playwright show-trace <zip>`.
+- The browser is the pre-installed Chromium (`PLAYWRIGHT_BROWSERS_PATH`).
+  `@playwright/test` is pinned to that version; don't bump it on its own or
+  run `playwright install` locally.
+
+```bash
+cd frontend && npx playwright test                     # all
+cd frontend && npx playwright test e2e/backups.spec.js # one file
+cd frontend && npx playwright test -g "Run now"        # by title
+```
+
+## Writing a spec
+
+- One file per view or flow: `navigation`, `overview`, `apps`, `logs`,
+  `app-detail`, `backups`, `inflight`, `load`, `readonly`.
+- **Always import from `./fixtures.js`**, never `@playwright/test`:
+  ```js
+  import { test, expect, answer, dialog } from "./fixtures.js";
+  ```
+  The auto fixture fails the test on any page error, any `console.error`, and
+  any `/api` response of 400 or above. When an error response is the behavior
+  under test, call the `allowApiErrors()` fixture first.
+- Locate elements as a user would: `getByRole(role, { name })`, `getByLabel`,
+  `getByText`. Scope to a row or card with
+  `page.locator(".card", { has: ... })` or `getByRole("row", { name: /.../ })`.
+  Avoid CSS chains and nth-child; a class is fine only for structure with no
+  role (`.workload`, `.log-line`).
+- Use web-first assertions (`await expect(locator).toBeVisible()`,
+  `toHaveText`, `toHaveAttribute`). Never use `waitForTimeout` or sleeps.
+- For actions, assert **the request that was sent** and **what the user
+  sees**:
+  ```js
+  const req = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/cronjobs/shop/storage-backup/run"));
+  await answer(page, { title: "Run now", text: "Run shop/storage-backup now?", button: "Run now" });
+  await req;
+  await expect(dialog(page, "Run now")).toContainText("storage-backup");
+  ```
+- For every destructive action, also test that **Cancel sends nothing** and
+  that the **readonly** project hides it (`readonly.spec.js`).
+- Make specs independent of order: target objects other specs don't change,
+  or assert on things a rerun leaves the same. The suite must pass with
+  `--repeat-each=2`.
+
+## Flows every view must keep covered
+
+| View | Flows |
+|---|---|
+| navigation | every tab opens and is `aria-current`; deep links; unknown routes fall back |
+| overview | KPIs; KPI filters pods and Clear hides them; node cards; warnings |
+| apps | env tabs and remembered env; tiles; sidebar filter and no-match; unknown app; twin link; Rollouts link; read-only outside action namespaces; Deploy (sync), rolling restart (cancel and confirm), Restart all, pod restart, Run now |
+| logs | opens with lines; severity filter is sent to the server; search highlights; close |
+| app-detail | Argo pipeline; cluster rollback sends the chosen revision; self-heal app opens a PR; empty app |
+| backups | list; Run now confirm; restore disabled until the confirm text is typed; restore sends params; cancel |
+| inflight | notices; PR links open in a new tab; waiting-on and change; digests shortened |
+| load | charts; range toggles refetch; hover readout; Details table links to apps |
+| readonly | no action buttons anywhere; the API answers 403 to every action |
+
+A new view or flow adds a row here and a spec for it.
+
+## Demo data
+
+Needed data goes in `hack/demo/main.go` (fake clientset objects, `demoInFlight`,
+`wave` metrics, `demoGit`). Keep it deterministic: relative times are fine,
+random values are not. Actions only run in `cluster.ActionNamespaces`
+(`shop-testing`, `photos`, `blog`); production `shop` is read-only.
+`emulateControllers` makes actions behave as a real cluster would, so specs
+can repeat them: a deleted pod gets a replacement, and a requested Argo CD sync
+finishes after about 1.5s. If a new action leaves state that blocks a second
+run, emulate the controller there rather than mocking the request in the spec. A demo change must come with the spec that uses it
+(`hack/check-tests-changed.sh` enforces this).
+
+## When a spec fails
+
+1. Read the error and the `error-context.md` page snapshot in `test-results/`.
+2. Decide whether the app is wrong or the spec's assumption is. Only fix the
+   spec if the UI's behavior is right and intended, and say so.
+3. Rerun the single spec, then `./hack/test.sh`.

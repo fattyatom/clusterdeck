@@ -3,10 +3,9 @@
 ui:
 	cd frontend && npm ci --no-audit --no-fund && npm run build
 
-test: ui
-	go vet ./...
-	go test ./...
-	cd frontend && npm test
+test:
+	cd frontend && npm ci --no-audit --no-fund
+	./hack/test.sh
 
 build: ui
 	CGO_ENABLED=0 go build -trimpath -o clusterdeck ./cmd/clusterdeck
