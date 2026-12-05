@@ -3,27 +3,18 @@
 // /api/config lists as actionNamespaces. The expectations come from the API,
 // not from names in hack/demo, so a change to the demo's data or scope cannot
 // leave this spec checking the wrong rows.
-import { test, expect, answer, dialog } from "./fixtures.js";
+import { test, expect, answer, dialog, need, esc } from "./fixtures.js";
 
-const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const rowOf = (page, ns, name) => page.getByRole("row", { name: new RegExp(`^${esc(ns)}/${esc(name)}\\b`) });
-
-async function server(request) {
-  const get = async (path) => (await request.get(path)).json();
-  const [config, jobs, templates] = await Promise.all([get("/api/config"), get("/api/backups"), get("/api/restores")]);
-  const scope = config.actionNamespaces ?? [];
-  const allowed = (ns) => config.actionsEnabled && (!scope.length || scope.includes(ns));
-  return { jobs, templates, allowed };
-}
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/#backups");
   await expect(page.getByRole("heading", { level: 2, name: "Backups & restore checks" })).toBeVisible();
 });
 
-test("every labelled CronJob is listed with its kind, description and health", async ({ page, request }) => {
-  const { jobs } = await server(request);
-  expect(jobs.length, "the demo must have backup jobs").toBeGreaterThan(0);
+test("every labelled CronJob is listed with its kind, description and health", async ({ page, world }) => {
+  const { jobs } = world;
+  need(jobs, () => true, "a backup job");
   for (const j of jobs) {
     const row = rowOf(page, j.namespace, j.name);
     await expect(row).toContainText(j.role === "backup" ? "backup" : "restore check");
@@ -32,8 +23,8 @@ test("every labelled CronJob is listed with its kind, description and health", a
   }
 });
 
-test("Run now and Restore are offered exactly in namespaces where actions are allowed", async ({ page, request }) => {
-  const { jobs, templates, allowed } = await server(request);
+test("Run now and Restore are offered exactly in namespaces where actions are allowed", async ({ page, world }) => {
+  const { jobs, templates, allowed } = world;
   const rows = [
     ...jobs.map((j) => ({ ns: j.namespace, name: j.name, button: "Run now" })),
     ...templates.filter((t) => !t.error).map((t) => ({ ns: t.namespace, name: t.name, button: "Restore…" })),
@@ -46,9 +37,9 @@ test("Run now and Restore are offered exactly in namespaces where actions are al
   }
 });
 
-test("Run now asks first, then starts a job and reports its name", async ({ page, request }) => {
-  const { jobs, allowed } = await server(request);
-  const j = jobs.find((j) => allowed(j.namespace));
+test("Run now asks first, then starts a job and reports its name", async ({ page, world }) => {
+  const { jobs, allowed } = world;
+  const j = need(jobs, (j) => allowed(j.namespace), "a backup job in the action namespaces");
   await rowOf(page, j.namespace, j.name).getByRole("button", { name: "Run now" }).click();
   const req = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith(`/api/cronjobs/${j.namespace}/${j.name}/run`));
   await answer(page, { title: "Run now", text: `Run ${j.namespace}/${j.name} now?`, button: "Run now" });
@@ -57,9 +48,9 @@ test("Run now asks first, then starts a job and reports its name", async ({ page
   await expect(dialog(page, "Run now")).toContainText((await res.json()).result);
 });
 
-test("a restore stays disabled until the target is typed exactly", async ({ page, request }) => {
-  const { templates, allowed } = await server(request);
-  const t = templates.find((t) => allowed(t.namespace) && !t.error);
+test("a restore stays disabled until the target is typed exactly", async ({ page, world }) => {
+  const { templates, allowed } = world;
+  const t = need(templates, (t) => allowed(t.namespace) && !t.error, "a restore template in the action namespaces");
   const target = `${t.namespace}/${t.name}`;
   await rowOf(page, t.namespace, t.name).getByRole("button", { name: "Restore…" }).click();
   const d = dialog(page, "Restore");
@@ -81,9 +72,9 @@ test("a restore stays disabled until the target is typed exactly", async ({ page
   await expect(page.locator("dialog[open]").filter({ hasText: (await res.json()).result })).toBeVisible();
 });
 
-test("cancelling a restore sends nothing", async ({ page, request }) => {
-  const { templates, allowed } = await server(request);
-  const t = templates.find((t) => allowed(t.namespace) && !t.error);
+test("cancelling a restore sends nothing", async ({ page, world }) => {
+  const { templates, allowed } = world;
+  const t = need(templates, (t) => allowed(t.namespace) && !t.error, "a restore template in the action namespaces");
   let posted = false;
   page.on("request", (r) => r.method() === "POST" && (posted = true));
   await rowOf(page, t.namespace, t.name).getByRole("button", { name: "Restore…" }).click();

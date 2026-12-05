@@ -57,13 +57,24 @@ cd frontend && npx playwright test -g "Run now"        # by title
   ```
 - For every destructive action, also test that **Cancel sends nothing** and
   that the **readonly** project hides it (`readonly.spec.js`).
-- **Derive expectations from the API, not from demo names**, whenever a rule
-  depends on configuration or data: read `/api/config`, `/api/backups` etc.
-  with the `request` fixture and compute what the page must show (see
-  `backups.spec.js`). Assert there are cases on both sides of a rule (inside
-  and outside the action namespaces), so the test cannot pass vacuously.
-  Naming a demo object is fine for a single concrete flow ("this pod's logs"),
-  not for a rule ("only allowed namespaces offer actions").
+- **No environment hard-codes.** Specs never name the demo's namespaces,
+  apps, pods, PR numbers, versions, cluster name or user. Use the `world`
+  fixture (`e2e/world.js`): it reads `/api/config`, `/api/apps`,
+  `/api/backups`, `/api/restores`, `/api/overview`, `/api/inflight` (and
+  rollouts, logs, metrics on demand) fresh for each test. Pick the subject by
+  what it must be, and compute what the page must show from the API data:
+  ```js
+  const { env, group } = need(world.groups, ({ group }) => group.namespaces.every(world.allowed) && group.argo.length,
+    "an app in the action namespaces managed by Argo CD");
+  ```
+  `need()` fails with "e2e needs <what> … add one to hack/demo/main.go"
+  instead of skipping, so a demo change can't silently turn a test into a no-op.
+  For a rule, assert cases on both sides (inside and outside the action
+  namespaces). Allowed literals: the UI's own words (headings, button labels,
+  the default range), and deliberately absent names (`zz-ghost`).
+- Lib helpers (`catalog.js`, `format.js`) may *choose* subjects and format
+  names the way the UI does (env ids, short revisions); assert what the page
+  shows against raw API data, so a lib bug is not hidden by the spec reusing it.
 - Make specs independent of order: target objects other specs don't change,
   or assert on things a rerun leaves the same. The suite must pass with
   `--repeat-each=2`.
@@ -88,12 +99,14 @@ A new view or flow adds a row here and a spec for it.
 
 Needed data goes in `hack/demo/main.go` (fake clientset objects, `demoInFlight`,
 `wave` metrics, `demoGit`). Keep it deterministic: relative times are fine,
-random values are not. Actions only run in `cluster.ActionNamespaces`
-(`shop-testing`, `photos`, `blog`); production `shop` is read-only.
+random values are not. It must keep every kind of subject the specs `need()`
+(e.g. an app outside `cluster.ActionNamespaces`, a self-healing Argo CD app);
+renaming or retuning data is fine, the specs adapt.
 `emulateControllers` makes actions behave as a real cluster would, so specs
 can repeat them: a deleted pod gets a replacement, and a requested Argo CD sync
 finishes after about 1.5s. If a new action leaves state that blocks a second
-run, emulate the controller there rather than mocking the request in the spec. A demo change must come with the spec that uses it
+run, emulate the controller there rather than mocking the request in the spec.
+A demo change must come with the spec that uses it
 (`hack/check-tests-changed.sh` enforces this).
 
 ## When a spec fails
