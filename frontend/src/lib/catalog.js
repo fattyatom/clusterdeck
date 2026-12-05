@@ -1,4 +1,4 @@
-import { appGroup, envOf, matchesApp } from "./format.js";
+import { appGroup, appsHref, envOf, matchesApp } from "./format.js";
 
 export const PLATFORM = "platform";
 
@@ -125,4 +125,67 @@ export function podState(p) {
   if (p.reason) return p.reason;
   if (p.phase === "Running" && !p.ready) return "NotReady";
   return p.phase || "Unknown";
+}
+
+export function plural(n, word) {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+// splitEnvs puts the real environments in the sidebar's tabs and platform
+// below them, unless platform is all the cluster has.
+export function splitEnvs(envs) {
+  const primary = envs.some((e) => e.id !== PLATFORM) ? envs.filter((e) => e.id !== PLATFORM) : envs;
+  return { primary, secondary: envs.filter((e) => !primary.includes(e)) };
+}
+
+export function twinLinks(envs, currentId, key) {
+  if (!key) return [];
+  return envs
+    .filter((e) => e.id !== currentId && e.groups.some((g) => g.key === key))
+    .map((e) => ({ label: e.label, href: appsHref(e.id, key) }));
+}
+
+export function envSwitchHref(env, selectedKey) {
+  return appsHref(env.id, selectedKey && env.groups.some((g) => g.key === selectedKey) ? selectedKey : "");
+}
+
+export function restartTargets(config, group) {
+  return group.apps.flatMap((a) =>
+    canAct(config, a.namespace)
+      ? a.workloads.map((w) => {
+          const kind = w.kind.toLowerCase();
+          return { namespace: a.namespace, kind, name: w.name, label: `${kind}/${w.name}`, path: `/api/workloads/${a.namespace}/${kind}/${w.name}/restart` };
+        })
+      : [],
+  );
+}
+
+export function restartReport(results) {
+  const failed = results.some((r) => r.error);
+  return {
+    title: failed ? "Restart app: some workloads failed" : "Restart app",
+    text: results.map((r) => (r.error ? `${r.namespace}: ${r.label} failed: ${r.error}` : `${r.namespace}: ${r.result}`)).join("\n"),
+    tone: failed ? "bad" : "good",
+  };
+}
+
+export function podTone(p) {
+  if (p.reason && p.reason !== "Terminating") return "bad";
+  return p.ready ? "good" : "warn";
+}
+
+const OPERATION = { Succeeded: "ok", Running: "running", Terminating: "running", Failed: "failed", Error: "failed" };
+
+export function operationStatus(phase) {
+  if (!phase) return "";
+  return OPERATION[phase] ?? "unknown";
+}
+
+export function argoNamespace(group, s) {
+  return group.apps.find((a) => (a.argo ?? []).some((x) => x.application === s.application))?.namespace ?? group.namespaces[0];
+}
+
+export function appPageHref(apps, app) {
+  const groupsWithEnvs = new Set(apps.filter((a) => envOf(a.namespace)).map(appGroup));
+  return appsHref(envFor(app, groupsWithEnvs), appGroup(app));
 }

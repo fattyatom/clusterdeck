@@ -1,7 +1,7 @@
 <script>
   import { post } from "../lib/api.js";
   import { fmtAgo, fmtAge, rolloutsHref, shortRev, tone } from "../lib/format.js";
-  import { canAct, envLabel, podState } from "../lib/catalog.js";
+  import { argoNamespace, canAct, envLabel, operationStatus, plural, podState, podTone, restartReport, restartTargets } from "../lib/catalog.js";
   import { act, ask, show } from "../lib/notify.svelte.js";
   import Badge from "../components/Badge.svelte";
   import DataTable from "../components/DataTable.svelte";
@@ -12,7 +12,7 @@
 
   let busy = $state(false);
   const actionable = $derived(group.namespaces.some((ns) => canAct(config, ns)));
-  const restartable = $derived(group.apps.flatMap((a) => a.workloads.map((w) => ({ ns: a.namespace, w }))).filter((x) => canAct(config, x.ns)));
+  const restartable = $derived(restartTargets(config, group));
 
   async function run(label, fn) {
     busy = true;
@@ -41,22 +41,20 @@
   }
 
   async function restartAll() {
-    const names = restartable.map((x) => `${x.w.kind.toLowerCase()}/${x.w.name}`).join(", ");
-    if (!(await ask("Restart app", `Rolling restart of every workload in ${group.key} (${envLabel(env)}): ${names}?`, "Restart all"))) return;
+    const targets = restartable;
+    if (!(await ask("Restart app", `Rolling restart of every workload in ${group.key} (${envLabel(env)}): ${targets.map((t) => t.label).join(", ")}?`, "Restart all"))) return;
     busy = true;
-    const lines = [];
-    let failed = false;
-    for (const { ns, w } of restartable) {
+    const results = [];
+    for (const t of targets) {
       try {
-        const out = await post(`/api/workloads/${ns}/${w.kind.toLowerCase()}/${w.name}/restart`);
-        lines.push(`${ns}: ${out.result}`);
+        results.push({ ...t, result: (await post(t.path)).result });
       } catch (e) {
-        failed = true;
-        lines.push(`${ns}: ${w.kind.toLowerCase()}/${w.name} failed: ${e.message}`);
+        results.push({ ...t, error: e.message });
       }
     }
     busy = false;
-    show(failed ? "Restart app: some workloads failed" : "Restart app", lines.join("\n"), failed ? "bad" : "good");
+    const r = restartReport(results);
+    show(r.title, r.text, r.tone);
     reload();
   }
 
@@ -80,8 +78,6 @@
     restoreOpen = true;
   }
 
-  const podTone = (p) => (p.reason && p.reason !== "Terminating" ? "bad" : !p.ready ? "warn" : "good");
-  const argoNs = (s) => group.apps.find((a) => a.argo.some((x) => x.application === s.application))?.namespace ?? group.namespaces[0];
 </script>
 
 <header class="app-head">
@@ -93,7 +89,7 @@
   </div>
   <div class="small muted">
     namespace{group.namespaces.length > 1 ? "s" : ""} <span class="mono">{group.namespaces.join(", ")}</span>
-    · {group.ready}/{group.desired} ready · {group.pods} pod{group.pods === 1 ? "" : "s"} {#if group.restarts} · <span class="warn">{group.restarts} restarts</span>{/if}
+    · {group.ready}/{group.desired} ready · {plural(group.pods, "pod")} {#if group.restarts} · <span class="warn">{group.restarts} restarts</span>{/if}
     {#each twins as t}
       · <a href={t.href}>{t.label} →</a>
     {/each}
@@ -101,7 +97,7 @@
   <div class="toolbar">
     {#if actionable}
       {#each group.argo as s (s.namespace + s.application)}
-        <button class="primary" disabled={busy || s.operationPhase === "Running"} onclick={() => sync(s, argoNs(s))} title="Argo CD sync of {s.application}">{s.operationPhase === "Running" ? "Deploying…" : group.argo.length > 1 ? `Deploy ${s.application}` : "Deploy (sync)"}</button>
+        <button class="primary" disabled={busy || s.operationPhase === "Running"} onclick={() => sync(s, argoNamespace(group, s))} title="Argo CD sync of {s.application}">{s.operationPhase === "Running" ? "Deploying…" : group.argo.length > 1 ? `Deploy ${s.application}` : "Deploy (sync)"}</button>
       {/each}
       {#if restartable.length}<button disabled={busy} onclick={restartAll}>Restart all</button>{/if}
     {/if}
@@ -124,7 +120,7 @@
           <td><Badge status={s.sync || "unknown"} /></td>
           <td><Badge status={s.health || "unknown"} /></td>
           <td class="mono">{shortRev(s.revision)}</td>
-          <td>{#if s.operationPhase}<Badge status={s.operationPhase === "Succeeded" ? "ok" : s.operationPhase === "Running" ? "running" : s.operationPhase === "Failed" || s.operationPhase === "Error" ? "failed" : "unknown"} label={s.operationPhase} />{:else}–{/if}</td>
+          <td>{#if s.operationPhase}<Badge status={operationStatus(s.operationPhase)} label={s.operationPhase} />{:else}–{/if}</td>
         </tr>
       {/each}
     </DataTable>

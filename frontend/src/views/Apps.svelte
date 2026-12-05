@@ -1,7 +1,7 @@
 <script>
   import { api } from "../lib/api.js";
   import { appsHref } from "../lib/format.js";
-  import { PLATFORM, buildCatalog, filterGroups, groupTone, pickEnv } from "../lib/catalog.js";
+  import { buildCatalog, envSwitchHref, filterGroups, groupTone, pickEnv, plural, splitEnvs, twinLinks } from "../lib/catalog.js";
   import Badge from "../components/Badge.svelte";
   import AppPage from "./AppPage.svelte";
 
@@ -23,15 +23,9 @@
   const catalog = $derived(apps ? buildCatalog(apps, jobs, templates) : []);
   const current = $derived(pickEnv(catalog, env || remembered()));
   const groups = $derived(current ? filterGroups(current.groups, query) : []);
-  const primary = $derived(catalog.some((e) => e.id !== PLATFORM) ? catalog.filter((e) => e.id !== PLATFORM) : catalog);
-  const secondary = $derived(catalog.filter((e) => !primary.includes(e)));
-  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const split = $derived(splitEnvs(catalog));
   const selected = $derived(current && group ? current.groups.find((g) => g.key === group) ?? null : null);
-  const twins = $derived(
-    selected
-      ? catalog.filter((e) => e.id !== current.id && e.groups.some((g) => g.key === selected.key)).map((e) => ({ label: e.label, href: appsHref(e.id, selected.key) }))
-      : [],
-  );
+  const twins = $derived(selected ? twinLinks(catalog, current.id, selected.key) : []);
 
   $effect(() => {
     if (current) {
@@ -67,7 +61,6 @@
     return () => clearInterval(timer);
   });
 
-  const switchHref = (e) => appsHref(e.id, selected && e.groups.some((g) => g.key === selected.key) ? selected.key : "");
 </script>
 
 {#if error && !apps}<p class="err">{error}</p>
@@ -76,19 +69,19 @@
 {:else}
   <div class="apps-layout">
     <aside class="sidebar" class:open={navOpen} aria-label="Applications">
-      <nav class="env-switch" aria-label="Environment" style="grid-template-columns: repeat({primary.length}, minmax(0, 1fr))">
-        {#each primary as e (e.id)}
-          <a href={switchHref(e)} class:on={e.id === current.id} aria-current={e.id === current.id ? "page" : undefined}>
+      <nav class="env-switch" aria-label="Environment" style="grid-template-columns: repeat({split.primary.length}, minmax(0, 1fr))">
+        {#each split.primary as e (e.id)}
+          <a href={envSwitchHref(e, selected?.key)} class:on={e.id === current.id} aria-current={e.id === current.id ? "page" : undefined}>
             {e.label}
             <span class="count">{e.groups.length}</span>
             {#if e.unhealthy}<span class="dot bad" title="{e.unhealthy} unhealthy" aria-label="{e.unhealthy} unhealthy"></span>{/if}
           </a>
         {/each}
       </nav>
-      {#if secondary.length}
+      {#if split.secondary.length}
         <div class="env-more small">
-          {#each secondary as e (e.id)}
-            <a href={switchHref(e)} class:on={e.id === current.id} aria-current={e.id === current.id ? "page" : undefined}>
+          {#each split.secondary as e (e.id)}
+            <a href={envSwitchHref(e, selected?.key)} class:on={e.id === current.id} aria-current={e.id === current.id ? "page" : undefined}>
               {e.label} <span class="count">{e.groups.length}</span>
               {#if e.unhealthy}<span class="dot bad" title="{e.unhealthy} unhealthy" aria-label="{e.unhealthy} unhealthy"></span>{/if}
             </a>
