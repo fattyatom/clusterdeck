@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fmtBytes, fmtCores, fmtValue, fmtAgo, pct, tone, bounds, linePath, parseRoute, appHref, shortRev, autoRollbackText, linkify, envOf, appGroup, groupApps, matchesApp, pointAt, seriesStats, panelTarget } from "./format.js";
+import { fmtBytes, fmtCores, fmtValue, fmtAgo, pct, tone, bounds, linePath, parseRoute, rolloutsHref, appsHref, fmtAge, shortRev, autoRollbackText, linkify, envOf, appGroup, matchesApp, pointAt, seriesStats, panelTarget } from "./format.js";
 
 test("fmtBytes picks a binary unit", () => {
   assert.equal(fmtBytes(512), "512 B");
@@ -54,12 +54,20 @@ test("bounds and linePath scale points into the box", () => {
   assert.equal(bounds([{ label: "x", points: [] }]), null);
 });
 
-test("parseRoute and appHref round-trip", () => {
+test("parseRoute round-trips rollouts and apps links", () => {
   assert.deepEqual(parseRoute(""), { view: "overview" });
   assert.deepEqual(parseRoute("#inflight"), { view: "inflight" });
   assert.deepEqual(parseRoute("#backups"), { view: "backups" });
   assert.deepEqual(parseRoute("#nonsense"), { view: "overview" });
-  assert.deepEqual(parseRoute(appHref("shop-testing", "my app")), { view: "app", namespace: "shop-testing", app: "my app" });
+  assert.deepEqual(parseRoute(rolloutsHref("shop-testing", "my app")), { view: "app", namespace: "shop-testing", app: "my app" });
+  assert.deepEqual(parseRoute(appsHref()), { view: "apps", env: "", group: "" });
+  assert.deepEqual(parseRoute(appsHref("testing")), { view: "apps", env: "testing", group: "" });
+  assert.deepEqual(parseRoute(appsHref("production", "my app")), { view: "apps", env: "production", group: "my app" });
+});
+
+test("fmtAge drops the ago and tolerates missing times", () => {
+  assert.equal(fmtAge("2026-01-01T00:00:00Z", Date.parse("2026-01-01T02:30:00Z")), "2h");
+  assert.equal(fmtAge(undefined), "–");
 });
 
 test("shortRev", () => {
@@ -96,20 +104,6 @@ test("appGroup prefers part-of, else the namespace without its environment", () 
   assert.equal(appGroup({ namespace: "nextexplorer-testing", name: "nextexplorer" }), "nextexplorer");
   assert.equal(appGroup({ namespace: "demo", name: "podinfo", partOf: "gitops-demo" }), "gitops-demo");
   assert.equal(appGroup({ namespace: "argocd", name: "argocd-redis" }), "argocd");
-});
-
-test("groupApps puts every environment of an app together, base first", () => {
-  const apps = [
-    { namespace: "sure-testing", name: "sure" },
-    { namespace: "nextexplorer-testing", name: "nextexplorer" },
-    { namespace: "nextexplorer", name: "nextexplorer" },
-    { namespace: "sure", name: "sure" },
-  ];
-  const g = groupApps(apps, "app");
-  assert.deepEqual(g.map((x) => x.key), ["nextexplorer", "sure"]);
-  assert.deepEqual(g[0].apps.map((a) => a.namespace), ["nextexplorer", "nextexplorer-testing"]);
-  assert.equal(groupApps(apps, "namespace").length, 4);
-  assert.equal(groupApps(apps, "none")[0].apps.length, 4);
 });
 
 test("matchesApp needs every word to appear somewhere on the card", () => {

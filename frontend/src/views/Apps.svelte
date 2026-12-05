@@ -1,113 +1,150 @@
 <script>
-  import { api, post } from "../lib/api.js";
-  import { appHref, envOf, groupApps, matchesApp } from "../lib/format.js";
-  import { act, ask } from "../lib/notify.svelte.js";
+  import { api } from "../lib/api.js";
+  import { appsHref } from "../lib/format.js";
+  import { PLATFORM, buildCatalog, filterGroups, groupTone, pickEnv } from "../lib/catalog.js";
   import Badge from "../components/Badge.svelte";
-  import LogViewer from "../components/LogViewer.svelte";
+  import AppPage from "./AppPage.svelte";
 
-  let { config } = $props();
+  let { config, env = "", group = "" } = $props();
+
+  const ENV_KEY = "clusterdeck.apps.env";
   let apps = $state(null);
+  let jobs = $state([]);
+  let templates = $state([]);
   let error = $state("");
-  const GROUPINGS = [["app", "App"], ["namespace", "Namespace"], ["none", "None"]];
-  let groupBy = $state(load());
+  let backupError = $state("");
   let query = $state("");
-  let shown = $derived(apps ? apps.filter((a) => matchesApp(a, query)) : []);
-  let groups = $derived(groupApps(shown, groupBy));
+  let navOpen = $state(false);
 
-  function load() {
+  function remembered() {
+    try { return localStorage.getItem(ENV_KEY) || ""; } catch { return ""; }
+  }
+
+  const catalog = $derived(apps ? buildCatalog(apps, jobs, templates) : []);
+  const current = $derived(pickEnv(catalog, env || remembered()));
+  const groups = $derived(current ? filterGroups(current.groups, query) : []);
+  const primary = $derived(catalog.some((e) => e.id !== PLATFORM) ? catalog.filter((e) => e.id !== PLATFORM) : catalog);
+  const secondary = $derived(catalog.filter((e) => !primary.includes(e)));
+  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const selected = $derived(current && group ? current.groups.find((g) => g.key === group) ?? null : null);
+  const twins = $derived(
+    selected
+      ? catalog.filter((e) => e.id !== current.id && e.groups.some((g) => g.key === selected.key)).map((e) => ({ label: e.label, href: appsHref(e.id, selected.key) }))
+      : [],
+  );
+
+  $effect(() => {
+    if (current) {
+      try { localStorage.setItem(ENV_KEY, current.id); } catch {}
+    }
+  });
+
+  $effect(() => {
+    group;
+    navOpen = false;
+  });
+
+  async function load() {
     try {
-      const v = localStorage.getItem("clusterdeck.apps.groupBy");
-      if (GROUPINGS.some(([k]) => k === v)) return v;
-    } catch {}
-    return "app";
+      apps = await api("/api/apps");
+      error = "";
+    } catch (e) {
+      error = e.message;
+    }
+    try {
+      [jobs, templates] = await Promise.all([api("/api/backups"), api("/api/restores")]);
+      backupError = "";
+    } catch (e) {
+      backupError = e.message;
+    }
   }
 
-  function setGroup(v) {
-    groupBy = v;
-    try { localStorage.setItem("clusterdeck.apps.groupBy", v); } catch {}
-  }
+  $effect(() => {
+    load();
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") load();
+    }, 10000);
+    return () => clearInterval(timer);
+  });
 
-  const unhealthy = (list) => list.filter((a) => !a.healthy).length;
-
-  api("/api/apps").then((d) => (apps = d)).catch((e) => (error = e.message));
-
-  let logsOpen = $state(false);
-  let logTarget = $state({ namespace: "", pod: "", containers: [] });
-  let logContainer = $state("");
-
-  function logs(ns, p, container) {
-    logTarget = { namespace: ns, pod: p.name, containers: p.containers };
-    logContainer = container;
-    logsOpen = true;
-  }
-
-  async function restart(ns, w) {
-    if (await ask("Rolling restart", `Restart ${w.kind} ${ns}/${w.name}?`, "Restart")) act("Restart", () => post(`/api/workloads/${ns}/${w.kind.toLowerCase()}/${w.name}/restart`));
-  }
+  const switchHref = (e) => appsHref(e.id, selected && e.groups.some((g) => g.key === selected.key) ? selected.key : "");
 </script>
 
-{#if error}<p class="err">{error}</p>
+{#if error && !apps}<p class="err">{error}</p>
 {:else if !apps}<p class="muted">Loading…</p>
-{:else if !apps.length}<p class="muted">No workloads found.</p>
+{:else if !catalog.length}<p class="muted">No workloads found.</p>
 {:else}
-  <h2 class="with-controls">Apps ({query.trim() ? `${shown.length} of ${apps.length}` : apps.length})
-    <span class="segmented small">
-      {#each GROUPINGS as [k, label]}
-        <button class:on={groupBy === k} onclick={() => setGroup(k)}>{label}</button>
-      {/each}
-    </span>
-  </h2>
-  <div class="filter">
-    <input type="search" placeholder="Filter apps…" title="Matches app, namespace, Argo CD app or workload names" aria-label="Filter apps" bind:value={query} />
-  </div>
-  {#if !shown.length}<p class="muted">No apps match “{query}”.</p>{/if}
-  {#each groups as g (g.key)}
-    <section class="app-group">
-      {#if g.key}
-        <h3 class="group-head">
-          <span class="clamp2" title={g.key}>{g.key}</span>
-          <span class="muted small">{g.apps.length} {g.apps.length === 1 ? "app" : "apps"}{#if groupBy === "app" && new Set(g.apps.map((a) => a.namespace)).size > 1} · {[...new Set(g.apps.map((a) => a.namespace))].join(", ")}{/if}</span>
-          {#if unhealthy(g.apps)}<Badge status="failed" label="{unhealthy(g.apps)} unhealthy" />{/if}
-        </h3>
-      {/if}
-      <div class="grid">
-        {#each g.apps as a (a.namespace + "/" + a.name)}
-          <div class="card">
-            <h3><a class="plain clamp2" href={appHref(a.namespace, a.name)} title="{a.name} · {a.namespace}">{a.name} <span class="muted small">{a.namespace}</span></a><span class="tags">{#if envOf(a.namespace)}<span class="tag">{envOf(a.namespace)}</span>{/if}<Badge status={a.healthy ? "ok" : "failed"} /></span></h3>
-            {#each a.argo as s}
-              <div class="small argo">Argo CD <span class="mono clamp2" title={s.application}>{s.application}</span> <Badge status={s.sync} /> <Badge status={s.health} /></div>
-            {/each}
-            {#if a.restarts}<div class="small warn">{a.restarts} container restarts</div>{/if}
-            {#each a.workloads as w (w.kind + w.name)}
-              <div class="workload">
-                <div class="row"><span class="mono clamp2" title="{w.kind.toLowerCase()}/{w.name}">{w.kind.toLowerCase()}/{w.name}</span><span class={w.ready < w.desired ? "bad" : "muted"}>{w.ready}/{w.desired}</span></div>
-                <div class="small muted mono clamp2" title={w.images.join("\n")}>{w.images.join(", ")}</div>
-                <ul class="pods">
-                  {#each w.pods as p (p.name)}
-                    <li class:multi={p.containers.length > 1}>
-                      <span class="mono clamp2" class:warn={!p.ready} title={p.name}>{p.name}</span>
-                      <span class="actions">
-                        {#if p.restarts}<span class="warn">↻{p.restarts}</span>{/if}
-                        {#each p.containers as c}
-                          <button onclick={() => logs(a.namespace, p, c)}>{p.containers.length > 1 ? `Logs: ${c}` : "Logs"}</button>
-                        {/each}
-                      </span>
-                    </li>
-                  {/each}
-                </ul>
-                {#if config.actionsEnabled}
-                  <div class="actions"><button onclick={() => restart(a.namespace, w)}>Rolling restart</button></div>
-                {/if}
-              </div>
-            {/each}
-            {#if a.workloads.some((w) => w.kind === "Deployment")}
-              <div class="actions spaced"><a class="button" href={appHref(a.namespace, a.name)}>Rollouts →</a></div>
-            {/if}
-          </div>
+  <div class="apps-layout">
+    <aside class="sidebar" class:open={navOpen} aria-label="Applications">
+      <nav class="env-switch" aria-label="Environment" style="grid-template-columns: repeat({primary.length}, minmax(0, 1fr))">
+        {#each primary as e (e.id)}
+          <a href={switchHref(e)} class:on={e.id === current.id} aria-current={e.id === current.id ? "page" : undefined}>
+            {e.label}
+            <span class="count">{e.groups.length}</span>
+            {#if e.unhealthy}<span class="dot bad" title="{e.unhealthy} unhealthy" aria-label="{e.unhealthy} unhealthy"></span>{/if}
+          </a>
         {/each}
-      </div>
-    </section>
-  {/each}
-{/if}
+      </nav>
+      {#if secondary.length}
+        <div class="env-more small">
+          {#each secondary as e (e.id)}
+            <a href={switchHref(e)} class:on={e.id === current.id} aria-current={e.id === current.id ? "page" : undefined}>
+              {e.label} <span class="count">{e.groups.length}</span>
+              {#if e.unhealthy}<span class="dot bad" title="{e.unhealthy} unhealthy" aria-label="{e.unhealthy} unhealthy"></span>{/if}
+            </a>
+          {/each}
+        </div>
+      {/if}
+      <input type="search" placeholder="Filter {current.label.toLowerCase()} apps…" aria-label="Filter apps" bind:value={query} />
+      <ul class="side-list">
+        <li><a href={appsHref(current.id)} class:active={!selected}><span class="side-name">All {current.label.toLowerCase()} apps</span></a></li>
+        {#each groups as g (g.key)}
+          <li>
+            <a href={appsHref(current.id, g.key)} class:active={selected?.key === g.key} title={g.namespaces.join(", ")}>
+              <span class="dot {groupTone(g)}" aria-hidden="true"></span>
+              <span class="side-name">{g.key}</span>
+              <span class="side-meta">{g.ready}/{g.desired}</span>
+              {#if g.backup && g.backup !== "ok" && g.backup !== "running"}<span class="side-flag warn" title="backups {g.backup}">⛁</span>{/if}
+            </a>
+          </li>
+        {/each}
+        {#if !groups.length}<li class="muted small side-empty">No apps match “{query}”.</li>{/if}
+      </ul>
+    </aside>
 
-<LogViewer bind:open={logsOpen} namespace={logTarget.namespace} pod={logTarget.pod} containers={logTarget.containers} bind:container={logContainer} />
+    <section class="apps-main">
+      <button class="nav-toggle" onclick={() => (navOpen = !navOpen)} aria-expanded={navOpen}>☰ {current.label}{selected ? ` / ${selected.key}` : ""}</button>
+      {#if error}<p class="err small">Refresh failed: {error}</p>{/if}
+      {#if backupError}<p class="warn small">Backups unavailable: {backupError}</p>{/if}
+
+      {#if group && !selected}
+        <p class="muted">No app “{group}” in {current.label.toLowerCase()}. <a href={appsHref(current.id)}>Show all</a></p>
+      {:else if selected}
+        {#key `${current.id}/${selected.key}`}
+          <AppPage {config} env={current.id} group={selected} {twins} reload={load} />
+        {/key}
+      {:else}
+        <h2>{current.label} <span class="muted small">{plural(current.groups.length, "app")}</span></h2>
+        <div class="kpis">
+          <div class="card kpi"><div class="v">{current.groups.length}</div><div class="l">apps</div></div>
+          <div class="card kpi"><div class="v" class:bad={current.unhealthy}>{current.unhealthy}</div><div class="l">unhealthy</div></div>
+          <div class="card kpi"><div class="v">{current.groups.reduce((n, g) => n + g.pods, 0)}</div><div class="l">pods</div></div>
+          <div class="card kpi"><div class="v" class:warn={current.backupProblems}>{current.backupProblems}</div><div class="l">backup problems</div></div>
+        </div>
+        <div class="grid env-grid">
+          {#each groups as g (g.key)}
+            <a class="card plain app-tile" href={appsHref(current.id, g.key)}>
+              <h3><span class="clamp2">{g.key}</span><Badge status={g.unhealthy ? "failed" : "ok"} label={g.unhealthy ? "unhealthy" : "healthy"} /></h3>
+              <div class="small muted mono clamp2">{g.namespaces.join(", ")}</div>
+              <div class="row"><span>{g.ready}/{g.desired} ready · {plural(g.pods, "pod")}</span>{#if g.restarts}<span class="warn">↻{g.restarts}</span>{/if}</div>
+              <div class="tile-badges">
+                {#each g.argo as s (s.namespace + s.application)}<Badge status={s.sync || "unknown"} />{/each}
+                {#if g.backup}<Badge status={g.backup} label="backups {g.backup}" />{:else}<span class="small muted">no backups</span>{/if}
+              </div>
+            </a>
+          {/each}
+        </div>
+      {/if}
+    </section>
+  </div>
+{/if}

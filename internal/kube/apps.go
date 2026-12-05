@@ -2,6 +2,7 @@ package kube
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"time"
@@ -14,12 +15,14 @@ import (
 )
 
 type PodInfo struct {
-	Name       string   `json:"name"`
-	Phase      string   `json:"phase"`
-	Ready      bool     `json:"ready"`
-	Restarts   int32    `json:"restarts"`
-	Node       string   `json:"node"`
-	Containers []string `json:"containers"`
+	Name       string     `json:"name"`
+	Phase      string     `json:"phase"`
+	Ready      bool       `json:"ready"`
+	Restarts   int32      `json:"restarts"`
+	Node       string     `json:"node"`
+	Containers []string   `json:"containers"`
+	Started    *time.Time `json:"started,omitempty"`
+	Reason     string     `json:"reason,omitempty"`
 }
 
 type Workload struct {
@@ -32,10 +35,12 @@ type Workload struct {
 }
 
 type ArgoStatus struct {
-	Application string `json:"application"`
-	Sync        string `json:"sync"`
-	Health      string `json:"health"`
-	Revision    string `json:"revision"`
+	Application    string `json:"application"`
+	Namespace      string `json:"namespace"`
+	Sync           string `json:"sync"`
+	Health         string `json:"health"`
+	Revision       string `json:"revision"`
+	OperationPhase string `json:"operationPhase,omitempty"`
 }
 
 type App struct {
@@ -164,8 +169,23 @@ func podInfo(p corev1.Pod) PodInfo {
 	for _, ctr := range p.Spec.Containers {
 		info.Containers = append(info.Containers, ctr.Name)
 	}
+	if p.Status.StartTime != nil {
+		t := p.Status.StartTime.Time
+		info.Started = &t
+	}
+	if p.DeletionTimestamp != nil {
+		info.Reason = "Terminating"
+	}
 	for _, cs := range p.Status.ContainerStatuses {
 		info.Restarts += cs.RestartCount
+		if info.Reason != "" {
+			continue
+		}
+		if w := cs.State.Waiting; w != nil && w.Reason != "" {
+			info.Reason = w.Reason
+		} else if t := cs.State.Terminated; t != nil && t.Reason != "" && t.Reason != "Completed" {
+			info.Reason = t.Reason
+		}
 	}
 	for _, cond := range p.Status.Conditions {
 		if cond.Type == corev1.PodReady {
@@ -192,12 +212,16 @@ func (c *Client) argoByNamespace(ctx context.Context) map[string][]ArgoStatus {
 		sync, _, _ := unstructured.NestedString(item.Object, "status", "sync", "status")
 		health, _, _ := unstructured.NestedString(item.Object, "status", "health", "status")
 		rev, _, _ := unstructured.NestedString(item.Object, "status", "sync", "revision")
-		out[ns] = append(out[ns], ArgoStatus{Application: item.GetName(), Sync: sync, Health: health, Revision: rev})
+		phase, _, _ := unstructured.NestedString(item.Object, "status", "operationState", "phase")
+		out[ns] = append(out[ns], ArgoStatus{Application: item.GetName(), Namespace: item.GetNamespace(), Sync: sync, Health: health, Revision: rev, OperationPhase: phase})
 	}
 	return out
 }
 
 func (c *Client) RestartWorkload(ctx context.Context, ns, kind, name string) error {
+	if !c.actionAllowed(ns) {
+		return fmt.Errorf("%w: actions are not enabled in namespace %s", ErrForbidden, ns)
+	}
 	patch := []byte(fmt.Sprintf(`{"spec":{"template":{"metadata":{"annotations":{"kubectl.kubernetes.io/restartedAt":%q}}}}}`, c.Now().UTC().Format(time.RFC3339)))
 	var err error
 	switch kind {
@@ -211,6 +235,64 @@ func (c *Client) RestartWorkload(ctx context.Context, ns, kind, name string) err
 		return fmt.Errorf("%w: cannot restart kind %q", ErrInvalid, kind)
 	}
 	return err
+}
+
+// RestartPod deletes one pod so its controller replaces it. A pod without a
+// controller would not come back, so it is refused.
+func (c *Client) RestartPod(ctx context.Context, ns, name string) error {
+	if !c.actionAllowed(ns) {
+		return fmt.Errorf("%w: actions are not enabled in namespace %s", ErrForbidden, ns)
+	}
+	p, err := c.Core.CoreV1().Pods(ns).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return err
+	}
+	if metav1.GetControllerOf(p) == nil {
+		return fmt.Errorf("%w: pod %s/%s has no controller, so nothing would replace it", ErrForbidden, ns, name)
+	}
+	return c.Core.CoreV1().Pods(ns).Delete(ctx, name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &p.UID}})
+}
+
+// SyncArgo asks Argo CD to sync an Application to its target revision, the
+// same request "argocd app sync" makes, without pruning.
+func (c *Client) SyncArgo(ctx context.Context, ns, name, user string) (string, error) {
+	if c.Dynamic == nil {
+		return "", fmt.Errorf("%w: Argo CD is not reachable", ErrInvalid)
+	}
+	res := c.Dynamic.Resource(argoAppGVR).Namespace(ns)
+	app, err := res.Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return "", err
+	}
+	dest, _, _ := unstructured.NestedString(app.Object, "spec", "destination", "namespace")
+	if dest == "" || !c.actionAllowed(dest) {
+		return "", fmt.Errorf("%w: actions are not enabled in %s's destination namespace %q", ErrForbidden, name, dest)
+	}
+	if op, found, _ := unstructured.NestedMap(app.Object, "operation"); found && op != nil {
+		return "", fmt.Errorf("%w: %s already has an operation queued", ErrInvalid, name)
+	}
+	if phase, _, _ := unstructured.NestedString(app.Object, "status", "operationState", "phase"); phase == "Running" {
+		return "", fmt.Errorf("%w: %s is already syncing", ErrInvalid, name)
+	}
+	patch, err := json.Marshal(map[string]any{
+		"metadata": map[string]any{"annotations": map[string]string{"argocd.argoproj.io/refresh": "normal"}},
+		"operation": map[string]any{
+			"initiatedBy": map[string]any{"username": user},
+			"info":        []map[string]string{{"name": "Reason", "value": "sync requested in clusterdeck"}},
+			"sync":        map[string]any{},
+		},
+	})
+	if err != nil {
+		return "", err
+	}
+	if _, err := res.Patch(ctx, name, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
+		return "", err
+	}
+	target, _, _ := unstructured.NestedString(app.Object, "spec", "source", "targetRevision")
+	if target == "" {
+		target = "HEAD"
+	}
+	return fmt.Sprintf("sync of %s to %s requested", name, target), nil
 }
 
 func ptr[T any](v T) *T { return &v }

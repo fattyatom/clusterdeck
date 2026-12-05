@@ -4,7 +4,7 @@
   import { act, ask } from "../lib/notify.svelte.js";
   import Badge from "../components/Badge.svelte";
   import DataTable from "../components/DataTable.svelte";
-  import Modal from "../components/Modal.svelte";
+  import RestoreDialog from "../components/RestoreDialog.svelte";
 
   let { config } = $props();
   let jobs = $state(null);
@@ -13,8 +13,6 @@
 
   let restoreOpen = $state(false);
   let current = $state(null);
-  let values = $state({});
-  let confirmText = $state("");
 
   function load() {
     Promise.all([api("/api/backups"), api("/api/restores")])
@@ -32,17 +30,7 @@
 
   function openRestore(t) {
     current = t;
-    values = Object.fromEntries(t.params.map((p) => [p.name, p.default]));
-    confirmText = "";
     restoreOpen = true;
-  }
-
-  const target = $derived(current ? `${current.namespace}/${current.name}` : "");
-
-  function runRestore() {
-    const params = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== ""));
-    restoreOpen = false;
-    act("Restore", () => post(`/api/restores/${current.namespace}/${current.name}/run`, { confirm: confirmText, params }));
   }
 </script>
 
@@ -90,26 +78,4 @@
   {/if}
 {/if}
 
-<Modal bind:open={restoreOpen} title="Restore" subtitle={target} tone="bad">
-  {#if current}
-    <form id="restore-form" onsubmit={(e) => { e.preventDefault(); if (confirmText === target) runRestore(); }}>
-      <div class="callout bad">A restore usually overwrites live data. Read the template's description before running it.</div>
-      {#if current.description}<p class="muted">{current.description}</p>{/if}
-      {#if current.params.length}
-        <fieldset class="fields">
-          <legend>Parameters</legend>
-          {#each current.params as p (p.name)}
-            <label for="param-{p.name}">{p.name}</label>
-            <input id="param-{p.name}" name={p.name} autocomplete="off" placeholder={p.default || "(template default)"} bind:value={values[p.name]} />
-          {/each}
-        </fieldset>
-      {/if}
-      <label for="restore-confirm">Type <strong class="mono">{target}</strong> to confirm</label>
-      <input id="restore-confirm" autocomplete="off" placeholder={target} bind:value={confirmText} />
-    </form>
-  {/if}
-  {#snippet footer()}
-    <button type="button" onclick={() => (restoreOpen = false)}>Cancel</button>
-    <button type="submit" form="restore-form" class="danger solid" disabled={confirmText !== target}>Run restore</button>
-  {/snippet}
-</Modal>
+<RestoreDialog bind:open={restoreOpen} template={current} />
