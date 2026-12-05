@@ -57,6 +57,13 @@ cd frontend && npx playwright test -g "Run now"        # by title
   ```
 - For every destructive action, also test that **Cancel sends nothing** and
   that the **readonly** project hides it (`readonly.spec.js`).
+- **Derive expectations from the API, not from demo names**, whenever a rule
+  depends on configuration or data: read `/api/config`, `/api/backups` etc.
+  with the `request` fixture and compute what the page must show (see
+  `backups.spec.js`). Assert there are cases on both sides of a rule (inside
+  and outside the action namespaces), so the test cannot pass vacuously.
+  Naming a demo object is fine for a single concrete flow ("this pod's logs"),
+  not for a rule ("only allowed namespaces offer actions").
 - Make specs independent of order: target objects other specs don't change,
   or assert on things a rerun leaves the same. The suite must pass with
   `--repeat-each=2`.
