@@ -5,8 +5,7 @@
 # and makes it keep working.
 cd "$CLAUDE_PROJECT_DIR" || exit 0
 
-base=$(git merge-base HEAD origin/main 2>/dev/null || git rev-parse HEAD)
-changed=$( { git diff --name-only "$base"; git ls-files --others --exclude-standard; } | sort -u)
+changed=$(./hack/changed-files.sh)   # against the remote's default branch, whatever it is called
 
 echo "$changed" | grep -qE '\.(go|js|mjs|cjs|svelte|sh)$' || exit 0   # no code touched
 

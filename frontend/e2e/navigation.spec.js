@@ -1,21 +1,24 @@
-import { test, expect } from "./fixtures.js";
+import { test, expect, need } from "./fixtures.js";
+import { appsHref } from "../src/lib/format.js";
 
-const tabs = [
-  ["Overview", "#overview", "Cluster"],
-  ["Apps", "#apps", /^Testing/],
-  ["In flight", "#inflight", "In flight"],
-  ["Backups", "#backups", "Backups & restore checks"],
-  ["Load", "#load", /Load · demo/],
-];
-
-test("the header shows the cluster and the signed-in user", async ({ page }) => {
+test("the header shows the cluster and the signed-in user", async ({ page, world }) => {
   await page.goto("/");
-  await expect(page).toHaveTitle("demo-cluster · clusterdeck");
-  await expect(page.locator("header .who")).toHaveText("demo@example.com");
+  await expect(page).toHaveTitle(`${world.config.clusterName} · clusterdeck`);
+  await expect(page.locator("header .who")).toHaveText(world.config.user);
 });
 
-for (const [name, hash, heading] of tabs) {
-  test(`the ${name} tab opens its view and marks itself current`, async ({ page }) => {
+// Headings are the UI's own words, except where they name server data.
+const tabs = (world) => [
+  ["Overview", "#overview", "Cluster"],
+  ["Apps", "#apps", new RegExp(`^${world.defaultEnv.label}`)],
+  ["In flight", "#inflight", "In flight"],
+  ["Backups", "#backups", "Backups & restore checks"],
+  ["Load", "#load", `Load · ${world.config.metricsProvider}`],
+];
+
+for (const name of ["Overview", "Apps", "In flight", "Backups", "Load"]) {
+  test(`the ${name} tab opens its view and marks itself current`, async ({ page, world }) => {
+    const [, hash, heading] = tabs(world).find(([n]) => n === name);
     await page.goto("/");
     const nav = page.getByRole("navigation", { name: "Sections" });
     await nav.getByRole("link", { name, exact: true }).click();
@@ -26,12 +29,14 @@ for (const [name, hash, heading] of tabs) {
 }
 
 test("an unknown route falls back to Overview", async ({ page }) => {
-  await page.goto("/#nowhere");
+  await page.goto("/#zz-no-such-view");
   await expect(page.getByRole("heading", { level: 2, name: "Cluster" })).toBeVisible();
 });
 
-test("a deep link opens an app and keeps the Apps tab current", async ({ page }) => {
-  await page.goto("/#apps/production/shop");
-  await expect(page.getByText("deployment/web")).toBeVisible();
+test("a deep link opens an app and keeps the Apps tab current", async ({ page, world }) => {
+  const { env, group } = need(world.groups, ({ group }) => group.apps.some((a) => a.workloads.length), "an app with a workload");
+  const w = group.apps.find((a) => a.workloads.length).workloads[0];
+  await page.goto(`/${appsHref(env.id, group.key)}`);
+  await expect(page.getByText(`${w.kind.toLowerCase()}/${w.name}`).first()).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Apps" })).toHaveAttribute("aria-current", "page");
 });

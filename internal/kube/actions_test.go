@@ -3,13 +3,16 @@ package kube
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/kubernetes/fake"
 )
 
 func ownedPod(ns, name string, controlled bool) *corev1.Pod {
@@ -122,5 +125,69 @@ func TestSyncArgoRefusals(t *testing.T) {
 	noArgo, _ := newClient(t, nil)
 	if _, err := noArgo.SyncArgo(ctx, "argocd", "shop", "me"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("no dynamic client: %v", err)
+	}
+}
+
+func TestBackupsRestoresAndRollbackStayInsideActionNamespaces(t *testing.T) {
+	ctx := context.Background()
+	newScoped := func(t *testing.T, scope ...string) (*Client, *fake.Clientset) {
+		c, cs := newClient(t, nil,
+			cronJob("shop", "db-backup", map[string]string{"clusterdeck.io/role": "backup"}),
+			restoreTemplate("shop", "restore-db", restoreJob, true),
+			rolloutDeployment(3, nil), rs(1, "web:1", 72*time.Hour), rs(2, "web:2", 48*time.Hour), rs(3, "web:3", time.Hour),
+		)
+		c.ActionNamespaces = scope
+		return c, cs
+	}
+	actions := map[string]func(*Client) error{
+		"run cronjob": func(c *Client) error { _, err := c.RunCronJob(ctx, "shop", "db-backup", "me"); return err },
+		"run restore": func(c *Client) error {
+			_, err := c.RunRestore(ctx, "shop", "restore-db", nil, "shop/restore-db", "me")
+			return err
+		},
+		"rollback": func(c *Client) error { _, err := c.Rollback(ctx, "shop", "web", 0, "me"); return err },
+	}
+	for name, act := range actions {
+		t.Run(name+" outside scope is refused and changes nothing", func(t *testing.T) {
+			c, cs := newScoped(t, "shop-testing")
+			if err := act(c); !errors.Is(err, ErrForbidden) {
+				t.Fatalf("err = %v, want ErrForbidden", err)
+			}
+			if jobs, _ := cs.BatchV1().Jobs("").List(ctx, metav1.ListOptions{}); len(jobs.Items) != 0 {
+				t.Fatalf("created %d jobs", len(jobs.Items))
+			}
+			if d, _ := cs.AppsV1().Deployments("shop").Get(ctx, "web", metav1.GetOptions{}); d.Spec.Template.Spec.Containers[0].Image != "web:3" {
+				t.Fatalf("deployment changed to %s", d.Spec.Template.Spec.Containers[0].Image)
+			}
+		})
+		t.Run(name+" inside scope runs", func(t *testing.T) {
+			c, _ := newScoped(t, "shop-testing", "shop")
+			if err := act(c); err != nil {
+				t.Fatal(err)
+			}
+		})
+		t.Run(name+" with no scope runs", func(t *testing.T) {
+			c, _ := newScoped(t)
+			if err := act(c); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestRolloutsReportRollbackRefusedOutsideActionNamespaces(t *testing.T) {
+	ctx := context.Background()
+	c, _ := newClient(t, nil, rolloutDeployment(3, nil), rs(1, "web:1", 72*time.Hour), rs(2, "web:2", 48*time.Hour), rs(3, "web:3", time.Hour))
+	c.ActionNamespaces = []string{"shop-testing"}
+	r, err := c.Rollouts(ctx, "shop", "shop")
+	if err != nil || len(r) != 1 {
+		t.Fatalf("rollouts = %+v, %v", r, err)
+	}
+	if r[0].Rollback.Allowed || !strings.Contains(r[0].Rollback.Reason, "not enabled in namespace shop") {
+		t.Fatalf("rollback outside scope must be refused with a reason: %+v", r[0].Rollback)
+	}
+	c.ActionNamespaces = []string{"shop"}
+	if r, _ := c.Rollouts(ctx, "shop", "shop"); !r[0].Rollback.Allowed {
+		t.Fatalf("rollback inside scope: %+v", r[0].Rollback)
 	}
 }

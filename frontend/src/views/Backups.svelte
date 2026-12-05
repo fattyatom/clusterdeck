@@ -2,6 +2,7 @@
   import { api, post } from "../lib/api.js";
   import { fmtAgo, tone } from "../lib/format.js";
   import { act, ask } from "../lib/notify.svelte.js";
+  import { canAct } from "../lib/catalog.js";
   import Badge from "../components/Badge.svelte";
   import DataTable from "../components/DataTable.svelte";
   import RestoreDialog from "../components/RestoreDialog.svelte";
@@ -49,7 +50,7 @@
           <td>{fmtAgo(j.lastSuccess)}</td>
           <td>{j.nextRun ? fmtAgo(j.nextRun) : "–"}</td>
           <td><span class="dots" title="newest first">{#each j.recent as r (r.name)}<span class="dot {tone(r.state)}" title="{r.name}: {r.state}{r.manual ? ' (manual)' : ''}"></span>{/each}</span></td>
-          <td>{#if config.actionsEnabled}<button onclick={() => runNow(j)}>Run now</button>{/if}</td>
+          <td>{#if canAct(config, j.namespace)}<button onclick={() => runNow(j)}>Run now</button>{/if}</td>
         </tr>
       {/each}
     </DataTable>
@@ -69,7 +70,7 @@
           </td>
           <td>{t.app || "–"}</td>
           <td>{t.params.map((p) => p.name).join(", ") || "–"}</td>
-          <td>{#if config.actionsEnabled && !t.error}<button class="danger" onclick={() => openRestore(t)}>Restore…</button>{/if}</td>
+          <td>{#if canAct(config, t.namespace) && !t.error}<button class="danger" onclick={() => openRestore(t)}>Restore…</button>{/if}</td>
         </tr>
       {/each}
     </DataTable>

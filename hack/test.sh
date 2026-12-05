@@ -11,6 +11,7 @@ step() { printf '\n== %s\n' "$*"; }
 
 step "governance rules"
 ./hack/check-tests-changed_test.sh >/dev/null
+./hack/changed-files_test.sh >/dev/null
 
 # The build catches broken imports in .svelte files, which the unit tests never load.
 # It runs before Go because go:embed needs web/dist; a failed build empties it, so .gitkeep goes back.

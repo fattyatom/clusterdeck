@@ -8,6 +8,7 @@
 // That turns "the page silently broke" into a red build without a reviewer
 // having to look at a screenshot.
 import { test as base, expect } from "@playwright/test";
+import { loadWorld, need, esc } from "./world.js";
 
 export const test = base.extend({
   guard: [
@@ -30,9 +31,13 @@ export const test = base.extend({
   allowApiErrors: async ({ guard }, use) => {
     await use(() => (guard.allowApi = true));
   },
+  // world: the server's state, read fresh for each test (actions change it).
+  world: async ({ request }, use) => {
+    await use(await loadWorld(request));
+  },
 });
 
-export { expect };
+export { expect, need, esc };
 
 // dialog returns an open <dialog> by its exact title.
 export function dialog(page, title) {

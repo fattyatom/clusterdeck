@@ -336,7 +336,7 @@ The binary reads environment variables; the chart sets them from values.
 | `OIDC_USER_CLAIM`, `OIDC_SCOPES` | `email`, `openid,email,profile` |
 | `SESSION_SECRET`, `SESSION_TTL` | random per start, `12h` |
 | `ACTIONS_ENABLED` | `false`; needs `AUTH_HEADER` or OIDC login |
-| `ACTIONS_NAMESPACES` | empty: all namespaces (auto-rollback scope and the Applications a rollback pull request may target, by destination namespace; the chart also scopes RBAC to it) |
+| `ACTIONS_NAMESPACES` | empty: all namespaces (every action: run backup, restore, restart, rollback and deploy; auto-rollback scope; and the Applications a rollback pull request or deploy may target, by destination namespace. The chart also scopes RBAC to it) |
 | `AUTO_ROLLBACK_ENABLED`, `AUTO_ROLLBACK_INTERVAL` | `false`, `30s`; needs `ACTIONS_ENABLED` |
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` | empty; both or neither; the App wins over `GITHUB_TOKEN` |
 | `GITHUB_TOKEN`, `GITHUB_API_URL` | empty (no rollback by pull request), `https://api.github.com` |

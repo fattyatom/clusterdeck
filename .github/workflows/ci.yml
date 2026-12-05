@@ -31,7 +31,7 @@ jobs:
         working-directory: frontend
       - name: every code change carries the test that covers it
         if: github.event_name == 'pull_request'
-        run: git diff --name-only "origin/${{ github.base_ref }}...HEAD" | ./hack/check-tests-changed.sh
+        run: BASE_REF="origin/${{ github.base_ref }}" ./hack/changed-files.sh | ./hack/check-tests-changed.sh
       # The same gate Claude must pass locally: format, vet, unit tests with
       # coverage floors, UI build, and Playwright e2e against hack/demo.
       - run: ./hack/test.sh

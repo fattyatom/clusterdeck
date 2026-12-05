@@ -1,147 +1,183 @@
-import { test, expect, answer, dialog } from "./fixtures.js";
+import { test, expect, answer, dialog, need, esc } from "./fixtures.js";
+import { appsHref, matchesApp } from "../src/lib/format.js";
+import { plural } from "../src/lib/catalog.js";
 
 const sidebar = (page) => page.getByRole("complementary", { name: "Applications" });
+const tile = (page, g) => page.getByRole("link", { name: new RegExp(`^${esc(g.key)} (healthy|unhealthy)`) });
+const workloads = (g) => g.apps.flatMap((a) => a.workloads.map((w) => ({ ns: a.namespace, w, label: `${w.kind.toLowerCase()}/${w.name}` })));
+const wl = (page, label) => page.locator(".wl", { has: page.getByText(label, { exact: true }) });
+const unhealthy = (g) => g.apps.some((a) => !a.healthy);
+// The group whose actions the specs below exercise: every namespace allowed,
+// managed by Argo CD, several workloads with pods, and a backup job.
+const actionable = (world) =>
+  need(
+    world.groups,
+    ({ group: g }) => g.namespaces.every(world.allowed) && g.argo.length && workloads(g).length > 1 && workloads(g).some((x) => x.w.pods.length) && g.jobs.length,
+    "an app in the action namespaces with Argo CD, two workloads with pods and a backup",
+  );
 
 test.describe("environment overview", () => {
-  test.beforeEach(async ({ page }) => {
+  test("opens on the default environment with a tile per app", async ({ page, world }) => {
+    const env = world.defaultEnv;
     await page.goto("/#apps");
+    await expect(sidebar(page).getByRole("navigation", { name: "Environment" }).getByRole("link", { name: new RegExp(`^${env.label}`) })).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("heading", { level: 2, name: `${env.label} ${plural(env.groups.length, "app")}` })).toBeVisible();
+    for (const g of env.groups) await expect(tile(page, g)).toContainText(g.namespaces.join(", "));
   });
 
-  test("opens on the first environment with its app tiles", async ({ page }) => {
-    const envs = sidebar(page).getByRole("navigation", { name: "Environment" });
-    await expect(envs.getByRole("link", { name: /^Testing/ })).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("heading", { level: 2, name: "Testing 1 app" })).toBeVisible();
-    await expect(page.getByRole("link", { name: /^shop healthy shop-testing/ })).toBeVisible();
+  test("switching environment shows its apps, their health and backups", async ({ page, world }) => {
+    const env = need(world.catalog, (e) => e.id !== world.defaultEnv.id && e.groups.some(unhealthy), "a second environment with an unhealthy app");
+    await page.goto("/#apps");
+    await sidebar(page).getByRole("link", { name: new RegExp(`^${env.label}`) }).click();
+    await expect(page).toHaveURL(new RegExp(`${esc(appsHref(env.id))}$`));
+    for (const g of env.groups) {
+      await expect(tile(page, g)).toHaveAccessibleName(new RegExp(`^${esc(g.key)} ${unhealthy(g) ? "unhealthy" : "healthy"}`));
+      const jobs = world.jobs.filter((j) => g.namespaces.includes(j.namespace));
+      await expect(tile(page, g)).toContainText(jobs.length ? "backups" : "no backups");
+    }
   });
 
-  test("switching environment shows its apps and flags unhealthy ones", async ({ page }) => {
-    await sidebar(page).getByRole("link", { name: /^Platform/ }).click();
-    await expect(page).toHaveURL(/#apps\/platform$/);
-    await expect(page.getByRole("heading", { level: 2, name: "Platform 2 apps" })).toBeVisible();
-    await expect(page.getByRole("link", { name: /^photos unhealthy/ })).toContainText("backups failed");
-    await expect(page.getByRole("link", { name: /^blog healthy/ })).toContainText("no backups");
-  });
-
-  test("the sidebar filter narrows the list and says when nothing matches", async ({ page }) => {
-    await page.goto("/#apps/platform");
+  test("the sidebar filter narrows the list and says when nothing matches", async ({ page, world }) => {
+    // An environment where one app's name matches no other app in it.
+    const env = need(world.catalog, (e) => e.groups.length > 1 && e.groups.some((g) => e.groups.filter((o) => o.apps.some((a) => matchesApp(a, g.key))).length === 1), "an environment with two distinguishable apps");
+    const hit = env.groups.find((g) => env.groups.filter((o) => o.apps.some((a) => matchesApp(a, g.key))).length === 1);
+    await page.goto(`/${appsHref(env.id)}`);
     const side = sidebar(page);
-    await side.getByRole("searchbox", { name: "Filter apps" }).fill("pho");
-    await expect(side.getByRole("link", { name: /^photos/ })).toBeVisible();
-    await expect(side.getByRole("link", { name: /^blog/ })).toBeHidden();
-    await side.getByRole("searchbox", { name: "Filter apps" }).fill("no-such-app");
-    await expect(side.getByText("No apps match “no-such-app”.")).toBeVisible();
+    await side.getByRole("searchbox", { name: "Filter apps" }).fill(hit.key);
+    for (const g of env.groups) {
+      await expect(side.getByRole("link", { name: new RegExp(`^${esc(g.key)} `) })).toHaveCount(g === hit ? 1 : 0);
+    }
+    await side.getByRole("searchbox", { name: "Filter apps" }).fill("zz-no-such-app");
+    await expect(side.getByText("No apps match “zz-no-such-app”.")).toBeVisible();
   });
 
-  test("the chosen environment is remembered", async ({ page }) => {
-    await sidebar(page).getByRole("link", { name: /^Production/ }).click();
-    await expect(page.getByRole("heading", { level: 2, name: /^Production/ })).toBeVisible();
+  test("the chosen environment is remembered", async ({ page, world }) => {
+    const env = need(world.catalog, (e) => e.id !== world.defaultEnv.id, "a second environment");
+    await page.goto("/#apps");
+    await sidebar(page).getByRole("link", { name: new RegExp(`^${env.label}`) }).click();
+    await expect(page.getByRole("heading", { level: 2, name: new RegExp(`^${env.label}`) })).toBeVisible();
     await page.goto("/#overview");
     await page.goto("/#apps");
-    await expect(page.getByRole("heading", { level: 2, name: /^Production/ })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: new RegExp(`^${env.label}`) })).toBeVisible();
   });
 
-  test("an unknown app says so and links back", async ({ page }) => {
-    await page.goto("/#apps/testing/ghost");
-    await expect(page.getByText("No app “ghost” in testing.")).toBeVisible();
+  test("an unknown app says so and links back", async ({ page, world }) => {
+    const env = world.defaultEnv;
+    await page.goto(`/${appsHref(env.id, "zz-ghost")}`);
+    await expect(page.getByText(`No app “zz-ghost” in ${env.label.toLowerCase()}.`)).toBeVisible();
     await page.getByRole("link", { name: "Show all" }).click();
-    await expect(page).toHaveURL(/#apps\/testing$/);
+    await expect(page).toHaveURL(new RegExp(`${esc(appsHref(env.id))}$`));
   });
 });
 
 test.describe("app page", () => {
-  test("a tile opens the app with its deployment, containers and backups", async ({ page }) => {
-    await page.goto("/#apps/testing");
-    await page.getByRole("link", { name: /^shop healthy/ }).click();
-    await expect(page).toHaveURL(/#apps\/testing\/shop$/);
-    await expect(page.getByRole("heading", { level: 2, name: "shop" })).toBeVisible();
-    await expect(page.getByRole("row", { name: /^shop-testing (OutOfSync|Synced) / })).toBeVisible();
-    await expect(page.getByText("deployment/web")).toBeVisible();
+  test("a tile opens the app with its deployment, containers and backups", async ({ page, world }) => {
+    const { env, group: g } = need(world.groups, ({ group: g }) => g.argo.length && workloads(g).length, "an app with Argo CD and workloads");
+    await page.goto(`/${appsHref(env.id)}`);
+    await tile(page, g).click();
+    await expect(page).toHaveURL(new RegExp(`${esc(appsHref(env.id, g.key))}$`));
+    await expect(page.getByRole("heading", { level: 2, name: g.key, exact: true })).toBeVisible();
+    for (const s of g.argo) await expect(page.getByRole("row", { name: new RegExp(`^${esc(s.application)} `) })).toBeVisible();
+    for (const { label } of workloads(g)) await expect(wl(page, label)).toBeVisible();
     await expect(page.getByRole("heading", { level: 3, name: "Backups" })).toBeVisible();
   });
 
-  test("the twin link jumps to the same app in the other environment", async ({ page }) => {
-    await page.goto("/#apps/testing/shop");
-    await page.getByRole("link", { name: "Production →" }).click();
-    await expect(page).toHaveURL(/#apps\/production\/shop$/);
-    await expect(page.getByRole("row", { name: /^shop Synced Healthy/ })).toBeVisible();
+  test("the twin link jumps to the same app in another environment", async ({ page, world }) => {
+    const { env, group: g } = need(world.groups, ({ env, group }) => world.catalog.some((e) => e !== env && e.groups.some((o) => o.key === group.key)), "an app in two environments");
+    const other = world.catalog.find((e) => e !== env && e.groups.some((o) => o.key === g.key));
+    await page.goto(`/${appsHref(env.id, g.key)}`);
+    await page.getByRole("link", { name: `${other.label} →` }).click();
+    await expect(page).toHaveURL(new RegExp(`${esc(appsHref(other.id, g.key))}$`));
+    await expect(page.getByRole("heading", { level: 2, name: g.key, exact: true })).toBeVisible();
   });
 
-  test("Rollouts link opens the rollout history", async ({ page }) => {
-    await page.goto("/#apps/testing/shop");
-    await page.getByRole("link", { name: "Rollouts: shop →" }).click();
-    await expect(page).toHaveURL(/#rollouts\/shop-testing\/shop$/);
-    await expect(page.getByText("deployment/web")).toBeVisible();
+  test("Rollouts link opens the rollout history", async ({ page, world }) => {
+    const { env, group: g } = need(world.groups, ({ group }) => group.apps.some((a) => a.workloads.some((w) => w.kind === "Deployment")), "an app with a Deployment");
+    const a = g.apps.find((a) => a.workloads.some((w) => w.kind === "Deployment"));
+    await page.goto(`/${appsHref(env.id, g.key)}`);
+    await page.getByRole("link", { name: `Rollouts: ${a.name} →` }).click();
+    await expect(page).toHaveURL(new RegExp(`#rollouts/${esc(a.namespace)}/${esc(a.name)}$`));
+    await expect(page.getByText(`deployment/${a.workloads.find((w) => w.kind === "Deployment").name}`)).toBeVisible();
   });
 
-  test("an app outside the action namespaces is read-only", async ({ page }) => {
-    await page.goto("/#apps/production/shop");
-    await expect(page.getByText("Actions are not enabled in shop, so this page is read-only here.")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Logs" }).first()).toBeVisible();
-    for (const name of ["Deploy (sync)", "Restart all", "Rolling restart", "Restart", "Run now"]) {
+  test("an app outside the action namespaces is read-only", async ({ page, world }) => {
+    if (!world.config.actionsEnabled) throw new Error("the actions project must run with actions on");
+    const { env, group: g } = need(world.groups, ({ group }) => !group.namespaces.some(world.allowed) && workloads(group).some((x) => x.w.pods.length), "an app outside the action namespaces with a pod");
+    await page.goto(`/${appsHref(env.id, g.key)}`);
+    await expect(page.getByText(`Actions are not enabled in ${g.namespaces.join(", ")}, so this page is read-only here.`)).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Logs/ }).first()).toBeVisible();
+    for (const name of ["Restart all", "Rolling restart", "Restart", "Run now", "Restore…"]) {
       await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
     }
+    await expect(page.getByRole("button", { name: /^Deploy/ })).toHaveCount(0);
   });
 });
 
 test.describe("app actions", () => {
-  test.beforeEach(async ({ page }) => {
-    await page.goto("/#apps/testing/shop");
-    await expect(page.getByRole("heading", { level: 2, name: "shop" })).toBeVisible();
+  test.beforeEach(async ({ page, world }) => {
+    const { env, group: g } = actionable(world);
+    await page.goto(`/${appsHref(env.id, g.key)}`);
+    await expect(page.getByRole("heading", { level: 2, name: g.key, exact: true })).toBeVisible();
   });
 
-  test("Deploy asks, then requests an Argo CD sync", async ({ page }) => {
-    await page.getByRole("button", { name: "Deploy (sync)" }).click();
-    const req = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/argo/argocd/shop-testing/sync"));
-    await answer(page, { title: "Deploy", text: "Sync Argo CD application shop-testing", button: "Sync now" });
-    await req;
-    await expect(dialog(page, "Deploy")).toContainText("sync of shop-testing to main requested");
+  test("Deploy asks, then requests an Argo CD sync", async ({ page, world }) => {
+    const { group: g } = actionable(world);
+    const s = g.argo[0];
+    await page.getByRole("button", { name: g.argo.length > 1 ? `Deploy ${s.application}` : "Deploy (sync)" }).click();
+    const req = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith(`/api/argo/${s.namespace}/${s.application}/sync`));
+    await answer(page, { title: "Deploy", text: `Sync Argo CD application ${s.application}`, button: "Sync now" });
+    const res = await (await req).response();
+    expect(res.status()).toBe(200);
+    await expect(dialog(page, "Deploy")).toContainText((await res.json()).result);
   });
 
-  test("a cancelled rolling restart sends nothing", async ({ page }) => {
+  test("a cancelled rolling restart sends nothing", async ({ page, world }) => {
+    const { ns, label } = workloads(actionable(world).group)[0];
     let posted = false;
     page.on("request", (r) => r.method() === "POST" && (posted = true));
-    const wl = page.locator(".wl", { hasText: "deployment/worker" });
-    await wl.getByRole("button", { name: "Rolling restart" }).click();
-    await answer(page, { title: "Rolling restart", text: "Restart deployment/worker in shop-testing?", button: "Cancel" });
+    await wl(page, label).getByRole("button", { name: "Rolling restart" }).click();
+    await answer(page, { title: "Rolling restart", text: `Restart ${label} in ${ns}?`, button: "Cancel" });
     expect(posted).toBe(false);
   });
 
-  test("a confirmed rolling restart reports the result", async ({ page }) => {
-    const wl = page.locator(".wl", { hasText: "deployment/worker" });
-    await wl.getByRole("button", { name: "Rolling restart" }).click();
-    const req = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/workloads/shop-testing/deployment/worker/restart"));
+  test("a confirmed rolling restart reports the result", async ({ page, world }) => {
+    const { ns, w, label } = workloads(actionable(world).group)[0];
+    await wl(page, label).getByRole("button", { name: "Rolling restart" }).click();
+    const req = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith(`/api/workloads/${ns}/${w.kind.toLowerCase()}/${w.name}/restart`));
     await answer(page, { title: "Rolling restart", button: "Restart" });
-    await req;
+    expect((await (await req).response()).status()).toBe(200);
     await expect(dialog(page, "Rolling restart")).toBeVisible();
   });
 
-  test("Restart all restarts every workload and reports each", async ({ page }) => {
+  test("Restart all restarts every workload and reports each", async ({ page, world }) => {
+    const all = workloads(actionable(world).group);
     await page.getByRole("button", { name: "Restart all" }).click();
-    const web = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/workloads/shop-testing/deployment/web/restart"));
-    const worker = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/workloads/shop-testing/deployment/worker/restart"));
-    await answer(page, { title: "Restart app", text: "deployment/web, deployment/worker", button: "Restart all" });
-    await Promise.all([web, worker]);
-    await expect(page.locator("dialog[open]")).toContainText("deployment/worker");
+    const reqs = all.map(({ ns, w }) => page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith(`/api/workloads/${ns}/${w.kind.toLowerCase()}/${w.name}/restart`)));
+    await answer(page, { title: "Restart app", text: all.map((x) => x.label).join(", "), button: "Restart all" });
+    await Promise.all(reqs);
+    for (const { label } of all) await expect(page.locator("dialog[open]")).toContainText(label);
   });
 
-  test("restarting a pod deletes it and its replacement appears", async ({ page }) => {
-    const row = page.locator(".wl", { hasText: "deployment/web" }).getByRole("row").nth(1);
-    const pod = (await row.getByRole("cell").first().textContent()).trim();
-    await row.getByRole("button", { name: "Restart", exact: true }).click();
-    const req = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith(`/api/pods/shop-testing/${pod}/restart`));
-    await answer(page, { title: "Restart pod", text: `Delete pod shop-testing/${pod}?`, button: "Restart pod" });
-    await req;
+  test("restarting a pod deletes it and its replacement appears", async ({ page, world }) => {
+    const { ns, w, label } = workloads(actionable(world).group).find((x) => x.w.pods.length);
+    const pod = w.pods[0].name;
+    const box = wl(page, label);
+    await box.getByRole("row", { name: new RegExp(`^${esc(pod)}\\b`) }).getByRole("button", { name: "Restart", exact: true }).click();
+    const req = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith(`/api/pods/${ns}/${pod}/restart`));
+    await answer(page, { title: "Restart pod", text: `Delete pod ${ns}/${pod}?`, button: "Restart pod" });
+    expect((await (await req).response()).status()).toBe(200);
     await dialog(page, "Restart pod").locator("footer").getByRole("button", { name: "Close" }).click();
-    const web = page.locator(".wl", { hasText: "deployment/web" });
-    await expect(web.getByRole("cell", { name: pod, exact: true })).toHaveCount(0);
-    await expect(web.getByRole("row")).toHaveCount(2); // header + the replacement
+    await expect(box.getByRole("cell", { name: pod, exact: true })).toHaveCount(0);
+    await expect(box.getByRole("row")).toHaveCount(w.pods.length + 1); // header + the same number of pods
   });
 
-  test("Run now on a backup asks, then starts the job", async ({ page }) => {
-    await page.getByRole("row", { name: /^db-backup/ }).getByRole("button", { name: "Run now" }).click();
-    const req = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/cronjobs/shop-testing/db-backup/run"));
-    await answer(page, { title: "Run backup now", text: "Run shop-testing/db-backup now?", button: "Run now" });
-    await req;
-    await expect(dialog(page, "Run now")).toContainText("db-backup");
+  test("Run now on a backup asks, then starts the job", async ({ page, world }) => {
+    const j = actionable(world).group.jobs[0];
+    await page.getByRole("row", { name: new RegExp(`^${esc(j.name)}\\b`) }).getByRole("button", { name: "Run now" }).click();
+    const req = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith(`/api/cronjobs/${j.namespace}/${j.name}/run`));
+    await answer(page, { title: "Run backup now", text: `Run ${j.namespace}/${j.name} now?`, button: "Run now" });
+    const res = await (await req).response();
+    expect(res.status()).toBe(200);
+    await expect(dialog(page, "Run now")).toContainText((await res.json()).result);
   });
 });

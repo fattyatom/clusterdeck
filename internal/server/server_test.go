@@ -31,6 +31,7 @@ type fakeCluster struct {
 	rolledBack string
 	rollbackPR string
 	logQuery   kube.LogQuery
+	forbidNS   string // actions in this namespace fail as the scoped kube client would
 }
 
 func (f *fakeCluster) Overview(context.Context) (*kube.Overview, error) {
@@ -48,10 +49,16 @@ func (f *fakeCluster) PodLogs(_ context.Context, ns, pod string, q kube.LogQuery
 	return &kube.Logs{Lines: []kube.LogLine{{Level: "info", Text: ns + "/" + pod + "/" + q.Container}}}, nil
 }
 func (f *fakeCluster) RunCronJob(_ context.Context, ns, name, user string) (string, error) {
+	if ns == f.forbidNS {
+		return "", fmt.Errorf("%w: actions are not enabled in namespace %s", kube.ErrForbidden, ns)
+	}
 	f.ranCronJob = ns + "/" + name + " by " + user
 	return name + "-manual-", nil
 }
 func (f *fakeCluster) RunRestore(_ context.Context, ns, name string, params map[string]string, confirm, user string) (string, error) {
+	if ns == f.forbidNS {
+		return "", fmt.Errorf("%w: actions are not enabled in namespace %s", kube.ErrForbidden, ns)
+	}
 	f.restore.ns, f.restore.name, f.restore.params, f.restore.confirm, f.restore.user = ns, name, params, confirm, user
 	if confirm != ns+"/"+name {
 		return "", kube.ErrInvalid
@@ -76,6 +83,9 @@ func (f *fakeCluster) Rollouts(_ context.Context, ns, app string) ([]kube.Rollou
 	return []kube.Rollout{{Namespace: ns, Name: app + "-web", Phase: "complete"}}, nil
 }
 func (f *fakeCluster) Rollback(_ context.Context, ns, name string, rev int64, user string) (string, error) {
+	if ns == f.forbidNS {
+		return "", fmt.Errorf("%w: actions are not enabled in namespace %s", kube.ErrForbidden, ns)
+	}
 	f.rolledBack = fmt.Sprintf("%s/%s@%d by %s", ns, name, rev, user)
 	return "ok", nil
 }
@@ -424,5 +434,26 @@ func TestInFlightNeedsLogin(t *testing.T) {
 	s, _, _, _ := newServer(Options{InFlight: &fakeInFlight{}, AuthHeader: "X-User"})
 	if rec := do(s, "GET", "/api/inflight", "", nil); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous got %d", rec.Code)
+	}
+}
+
+func TestActionsOutsideActionNamespacesAreForbidden(t *testing.T) {
+	s, fc, _, logs := newServer(Options{AuthHeader: "X-Forwarded-Email", ActionsEnabled: true})
+	fc.forbidNS = "shop"
+	for _, tc := range []struct{ path, body string }{
+		{"/api/cronjobs/shop/db-backup/run", ""},
+		{"/api/restores/shop/restore-db/run", `{"confirm":"shop/restore-db"}`},
+		{"/api/deployments/shop/web/rollback", `{"revision":0}`},
+	} {
+		rec := do(s, "POST", tc.path, tc.body, authed)
+		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "actions are not enabled in namespace shop") {
+			t.Fatalf("%s: %d %s", tc.path, rec.Code, rec.Body)
+		}
+	}
+	if fc.ranCronJob != "" || fc.rolledBack != "" || fc.restore.user != "" {
+		t.Fatalf("refused actions must not run: %q %q %q", fc.ranCronJob, fc.rolledBack, fc.restore.user)
+	}
+	if n := strings.Count(logs.String(), "action refused or failed"); n != 3 {
+		t.Fatalf("want 3 refusals logged, got %d:\n%s", n, logs)
 	}
 }

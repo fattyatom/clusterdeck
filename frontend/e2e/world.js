@@ -1,0 +1,57 @@
+// world reads what the server under test reports, so specs derive names and
+// expected values from it instead of hard-coding the demo's data. A spec says
+// what kind of subject it needs ("an app with Argo CD where actions are
+// allowed"); need() finds one or fails loudly naming what is missing, so a
+// change to hack/demo can never silently turn a test into a no-op.
+//
+// The lib helpers are used only to *choose* subjects and to name things the
+// way the UI does (env ids, short revisions). What the page shows is asserted
+// against the raw API data.
+import { buildCatalog, canAct, pickEnv } from "../src/lib/catalog.js";
+
+export const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+export async function loadWorld(request) {
+  const get = async (path) => {
+    const res = await request.get(path);
+    if (!res.ok()) throw new Error(`GET ${path} -> ${res.status()}`);
+    return res.json();
+  };
+  const [config, apps, jobs, templates, overview, inflight] = await Promise.all(
+    ["/api/config", "/api/apps", "/api/backups", "/api/restores", "/api/overview", "/api/inflight"].map(get),
+  );
+  const catalog = buildCatalog(apps, jobs, templates);
+  const groups = catalog.flatMap((env) => env.groups.map((group) => ({ env, group })));
+  const allowed = (ns) => canAct(config, ns);
+
+  return {
+    config,
+    apps,
+    jobs,
+    templates,
+    overview,
+    inflight,
+    catalog,
+    groups,
+    allowed,
+    defaultEnv: pickEnv(catalog, ""),
+    get,
+    rollouts: (ns, app) => get(`/api/rollouts/${encodeURIComponent(ns)}/${encodeURIComponent(app)}`),
+    // Every Deployment's rollout, with the app it belongs to.
+    async allRollouts() {
+      const out = [];
+      for (const a of apps.filter((a) => a.workloads.some((w) => w.kind === "Deployment"))) {
+        for (const r of await this.rollouts(a.namespace, a.name)) out.push({ app: a, r });
+      }
+      return out;
+    },
+  };
+}
+
+// need returns the first item matching pred, or fails the test explaining
+// which kind of subject the server (normally hack/demo) must provide.
+export function need(items, pred, what) {
+  const found = items.find(pred);
+  if (!found) throw new Error(`e2e needs ${what}, and the server under test has none. Add one to hack/demo/main.go.`);
+  return found;
+}

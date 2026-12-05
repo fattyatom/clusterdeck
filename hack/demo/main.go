@@ -181,6 +181,9 @@ func main() {
 			Annotations: map[string]string{kube.AnnApp: "shop", kube.AnnParams: "DUMP", kube.AnnDescription: "Wipes the shop database and restores a dump. Empty DUMP means the newest."}},
 		Data: map[string]string{kube.TemplateKey: "apiVersion: batch/v1\nkind: Job\nmetadata:\n  generateName: shop-restore-\nspec:\n  template:\n    spec:\n      restartPolicy: Never\n      containers:\n        - name: r\n          image: postgres:16\n          env:\n            - {name: DUMP, value: \"\"}\n"},
 	}
+	testTmpl := tmpl.DeepCopy()
+	testTmpl.Namespace = "shop-testing"
+	testTmpl.Annotations[kube.AnnDescription] = "Wipes the testing database and restores a dump. Empty DUMP means the newest."
 
 	webDep := revisioned(dep("shop", "web", "shop", 2, 2), 3, nil)
 	worker := revisioned(dep("shop", "worker", "shop", 1, 1), 2, nil)
@@ -210,7 +213,7 @@ func main() {
 		job(files, "storage-backup-1", 20*time.Hour, batchv1.JobComplete),
 		job(check, "db-restore-check-1", 23*24*time.Hour, batchv1.JobComplete),
 		job(photos, "photos-backup-1", 5*time.Hour, batchv1.JobComplete), job(photos, "photos-backup-2", 4*time.Hour, batchv1.JobFailed),
-		tmpl,
+		tmpl, testTmpl,
 		&corev1.Event{ObjectMeta: metav1.ObjectMeta{Name: "e1", Namespace: "photos"}, Type: corev1.EventTypeWarning, Reason: "BackOff",
 			Message: "Back-off restarting failed container server", InvolvedObject: corev1.ObjectReference{Kind: "Pod", Name: "server-6b8-pqrst"}, LastTimestamp: ago(2 * time.Minute), Count: 14},
 	)

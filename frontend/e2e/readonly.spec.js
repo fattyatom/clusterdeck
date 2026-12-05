@@ -1,47 +1,65 @@
 // Runs against a second demo server with actions off (playwright.config.js
-// project "readonly"). Nothing that changes the cluster may be offered.
-import { test, expect } from "./fixtures.js";
+// project "readonly"). Nothing that changes the cluster may be offered or
+// accepted, anywhere: every page and endpoint is derived from the server.
+import { test, expect, need } from "./fixtures.js";
+import { appsHref } from "../src/lib/format.js";
 
-test("the header says read-only", async ({ page }) => {
+const ACTION_BUTTONS = /^(Deploy|Restart|Rolling restart|Run now|Restore…|Roll back|Open rollback PR|Rollback PR)/;
+
+test("this server has actions off", async ({ world }) => {
+  expect(world.config.actionsEnabled).toBe(false);
+});
+
+test("the header says read-only", async ({ page, world }) => {
   await page.goto("/");
-  await expect(page.locator("header .who")).toHaveText("demo@example.com · read-only");
+  await expect(page.locator("header .who")).toHaveText(`${world.config.user} · read-only`);
 });
 
-test("app pages offer logs but no deploy or restart, even in action namespaces", async ({ page }) => {
-  for (const hash of ["#apps/testing/shop", "#apps/platform/photos"]) {
-    await page.goto(`/${hash}`);
+test("no app page offers an action, and logs stay available", async ({ page, world }) => {
+  need(world.groups, () => true, "an app");
+  for (const { env, group } of world.groups) {
+    await page.goto(`/${appsHref(env.id, group.key)}`);
     await expect(page.getByText("Actions are off for this clusterdeck install or user, so this page is read-only.")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Logs" }).first()).toBeVisible();
-    for (const name of ["Deploy (sync)", "Restart all", "Rolling restart", "Restart", "Run now", "Restore…"]) {
-      await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
-    }
+    await expect(page.locator("main").getByRole("button", { name: ACTION_BUTTONS })).toHaveCount(0);
+    if (group.pods) await expect(page.getByRole("button", { name: /^Logs/ }).first()).toBeVisible();
   }
 });
 
-test("rollout history offers no rollback", async ({ page }) => {
-  for (const hash of ["#rollouts/blog/blog", "#rollouts/photos/photos"]) {
-    await page.goto(`/${hash}`);
+test("no rollout history offers a rollback", async ({ page, world }) => {
+  const all = await world.allRollouts();
+  need(all, () => true, "a Deployment");
+  for (const { app } of all) {
+    await page.goto(`/#rollouts/${app.namespace}/${app.name}`);
     await expect(page.getByText("Actions are off, so rollback is read-only here.").first()).toBeVisible();
-    await expect(page.getByRole("button", { name: /Roll back|rollback PR/i })).toHaveCount(0);
+    await expect(page.locator("main").getByRole("button", { name: ACTION_BUTTONS })).toHaveCount(0);
   }
 });
 
-test("Backups offers neither Run now nor Restore", async ({ page }) => {
+test("Backups offers neither Run now nor Restore", async ({ page, world }) => {
+  const j = need(world.jobs, () => true, "a backup job");
   await page.goto("/#backups");
-  await expect(page.getByRole("row", { name: /shop\/db-backup/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Run now" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Restore…" })).toHaveCount(0);
+  await expect(page.getByRole("row", { name: new RegExp(`^${j.namespace}/${j.name}\\b`) })).toBeVisible();
+  await expect(page.locator("main").getByRole("button", { name: ACTION_BUTTONS })).toHaveCount(0);
 });
 
-test("the API refuses every action even if a client tries", async ({ request }) => {
-  for (const path of [
-    "/api/cronjobs/shop-testing/db-backup/run",
-    "/api/argo/argocd/shop-testing/sync",
-    "/api/workloads/shop-testing/deployment/web/restart",
-    "/api/pods/shop-testing/web-8a1c-qwert/restart",
-    "/api/deployments/blog/api/rollback",
-  ]) {
-    const res = await request.post(path, { headers: { "X-Requested-With": "clusterdeck" }, data: {} });
+test("the API refuses every kind of action", async ({ request, world }) => {
+  const app = need(world.apps, (a) => a.workloads.some((w) => w.pods.length), "an app with a pod");
+  const w = app.workloads.find((w) => w.pods.length);
+  const argo = need(world.apps.flatMap((a) => a.argo), () => true, "an Argo CD application");
+  const deployment = need(world.apps.flatMap((a) => a.workloads.filter((w) => w.kind === "Deployment").map((w) => [a.namespace, w.name])), () => true, "a Deployment");
+  const job = need(world.jobs, () => true, "a backup job");
+  const tmpl = need(world.templates, () => true, "a restore template");
+  const posts = [
+    [`/api/cronjobs/${job.namespace}/${job.name}/run`, {}],
+    [`/api/restores/${tmpl.namespace}/${tmpl.name}/run`, { confirm: `${tmpl.namespace}/${tmpl.name}` }],
+    [`/api/argo/${argo.namespace}/${argo.application}/sync`, {}],
+    [`/api/argo/${argo.namespace}/${argo.application}/rollback-pr`, { revision: argo.revision }],
+    [`/api/workloads/${app.namespace}/${w.kind.toLowerCase()}/${w.name}/restart`, {}],
+    [`/api/pods/${app.namespace}/${w.pods[0].name}/restart`, {}],
+    [`/api/deployments/${deployment[0]}/${deployment[1]}/rollback`, { revision: 0 }],
+  ];
+  for (const [path, data] of posts) {
+    const res = await request.post(path, { headers: { "X-Requested-With": "clusterdeck" }, data });
     expect(res.status(), path).toBe(403);
   }
 });
