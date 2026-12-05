@@ -108,13 +108,23 @@ export function linePath(points, b, width, height) {
 export function parseRoute(hash) {
   const parts = (hash || "").replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
   const view = parts[0] || "overview";
-  if (view === "apps" && parts.length === 3) return { view: "app", namespace: parts[1], app: parts[2] };
-  if (["overview", "apps", "inflight", "backups", "load"].includes(view)) return { view };
+  if (view === "rollouts" && parts.length === 3) return { view: "app", namespace: parts[1], app: parts[2] };
+  if (view === "apps") return { view, env: parts[1] ?? "", group: parts[2] ?? "" };
+  if (["overview", "inflight", "backups", "load"].includes(view)) return { view };
   return { view: "overview" };
 }
 
-export function appHref(namespace, app) {
-  return `#apps/${encodeURIComponent(namespace)}/${encodeURIComponent(app)}`;
+export function rolloutsHref(namespace, app) {
+  return `#rollouts/${encodeURIComponent(namespace)}/${encodeURIComponent(app)}`;
+}
+
+export function appsHref(env, group) {
+  if (!env) return "#apps";
+  return group ? `#apps/${encodeURIComponent(env)}/${encodeURIComponent(group)}` : `#apps/${encodeURIComponent(env)}`;
+}
+
+export function fmtAge(iso, now = Date.now()) {
+  return iso ? fmtAgo(iso, now).replace(/ ago$/, "") : "–";
 }
 
 export function linkify(text) {
@@ -149,30 +159,6 @@ export function envOf(namespace) {
 // app.kubernetes.io/part-of label, or else its namespace without the environment suffix.
 export function appGroup(app) {
   return app.partOf || String(app.namespace ?? "").replace(ENV_SUFFIX, "");
-}
-
-// groupApps buckets apps by "app" (application across environments), "namespace", or "none".
-// Groups are sorted by name; within one, the unsuffixed environment comes first.
-export function groupApps(apps, by) {
-  if (by === "none") return [{ key: "", apps }];
-  const keyOf = by === "namespace" ? (a) => a.namespace : appGroup;
-  const groups = new Map();
-  for (const a of apps) {
-    const k = keyOf(a);
-    if (!groups.has(k)) groups.set(k, []);
-    groups.get(k).push(a);
-  }
-  const rank = (a) => [envOf(a.namespace), a.namespace, a.name];
-  return [...groups.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([key, list]) => ({
-      key,
-      apps: list.slice().sort((x, y) => {
-        const [ex, nx, ax] = rank(x);
-        const [ey, ny, ay] = rank(y);
-        return ex.localeCompare(ey) || nx.localeCompare(ny) || ax.localeCompare(ay);
-      }),
-    }));
 }
 
 // matchesApp says whether an app card matches a filter: every word must appear in its

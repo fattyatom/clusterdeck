@@ -246,3 +246,55 @@ select { font: inherit; padding: 5px 8px; border-radius: 6px; border: 1px solid 
 .inflight td.app .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .clamp1 { -webkit-line-clamp: 1; line-clamp: 1; }
 .inflight td .chips { gap: 4px; }
+
+main.wide { max-width: 1440px; }
+.apps-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 20px; align-items: start; }
+.sidebar { position: sticky; top: 64px; max-height: calc(100dvh - 80px); display: flex; flex-direction: column; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; min-width: 0; }
+.env-switch { display: grid; gap: 4px; padding: 3px; background: var(--bg); border-radius: 8px; overflow: visible; flex: none; }
+.env-switch a { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 8px; border-radius: 6px; color: var(--muted); text-decoration: none; font-weight: 600; font-size: 13px; white-space: nowrap; }
+.env-switch a.on { background: var(--panel); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+.env-more { display: flex; gap: 4px; flex-wrap: wrap; }
+.env-more a { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 6px; color: var(--muted); text-decoration: none; }
+.env-more a.on { background: var(--bg); color: var(--ink); font-weight: 600; }
+.env-switch .count, .env-more .count { font-weight: 500; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.side-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 0; }
+.side-list a { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; color: var(--ink); text-decoration: none; font-size: 13px; }
+.side-list a:hover { background: var(--bg); }
+.side-list a.active { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font-weight: 600; }
+.side-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-meta { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.side-flag { font-size: 12px; }
+.side-empty { padding: 6px 8px; }
+.nav-toggle { display: none; margin-bottom: 10px; }
+.apps-main { min-width: 0; }
+.app-tile { display: block; color: inherit; text-decoration: none; }
+.app-tile:hover { border-color: var(--accent); }
+.tile-badges { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+.env-grid { margin-top: 14px; }
+.app-head { margin-bottom: 14px; }
+.app-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.app-title h2 { margin: 0; font-size: 20px; }
+.app-head > .small { margin-top: 4px; }
+.app-head a { color: var(--accent); text-decoration: none; }
+.toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.tag.env-testing { background: color-mix(in srgb, var(--info) 15%, transparent); color: var(--info); }
+.tag.env-production { background: color-mix(in srgb, var(--good) 15%, transparent); color: var(--good); }
+.tag.env-platform { background: color-mix(in srgb, var(--muted) 15%, transparent); color: var(--muted); }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; }
+.panel > h3 { margin: 0 0 10px; font-size: 14px; }
+.panel .table-wrap { border-radius: 8px; margin: 6px 0; }
+.panel > .actions { margin-top: 8px; }
+.wl { padding: 10px 0; border-top: 1px solid var(--line); }
+.wl:first-of-type { border-top: 0; padding-top: 0; }
+.wl-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 2px; }
+.wl-name { font-weight: 600; font-size: 13px; }
+.wl-head .spacer { flex: 1; }
+.wl-head button, .panel td button { font-size: 12px; padding: 3px 10px; }
+td.pod-name { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.state { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+@media (max-width: 860px) {
+  .apps-layout { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { display: none; position: static; max-height: none; }
+  .sidebar.open { display: flex; }
+  .nav-toggle { display: inline-block; }
+}

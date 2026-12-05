@@ -13,14 +13,14 @@ undo it. Where it would, the rollback is a pull request.
 | Tab | What it shows | Where the data comes from |
 |---|---|---|
 | Overview | Node readiness, CPU and memory now, pod phases, recent warning events | Kubernetes API, metrics-server |
-| Apps | Workloads grouped by `app.kubernetes.io/name`, ready replicas, restarts, pods, logs filtered by time range, severity and text, Argo CD sync and health | Kubernetes API, Argo CD `Application`s (optional) |
+| Apps | A sidebar per environment (Testing, Production, Platform) listing each application by name. An application's page has its Argo CD sync and health with **Deploy**, every workload and pod with state, restarts, age, node and logs, **Restart** per pod, **Rolling restart** per workload and **Restart all**, and its namespace's backups with **Run now** and **Restore** | Kubernetes API, Argo CD `Application`s (optional), backup CronJobs |
 | App → Rollouts | Per Deployment: a Synced → Rolled out → Available → Healthy pipeline, the last 10 revisions with their images, Argo CD sync history, **Roll back** to any revision, and opt-in **auto-rollback** | Deployments, ReplicaSets, pods, Argo CD `Application`s |
 | In flight | Every promotion and rollback pull request still open, merged promotions still inside their watch window, and Argo CD applications not yet synced or healthy, newest first, with what each is waiting on | GitHub (pull requests, commit statuses, Actions), Argo CD `Application`s (optional) |
 | Backups | Every backup and restore-check CronJob: health, last success, next run, last 5 runs, **Run now** | CronJobs and Jobs you label |
 | Restore | Restore templates with typed parameters and a typed confirmation | ConfigMaps you label |
 | Load | CPU, memory and restarts by node and namespace over 1h to 7d | SigNoz or Prometheus (optional) |
 
-Actions (Run now, Restore, Rolling restart, Roll back) are **off by default**. When they
+Actions (Run now, Restore, Deploy, Restart pod, Rolling restart, Roll back) are **off by default**. When they
 are on, every action is logged as JSON with the user who asked.
 
 ## Install
@@ -107,6 +107,33 @@ undeclared parameters, and only accepts parameter values made of
 
 Keeping the Job inside a ConfigMap means your GitOps tool syncs the template,
 never the destructive Job itself.
+
+## Apps: environments and actions
+
+The Apps tab sorts every app into an environment by its namespace:
+
+- a suffix names it: `shop-testing` and `shop-test` are Testing, `shop-prod`
+  is Production, `shop-staging` is Staging;
+- an unsuffixed namespace is Production when the same application (its
+  `app.kubernetes.io/part-of`, or else the namespace without the suffix) also
+  runs in a suffixed one, so `shop` next to `shop-testing` is Production;
+- anything else (`argocd`, `cert-manager`, ...) is Platform.
+
+Testing and Production are the two tabs at the top of the sidebar; Platform
+and any other environment sit under them. The sidebar lists applications by
+name, each with a health dot, its ready count and a flag when its backups are
+not healthy. An application page links to the same application in its other
+environments.
+
+On an application page, each button acts only where actions are allowed
+(`actions.namespaces`; the page says when it is read-only):
+
+| Button | What it does | RBAC |
+|---|---|---|
+| Deploy | Asks Argo CD to sync the Application to the revision it tracks, like `argocd app sync` without prune; refused while an operation is queued or running, or when the Application's destination namespace is outside `actions.namespaces` | `patch` on `applications.argoproj.io` in `actions.argoSync.namespace` (default `argocd`), limited to `actions.argoSync.applications` when set |
+| Restart (pod) | Deletes the pod so its controller starts a new one; refused for a pod without a controller | `delete` on `pods` |
+| Rolling restart, Restart all | Sets `kubectl.kubernetes.io/restartedAt` on one or every workload | `patch` on Deployments, StatefulSets, DaemonSets |
+| Run now, Restore | As on the Backups tab, for this namespace's CronJobs and templates | `create` on Jobs |
 
 ## Logs
 

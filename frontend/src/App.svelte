@@ -49,12 +49,12 @@
   {#if config}<div class="who">{config.user}{config.actionsEnabled ? "" : " · read-only"}{#if config.logout} · <a href={config.logout}>Sign out</a>{/if}</div>{/if}
 </header>
 
-<main>
+<main class:wide={activeTab === "apps"}>
   {#if error}
     <p class="err">{error}</p>
   {:else if config}
     {#if route.view === "overview"}<Overview />
-    {:else if route.view === "apps"}<Apps {config} />
+    {:else if route.view === "apps"}<Apps {config} env={route.env} group={route.group} />
     {:else if route.view === "app"}{#key `${route.namespace}/${route.app}`}<AppDetail {config} namespace={route.namespace} app={route.app} />{/key}
     {:else if route.view === "backups"}<Backups {config} />
     {:else if route.view === "load"}<Load {config} />

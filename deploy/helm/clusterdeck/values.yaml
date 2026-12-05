@@ -21,6 +21,10 @@ auth:
 actions:
   enabled: false
   namespaces: []
+  argoSync:
+    enabled: true
+    namespace: argocd
+    applications: []
   autoRollback:
     enabled: false
     interval: 30s
