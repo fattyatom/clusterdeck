@@ -219,8 +219,8 @@ func (c *Client) argoByNamespace(ctx context.Context) map[string][]ArgoStatus {
 }
 
 func (c *Client) RestartWorkload(ctx context.Context, ns, kind, name string) error {
-	if !c.actionAllowed(ns) {
-		return fmt.Errorf("%w: actions are not enabled in namespace %s", ErrForbidden, ns)
+	if err := c.requireAction(ns); err != nil {
+		return err
 	}
 	patch := []byte(fmt.Sprintf(`{"spec":{"template":{"metadata":{"annotations":{"kubectl.kubernetes.io/restartedAt":%q}}}}}`, c.Now().UTC().Format(time.RFC3339)))
 	var err error
@@ -240,8 +240,8 @@ func (c *Client) RestartWorkload(ctx context.Context, ns, kind, name string) err
 // RestartPod deletes one pod so its controller replaces it. A pod without a
 // controller would not come back, so it is refused.
 func (c *Client) RestartPod(ctx context.Context, ns, name string) error {
-	if !c.actionAllowed(ns) {
-		return fmt.Errorf("%w: actions are not enabled in namespace %s", ErrForbidden, ns)
+	if err := c.requireAction(ns); err != nil {
+		return err
 	}
 	p, err := c.Core.CoreV1().Pods(ns).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {

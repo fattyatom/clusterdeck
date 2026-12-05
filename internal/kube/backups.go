@@ -221,6 +221,9 @@ func jobRun(j batchv1.Job) JobRun {
 }
 
 func (c *Client) RunCronJob(ctx context.Context, ns, name, user string) (string, error) {
+	if err := c.requireAction(ns); err != nil {
+		return "", err
+	}
 	cj, err := c.Core.BatchV1().CronJobs(ns).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
 		return "", err

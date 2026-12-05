@@ -69,8 +69,8 @@ cd frontend && npx playwright test -g "Run now"        # by title
 | overview | KPIs; KPI filters pods and Clear hides them; node cards; warnings |
 | apps | env tabs and remembered env; tiles; sidebar filter and no-match; unknown app; twin link; Rollouts link; read-only outside action namespaces; Deploy (sync), rolling restart (cancel and confirm), Restart all, pod restart, Run now |
 | logs | opens with lines; severity filter is sent to the server; search highlights; close |
-| app-detail | Argo pipeline; cluster rollback sends the chosen revision; self-heal app opens a PR; empty app |
-| backups | list; Run now confirm; restore disabled until the confirm text is typed; restore sends params; cancel |
+| app-detail | Argo pipeline; cluster rollback sends the chosen revision; self-heal app opens a PR; no rollback outside action namespaces; empty app |
+| backups | list; actions offered only in action namespaces; Run now confirm; restore disabled until the confirm text is typed; restore sends params; cancel |
 | inflight | notices; PR links open in a new tab; waiting-on and change; digests shortened |
 | load | charts; range toggles refetch; hover readout; Details table links to apps |
 | readonly | no action buttons anywhere; the API answers 403 to every action |

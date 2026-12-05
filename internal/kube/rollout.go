@@ -222,6 +222,9 @@ func (c *Client) describeRollout(d *appsv1.Deployment, allRS []appsv1.ReplicaSet
 	r.Manager = managerFor(d, apps)
 	r.Stages = stages(r, d)
 	r.Rollback = rollbackPolicy(d, r.Manager, len(owned), c.Git != nil)
+	if err := c.requireAction(d.Namespace); err != nil && r.Rollback.Allowed {
+		r.Rollback.Allowed, r.Rollback.Reason = false, "Actions are not enabled in namespace "+d.Namespace+", so rollback is read-only here."
+	}
 	if from, ok := d.Annotations[AnnAutoRollbackFrom]; ok {
 		f, _ := strconv.ParseInt(from, 10, 64)
 		t, _ := strconv.ParseInt(d.Annotations[AnnAutoRollbackTo], 10, 64)
@@ -453,6 +456,9 @@ func managerFromApp(match argoApp) Manager {
 }
 
 func (c *Client) Rollback(ctx context.Context, ns, name string, toRevision int64, user string) (string, error) {
+	if err := c.requireAction(ns); err != nil {
+		return "", err
+	}
 	d, err := c.Core.AppsV1().Deployments(ns).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
 		return "", err
@@ -574,6 +580,15 @@ func (c *Client) RollbackPR(ctx context.Context, appNS, appName, toRevision, use
 		return fmt.Sprintf("a rollback pull request for this revision is already open: %s", pr.URL), nil
 	}
 	return fmt.Sprintf("opened pull request #%d: %s", pr.Number, pr.URL), nil
+}
+
+// requireAction refuses an action in a namespace outside ActionNamespaces.
+// Every action that changes a namespace calls it first.
+func (c *Client) requireAction(ns string) error {
+	if !c.actionAllowed(ns) {
+		return fmt.Errorf("%w: actions are not enabled in namespace %s", ErrForbidden, ns)
+	}
+	return nil
 }
 
 func (c *Client) actionAllowed(ns string) bool {

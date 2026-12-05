@@ -38,3 +38,11 @@ test("an app without Deployments says there is no history", async ({ page }) => 
   await page.goto("/#rollouts/nowhere/ghost");
   await expect(page.getByText("This app has no Deployments")).toBeVisible();
 });
+
+test("a deployment outside the action namespaces cannot be rolled back", async ({ page }) => {
+  await page.goto("/#rollouts/shop/shop");
+  const web = page.locator("section.rollout", { hasText: "deployment/web" });
+  await expect(web).toContainText("Actions are not enabled in namespace shop, so rollback is read-only here.");
+  await expect(web.getByRole("button", { name: "Roll back to previous" })).toBeDisabled();
+  for (const b of await web.getByRole("button", { name: "Roll back here" }).all()) await expect(b).toBeDisabled();
+});

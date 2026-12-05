@@ -77,7 +77,7 @@ test.describe("app page", () => {
     await page.goto("/#apps/production/shop");
     await expect(page.getByText("Actions are not enabled in shop, so this page is read-only here.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Logs" }).first()).toBeVisible();
-    for (const name of ["Deploy (sync)", "Restart all", "Rolling restart", "Restart", "Run now"]) {
+    for (const name of ["Deploy (sync)", "Restart all", "Rolling restart", "Restart", "Run now", "Restore…"]) {
       await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
     }
   });

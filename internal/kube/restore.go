@@ -67,6 +67,9 @@ func (c *Client) RestoreTemplates(ctx context.Context) ([]RestoreTemplate, error
 }
 
 func (c *Client) RunRestore(ctx context.Context, ns, name string, params map[string]string, confirm, user string) (string, error) {
+	if err := c.requireAction(ns); err != nil {
+		return "", err
+	}
 	if confirm != ns+"/"+name {
 		return "", fmt.Errorf("%w: type %s/%s to confirm the restore", ErrInvalid, ns, name)
 	}
