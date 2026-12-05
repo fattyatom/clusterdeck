@@ -185,3 +185,43 @@ export function matchesApp(app, query) {
     .toLowerCase();
   return words.every((w) => hay.includes(w));
 }
+
+// pointAt returns the point of a time-sorted series nearest to time t, or null when there is none.
+export function pointAt(points, t) {
+  if (!points?.length) return null;
+  let lo = 0;
+  let hi = points.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (points[mid].t < t) lo = mid + 1;
+    else hi = mid;
+  }
+  if (lo > 0 && t - points[lo - 1].t <= points[lo].t - t) lo--;
+  return points[lo];
+}
+
+// seriesStats sums up a series: its latest value, mean and peak (all null for no points).
+export function seriesStats(points) {
+  if (!points?.length) return { latest: null, avg: null, peak: null };
+  let sum = 0;
+  let peak = -Infinity;
+  for (const p of points) {
+    sum += p.v;
+    if (p.v > peak) peak = p.v;
+  }
+  return { latest: points[points.length - 1].v, avg: sum / points.length, peak };
+}
+
+// fmtTime formats a timestamp (ms) for a chart whose range spans spanMs: just the time
+// of day for a range under a day, the date as well for longer ones.
+export function fmtTime(t, spanMs) {
+  const d = new Date(t);
+  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (spanMs < 86400000) return time;
+  return `${d.toLocaleDateString([], { month: "short", day: "numeric" })} ${time}`;
+}
+
+// panelTarget says what a load panel's series labels name: "node" or "namespace".
+export function panelTarget(panelId) {
+  return String(panelId ?? "").split("_")[0];
+}
