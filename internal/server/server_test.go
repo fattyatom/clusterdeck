@@ -26,6 +26,8 @@ type fakeCluster struct {
 		params                  map[string]string
 	}
 	restarted  string
+	podRestart string
+	synced     string
 	rolledBack string
 	rollbackPR string
 	logQuery   kube.LogQuery
@@ -59,6 +61,15 @@ func (f *fakeCluster) RunRestore(_ context.Context, ns, name string, params map[
 func (f *fakeCluster) RestartWorkload(_ context.Context, ns, kind, name string) error {
 	f.restarted = ns + "/" + kind + "/" + name
 	return nil
+}
+
+func (f *fakeCluster) RestartPod(_ context.Context, ns, name string) error {
+	f.podRestart = ns + "/" + name
+	return nil
+}
+func (f *fakeCluster) SyncArgo(_ context.Context, ns, name, user string) (string, error) {
+	f.synced = ns + "/" + name + " by " + user
+	return "sync requested", nil
 }
 
 func (f *fakeCluster) Rollouts(_ context.Context, ns, app string) ([]kube.Rollout, error) {
@@ -187,6 +198,42 @@ func TestActionsRunAndAreAudited(t *testing.T) {
 	rec = do(s, "POST", "/api/workloads/shop/deployment/web/restart", "", authed)
 	if rec.Code != http.StatusOK || fc.restarted != "shop/deployment/web" {
 		t.Fatalf("restart: %d %q", rec.Code, fc.restarted)
+	}
+
+	rec = do(s, "POST", "/api/pods/shop/web-1/restart", "", authed)
+	if rec.Code != http.StatusOK || fc.podRestart != "shop/web-1" || !strings.Contains(rec.Body.String(), "deleted pod shop/web-1") {
+		t.Fatalf("pod restart: %d %q %s", rec.Code, fc.podRestart, rec.Body)
+	}
+
+	rec = do(s, "POST", "/api/argo/argocd/shop/sync", "", authed)
+	if rec.Code != http.StatusOK || fc.synced != "argocd/shop by me@example.com" {
+		t.Fatalf("sync: %d %q", rec.Code, fc.synced)
+	}
+}
+
+func TestNewActionsNeedActionsEnabled(t *testing.T) {
+	s, fc, _, _ := newServer(Options{AuthHeader: "X-Forwarded-Email"})
+	for _, path := range []string{"/api/pods/shop/web-1/restart", "/api/argo/argocd/shop/sync"} {
+		if rec := do(s, "POST", path, "", authed); rec.Code != http.StatusForbidden {
+			t.Fatalf("%s with actions off: %d", path, rec.Code)
+		}
+	}
+	if fc.podRestart != "" || fc.synced != "" {
+		t.Fatalf("actions ran while off: %q %q", fc.podRestart, fc.synced)
+	}
+}
+
+func TestConfigListsActionNamespaces(t *testing.T) {
+	var cfg map[string]any
+	s, _, _, _ := newServer(Options{})
+	json.Unmarshal(do(s, "GET", "/api/config", "", nil).Body.Bytes(), &cfg)
+	if got, ok := cfg["actionNamespaces"].([]any); !ok || len(got) != 0 {
+		t.Fatalf("unset actionNamespaces must be an empty list: %v", cfg["actionNamespaces"])
+	}
+	s, _, _, _ = newServer(Options{ActionNamespaces: []string{"shop-testing"}})
+	json.Unmarshal(do(s, "GET", "/api/config", "", nil).Body.Bytes(), &cfg)
+	if got, _ := cfg["actionNamespaces"].([]any); len(got) != 1 || got[0] != "shop-testing" {
+		t.Fatalf("actionNamespaces = %v", cfg["actionNamespaces"])
 	}
 }
 

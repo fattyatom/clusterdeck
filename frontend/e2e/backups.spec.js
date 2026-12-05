@@ -12,11 +12,11 @@ test("every labelled CronJob is listed with its kind and health", async ({ page 
 });
 
 test("Run now asks first, then starts a job and reports its name", async ({ page }) => {
-  await page.getByRole("row", { name: /shop\/storage-backup/ }).getByRole("button", { name: "Run now" }).click();
-  const req = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/cronjobs/shop/storage-backup/run"));
-  await answer(page, { title: "Run now", text: "Run shop/storage-backup now?", button: "Run now" });
+  await page.getByRole("row", { name: /photos\/db-backup/ }).getByRole("button", { name: "Run now" }).click();
+  const req = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/cronjobs/photos/db-backup/run"));
+  await answer(page, { title: "Run now", text: "Run photos/db-backup now?", button: "Run now" });
   await req;
-  await expect(dialog(page, "Run now")).toContainText("storage-backup");
+  await expect(dialog(page, "Run now")).toContainText("db-backup");
 });
 
 test("a restore stays disabled until the target is typed exactly", async ({ page }) => {

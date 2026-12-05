@@ -53,6 +53,40 @@ rules:
   - apiGroups: [""]
     resources: [events]
     verbs: [create]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [delete]
+{{- if .Values.actions.argoSync.enabled }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "clusterdeck.fullname" . }}-argo-sync
+  namespace: {{ .Values.actions.argoSync.namespace }}
+  labels: {{- include "clusterdeck.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [argoproj.io]
+    resources: [applications]
+    verbs: [patch]
+    {{- with .Values.actions.argoSync.applications }}
+    resourceNames: {{- toYaml . | nindent 6 }}
+    {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "clusterdeck.fullname" . }}-argo-sync
+  namespace: {{ .Values.actions.argoSync.namespace }}
+  labels: {{- include "clusterdeck.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "clusterdeck.fullname" . }}-argo-sync
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "clusterdeck.fullname" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}
 {{- if .Values.actions.namespaces }}
 {{- range .Values.actions.namespaces }}
 ---

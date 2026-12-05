@@ -2,7 +2,7 @@ import { test, expect } from "./fixtures.js";
 
 const tabs = [
   ["Overview", "#overview", "Cluster"],
-  ["Apps", "#apps", /Apps \(\d+\)/],
+  ["Apps", "#apps", /^Testing/],
   ["In flight", "#inflight", "In flight"],
   ["Backups", "#backups", "Backups & restore checks"],
   ["Load", "#load", /Load · demo/],
@@ -31,7 +31,7 @@ test("an unknown route falls back to Overview", async ({ page }) => {
 });
 
 test("a deep link opens an app and keeps the Apps tab current", async ({ page }) => {
-  await page.goto("/#apps/shop/shop");
+  await page.goto("/#apps/production/shop");
   await expect(page.getByText("deployment/web")).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Apps" })).toHaveAttribute("aria-current", "page");
 });

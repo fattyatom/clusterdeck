@@ -1,6 +1,7 @@
 <script>
   import { api } from "../lib/api.js";
-  import { appHref, fmtValue, seriesStats, panelTarget } from "../lib/format.js";
+  import { fmtValue, seriesStats, panelTarget } from "../lib/format.js";
+  import { appPageHref } from "../lib/catalog.js";
   import Chart from "../components/Chart.svelte";
   import Modal from "../components/Modal.svelte";
 
@@ -109,7 +110,7 @@
                 {:else if !apps}<span class="muted small">loading…</span>
                 {:else if byNamespace.get(r.label)?.length}
                   {#each byNamespace.get(r.label) as a (a.name)}
-                    <a class="button" href={appHref(a.namespace, a.name)} title="Open {a.name} in {a.namespace}">{a.name} →</a>
+                    <a class="button" href={appPageHref(apps, a)} title="Open {a.name} in {a.namespace}">{a.name} →</a>
                   {/each}
                 {:else}<span class="muted small">no apps</span>{/if}
               </div></td>

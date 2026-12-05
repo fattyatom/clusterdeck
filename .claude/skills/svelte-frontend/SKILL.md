@@ -10,18 +10,23 @@ skill) and unit tests for the logic behind it (here).
 
 ## Layout
 
-- `src/App.svelte`: header, tab nav, hash router (`parseRoute` in `lib/format.js`),
-  the shared result and confirm dialogs.
-- `src/views/*.svelte`: one per tab (`Overview`, `Apps`, `AppDetail`, `InFlight`,
-  `Backups`, `Load`).
+- `src/App.svelte`: header, tab nav, hash router (`parseRoute` in `lib/format.js`:
+  `#apps/<env>/<app>`, `#rollouts/<ns>/<app>`, `#overview`, …), the shared
+  result and confirm dialogs.
+- `src/views/*.svelte`: one per tab (`Overview`, `Apps` with its env sidebar,
+  `InFlight`, `Backups`, `Load`), plus `AppPage` (one app: deploy, containers,
+  backups) and `AppDetail` (rollout history and rollback).
 - `src/components/*.svelte`: `Modal` (native `<dialog>`), `DataTable`, `Chart`,
-  `LogViewer`, `Badge`, `UsageBar`.
+  `LogViewer`, `RestoreDialog`, `Badge`, `UsageBar`.
 - `src/lib/*.js`: all logic, each with a `*.test.js` beside it.
   - `api.js`: `api(path)` and `post(path, body)`. They always send
     `X-Requested-With: clusterdeck`, throw on errors, and send the user to login on 401.
   - `notify.svelte.js`: `ask(title, text, label)` for confirmations and
     `act(label, fn)` to run an action and show its result. Never use
     `window.confirm` or `alert`.
+  - `catalog.js`: groups apps into environments and app pages, and decides
+    `canAct(config, namespace)`. Gate every action button on it, not on
+    `config.actionsEnabled` alone.
   - `format.js`, `inflight.js`, `logs.js`: pure formatting and decisions.
 
 ## Keep `.svelte` files thin

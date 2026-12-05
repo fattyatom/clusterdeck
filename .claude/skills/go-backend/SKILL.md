@@ -64,7 +64,9 @@ Then add the fake method to `fakeCluster`, and add realistic data to
 ## Safety rules (the review checklist reviewers no longer do by hand)
 
 - Anything that mutates the cluster or GitHub is a `POST` behind `s.action`,
-  off unless `ActionsEnabled`. Tests prove the off state.
+  off unless `ActionsEnabled`, and limited to `ActionNamespaces` when set
+  (`ErrForbidden` from the kube client). Tests prove the off state and a
+  namespace outside the scope.
 - Destructive operations need an explicit confirmation value checked in the
   domain package (see `RunRestore`), tested with a wrong value.
 - Never log secrets or tokens; log user, action, target.

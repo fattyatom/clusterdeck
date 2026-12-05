@@ -1,8 +1,8 @@
 import { test, expect, dialog } from "./fixtures.js";
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/#apps");
-  const pod = page.locator(".pods li", { hasText: "web-7d9f-abcde" });
+  await page.goto("/#apps/production/shop");
+  const pod = page.getByRole("row", { name: /^web-7d9f-abcde/ });
   await pod.getByRole("button", { name: "Logs" }).click();
   await expect(dialog(page, "Logs")).toBeVisible();
   await expect(dialog(page, "Logs").locator(".log-line").first()).toBeVisible();

@@ -1,7 +1,7 @@
 import { test, expect, answer, dialog } from "./fixtures.js";
 
 test("an Argo CD app shows its pipeline, revisions and syncs", async ({ page }) => {
-  await page.goto("/#apps/shop/shop");
+  await page.goto("/#rollouts/shop/shop");
   const web = page.locator("section.rollout", { hasText: "deployment/web" });
   await expect(web.getByRole("list", { name: "Rollout stages" }).getByRole("listitem")).toHaveText([/Synced/, /Rolled out/, /Available/, /Healthy/]);
   await expect(web).toContainText("Argo CD shop · auto-sync");
@@ -10,7 +10,7 @@ test("an Argo CD app shows its pipeline, revisions and syncs", async ({ page }) 
 });
 
 test("a non-Argo app rolls back to a chosen revision after confirming", async ({ page }) => {
-  await page.goto("/#apps/blog/blog");
+  await page.goto("/#rollouts/blog/blog");
   const api = page.locator("section.rollout", { hasText: "deployment/api" });
   await expect(api).toContainText("Not managed by Argo CD");
   await expect(api).toContainText(/Auto-rolled back/);
@@ -22,7 +22,7 @@ test("a non-Argo app rolls back to a chosen revision after confirming", async ({
 });
 
 test("a self-healing Argo app opens a rollback pull request instead", async ({ page }) => {
-  await page.goto("/#apps/photos/photos");
+  await page.goto("/#rollouts/photos/photos");
   const server = page.locator("section.rollout", { hasText: "deployment/server" });
   await expect(server).toContainText("self-heal");
   await expect(server.getByRole("button", { name: "Roll back here" })).toHaveCount(0);
@@ -35,6 +35,6 @@ test("a self-healing Argo app opens a rollback pull request instead", async ({ p
 });
 
 test("an app without Deployments says there is no history", async ({ page }) => {
-  await page.goto("/#apps/nowhere/ghost");
+  await page.goto("/#rollouts/nowhere/ghost");
   await expect(page.getByText("This app has no Deployments")).toBeVisible();
 });

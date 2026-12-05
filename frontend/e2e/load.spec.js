@@ -37,5 +37,5 @@ test("Details opens a table per series and links namespaces to their apps", asyn
   await expect(shop.getByRole("button", { name: /shop/ })).toHaveAttribute("aria-pressed", "true");
   await expect(d).toContainText("Showing shop");
   await shop.getByRole("link", { name: "shop →" }).click();
-  await expect(page).toHaveURL(/#apps\/shop\/shop$/);
+  await expect(page).toHaveURL(/#apps\/production\/shop$/);
 });

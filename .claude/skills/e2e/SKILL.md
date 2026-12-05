@@ -67,13 +67,13 @@ cd frontend && npx playwright test -g "Run now"        # by title
 |---|---|
 | navigation | every tab opens and is `aria-current`; deep links; unknown routes fall back |
 | overview | KPIs; KPI filters pods and Clear hides them; node cards; warnings |
-| apps | cards; filter and no-match; Rollouts link; restart cancel and confirm |
+| apps | env tabs and remembered env; tiles; sidebar filter and no-match; unknown app; twin link; Rollouts link; read-only outside action namespaces; Deploy (sync), rolling restart (cancel and confirm), Restart all, pod restart, Run now |
 | logs | opens with lines; severity filter is sent to the server; search highlights; close |
 | app-detail | Argo pipeline; cluster rollback sends the chosen revision; self-heal app opens a PR; empty app |
 | backups | list; Run now confirm; restore disabled until the confirm text is typed; restore sends params; cancel |
 | inflight | notices; PR links open in a new tab; waiting-on and change; digests shortened |
 | load | charts; range toggles refetch; hover readout; Details table links to apps |
-| readonly | no action buttons anywhere; the API answers 403 to actions |
+| readonly | no action buttons anywhere; the API answers 403 to every action |
 
 A new view or flow adds a row here and a spec for it.
 
@@ -81,7 +81,12 @@ A new view or flow adds a row here and a spec for it.
 
 Needed data goes in `hack/demo/main.go` (fake clientset objects, `demoInFlight`,
 `wave` metrics, `demoGit`). Keep it deterministic: relative times are fine,
-random values are not. A demo change must come with the spec that uses it
+random values are not. Actions only run in `cluster.ActionNamespaces`
+(`shop-testing`, `photos`, `blog`); production `shop` is read-only.
+`emulateControllers` makes actions behave as a real cluster would, so specs
+can repeat them: a deleted pod gets a replacement, and a requested Argo CD sync
+finishes after about 1.5s. If a new action leaves state that blocks a second
+run, emulate the controller there rather than mocking the request in the spec. A demo change must come with the spec that uses it
 (`hack/check-tests-changed.sh` enforces this).
 
 ## When a spec fails

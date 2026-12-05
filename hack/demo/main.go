@@ -139,9 +139,11 @@ func main() {
 			st = corev1.ConditionFalse
 		}
 		return &corev1.Pod{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns, Labels: map[string]string{"pod": owner, "pod-template-hash": owner + "h" + map[string]string{"web": "3", "worker": "2", "server": "5", "api": "8"}[owner]}},
-			Spec:       corev1.PodSpec{NodeName: node, Containers: []corev1.Container{{Name: owner}}},
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns, Labels: map[string]string{"pod": owner, "pod-template-hash": owner + "h" + map[string]string{"web": "3", "worker": "2", "server": "5", "api": "8"}[owner]},
+				OwnerReferences: []metav1.OwnerReference{{Kind: "ReplicaSet", Name: owner, UID: types.UID(ns + "-" + owner + "-rs"), Controller: func() *bool { b := true; return &b }()}}},
+			Spec: corev1.PodSpec{NodeName: node, Containers: []corev1.Container{{Name: owner}}},
 			Status: corev1.PodStatus{
+				StartTime:         func() *metav1.Time { t := ago(time.Duration(len(name)) * 17 * time.Minute); return &t }(),
 				Phase:             corev1.PodRunning,
 				Conditions:        []corev1.PodCondition{{Type: corev1.PodReady, Status: st}},
 				ContainerStatuses: []corev1.ContainerStatus{{RestartCount: restarts}},
@@ -172,6 +174,7 @@ func main() {
 	files := cron("shop", "storage-backup", "backup", "30 2 * * *", "Nightly tar of uploads")
 	check := cron("shop", "db-restore-check", "restore-check", "43 5 1 * *", "Monthly restore into a scratch database")
 	photos := cron("photos", "db-backup", "backup", "5 * * * *", "Hourly pg_dump")
+	testBackup := cron("shop-testing", "db-backup", "backup", "23 3 * * *", "Nightly pg_dump of the testing database")
 
 	tmpl := &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{Name: "restore-db", Namespace: "shop", Labels: map[string]string{"clusterdeck.io/role": "restore-template"},
@@ -181,6 +184,8 @@ func main() {
 
 	webDep := revisioned(dep("shop", "web", "shop", 2, 2), 3, nil)
 	worker := revisioned(dep("shop", "worker", "shop", 1, 1), 2, nil)
+	testWeb := revisioned(dep("shop-testing", "web", "shop", 1, 1), 4, nil)
+	testWorker := revisioned(dep("shop-testing", "worker", "shop", 1, 1), 3, nil)
 	srv := revisioned(dep("photos", "server", "photos", 0, 1), 5, map[string]string{kube.AnnAutoRollback: "true"})
 	srv.Status.UpdatedReplicas = 1
 	api := revisioned(dep("blog", "api", "blog", 1, 1), 8, map[string]string{kube.AnnAutoRollback: "true", kube.AnnAutoRollbackFrom: "7", kube.AnnAutoRollbackTo: "8", kube.AnnAutoRollbackAt: now.Add(-40 * time.Minute).UTC().Format(time.RFC3339)})
@@ -190,7 +195,9 @@ func main() {
 	cs := fake.NewSimpleClientset(
 		node("server-1", "control-plane", true), node("server-2", "control-plane", true), node("agent-1", "worker", false),
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "shop"}}, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "photos"}},
-		webDep, worker, srv, api,
+		webDep, worker, srv, api, testWeb, testWorker, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "shop-testing"}},
+		pod("shop-testing", "web-8a1c-qwert", "web", "agent-1", true, 0), pod("shop-testing", "worker-9b2-asdfg", "worker", "server-2", true, 1),
+		testBackup, job(testBackup, "db-backup-t1", 9*time.Hour, batchv1.JobComplete),
 		replicaSet(webDep, 1, "ghcr.io/example/web:1.3.0", 9*24*time.Hour, 0), replicaSet(webDep, 2, "ghcr.io/example/web:1.4.1", 3*24*time.Hour, 0), replicaSet(webDep, 3, "ghcr.io/example/web:1.4.2", 5*time.Hour, 2),
 		replicaSet(worker, 1, "ghcr.io/example/worker:1.4.1", 3*24*time.Hour, 0), replicaSet(worker, 2, "ghcr.io/example/worker:1.4.2", 5*time.Hour, 1),
 		replicaSet(srv, 4, "ghcr.io/example/server:2.0.0", 6*24*time.Hour, 0), replicaSet(srv, 5, "ghcr.io/example/server:2.1.0", 25*time.Minute, 0),
@@ -225,7 +232,7 @@ func main() {
 			&unstructured.Unstructured{Object: map[string]any{"apiVersion": "metrics.k8s.io/v1beta1", "kind": "NodeMetrics",
 				"metadata": map[string]any{"name": name}, "usage": map[string]any{"cpu": use[0], "memory": use[1]}}}, "")
 	}
-	for ns, st := range map[string][3]string{"shop": {"Synced", "Healthy", "auto"}, "photos": {"Synced", "Degraded", "heal"}} {
+	for ns, st := range map[string][3]string{"shop": {"Synced", "Healthy", "auto"}, "shop-testing": {"OutOfSync", "Healthy", "auto"}, "photos": {"Synced", "Degraded", "heal"}} {
 		automated := map[string]any{"prune": true}
 		if st[2] == "heal" {
 			automated["selfHeal"] = true
@@ -242,6 +249,8 @@ func main() {
 					}}}}, "argocd")
 	}
 
+	emulateControllers(cs, dyn)
+
 	cluster, err := kube.New(cs, dyn, kube.Options{
 		BackupSelector: "clusterdeck.io/role=backup", RestoreCheckSelector: "clusterdeck.io/role=restore-check",
 		RestoreTemplateSelector: "clusterdeck.io/role=restore-template",
@@ -250,9 +259,10 @@ func main() {
 		log.Fatal(err)
 	}
 	cluster.Git = &demoGit{}
+	cluster.ActionNamespaces = []string{"shop-testing", "photos", "blog"}
 	handler := func(actions bool) http.Handler {
 		h := server.New(demoLogs{cluster}, wave{}, server.Options{
-			ClusterName: "demo-cluster", AuthHeader: "X-Forwarded-Email", ActionsEnabled: actions, AutoRollback: true, GitRollback: true,
+			ClusterName: "demo-cluster", AuthHeader: "X-Forwarded-Email", ActionsEnabled: actions, ActionNamespaces: cluster.ActionNamespaces, AutoRollback: true, GitRollback: true,
 			Static: web.FS(), Logger: slog.New(slog.NewTextHandler(os.Stderr, nil)), InFlight: demoInFlight{},
 		})
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -319,4 +329,47 @@ func (demoInFlight) Report(context.Context) (*inflight.Report, error) {
 			{App: "blog", Env: "production", Kind: inflight.KindPromotion, PR: 405, URL: "https://github.com/example/infra/pull/405", Title: "promote(pin): blog 0.9 → 1.0", From: "0.9", To: "1.0", Health: "failure", HealthDetail: "3 error lines in testing", CI: "success", SoakRemainingS: secs(0), WaitingOn: inflight.WaitHealth, Since: ago(3 * time.Hour)},
 		},
 	}, nil
+}
+
+// emulateControllers stands in for the controllers a real cluster runs, so
+// actions in the demo (and in e2e tests) behave as they would there and can be
+// repeated: a deleted pod gets a replacement, as its ReplicaSet would make, and
+// a requested Argo CD sync finishes shortly after it is queued.
+func emulateControllers(cs *fake.Clientset, dyn *dynamicfake.FakeDynamicClient) {
+	pods := corev1.SchemeGroupVersion.WithResource("pods")
+	cs.PrependReactor("delete", "pods", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		d := a.(k8stesting.DeleteAction)
+		obj, err := cs.Tracker().Get(pods, d.GetNamespace(), d.GetName())
+		if err != nil {
+			return false, nil, nil
+		}
+		old := obj.(*corev1.Pod)
+		if err := cs.Tracker().Delete(pods, old.Namespace, old.Name); err != nil {
+			return true, nil, err
+		}
+		repl := old.DeepCopy()
+		repl.ResourceVersion, repl.UID = "", types.UID(fmt.Sprintf("%s-%d", old.UID, time.Now().UnixNano()))
+		repl.Name = old.Name[:strings.LastIndex(old.Name, "-")+1] + strconv.FormatInt(time.Now().UnixNano()%60466176, 36)
+		repl.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: old.Spec.Containers[0].Name, Ready: true, State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{StartedAt: metav1.Now()}}}}
+		repl.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}
+		return true, nil, cs.Tracker().Add(repl)
+	})
+
+	apps := schema.GroupVersionResource{Group: "argoproj.io", Version: "v1alpha1", Resource: "applications"}
+	dyn.PrependReactor("patch", "applications", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		ns, name := a.GetNamespace(), a.(k8stesting.PatchAction).GetName()
+		go func() {
+			time.Sleep(1500 * time.Millisecond)
+			obj, err := dyn.Tracker().Get(apps, ns, name)
+			if err != nil {
+				return
+			}
+			app := obj.(*unstructured.Unstructured).DeepCopy()
+			unstructured.RemoveNestedField(app.Object, "operation")
+			unstructured.SetNestedField(app.Object, "Synced", "status", "sync", "status")
+			unstructured.SetNestedMap(app.Object, map[string]any{"phase": "Succeeded", "finishedAt": time.Now().UTC().Format(time.RFC3339)}, "status", "operationState")
+			dyn.Tracker().Update(apps, app, ns)
+		}()
+		return false, nil, nil
+	})
 }

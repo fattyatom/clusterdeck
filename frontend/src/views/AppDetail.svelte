@@ -48,7 +48,7 @@
   const canPR = (r) => config.actionsEnabled && config.gitRollback && r.manager.source && !busy;
 </script>
 
-<p class="crumbs"><a href="#apps">Apps</a> / <span class="mono">{namespace}</span> / <strong>{app}</strong></p>
+<p class="crumbs"><a href="#apps" onclick={(e) => { if (history.length > 1) { e.preventDefault(); history.back(); } }}>Apps</a> / <span class="mono">{namespace}</span> / <strong>{app}</strong> / Rollouts</p>
 
 {#if error}<p class="err">{error}</p>{/if}
 {#if !rollouts}

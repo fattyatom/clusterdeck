@@ -89,14 +89,15 @@ func run(logger *slog.Logger) error {
 	}
 
 	opts := server.Options{
-		ClusterName:    cfg.ClusterName,
-		AuthHeader:     cfg.AuthHeader,
-		AllowedUsers:   cfg.AllowedUsers,
-		ActionsEnabled: cfg.ActionsEnabled,
-		AutoRollback:   cfg.AutoRollback,
-		GitRollback:    cluster.Git != nil,
-		Static:         web.FS(),
-		Logger:         logger,
+		ClusterName:      cfg.ClusterName,
+		AuthHeader:       cfg.AuthHeader,
+		AllowedUsers:     cfg.AllowedUsers,
+		ActionsEnabled:   cfg.ActionsEnabled,
+		ActionNamespaces: cfg.ActionsNamespaces,
+		AutoRollback:     cfg.AutoRollback,
+		GitRollback:      cluster.Git != nil,
+		Static:           web.FS(),
+		Logger:           logger,
 	}
 	if cfg.InFlightRepo != "" && github == nil {
 		logger.Warn("In flight view off: INFLIGHT_REPO is set but there is no GITHUB_TOKEN or GitHub App", "repo", cfg.InFlightRepo)

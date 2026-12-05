@@ -28,6 +28,8 @@ type Cluster interface {
 	RunCronJob(ctx context.Context, ns, name, user string) (string, error)
 	RunRestore(ctx context.Context, ns, name string, params map[string]string, confirm, user string) (string, error)
 	RestartWorkload(ctx context.Context, ns, kind, name string) error
+	RestartPod(ctx context.Context, ns, name string) error
+	SyncArgo(ctx context.Context, ns, name, user string) (string, error)
 	Rollouts(ctx context.Context, ns, app string) ([]kube.Rollout, error)
 	Rollback(ctx context.Context, ns, name string, toRevision int64, user string) (string, error)
 	RollbackPR(ctx context.Context, appNS, app, toRevision, user string) (string, error)
@@ -44,17 +46,18 @@ type Login interface {
 }
 
 type Options struct {
-	ClusterName    string
-	AuthHeader     string
-	Login          Login
-	AllowedUsers   []string
-	ActionsEnabled bool
-	AutoRollback   bool
-	GitRollback    bool
-	InFlight       InFlight
-	Static         fs.FS
-	Logger         *slog.Logger
-	Now            func() time.Time
+	ClusterName      string
+	AuthHeader       string
+	Login            Login
+	AllowedUsers     []string
+	ActionsEnabled   bool
+	ActionNamespaces []string
+	AutoRollback     bool
+	GitRollback      bool
+	InFlight         InFlight
+	Static           fs.FS
+	Logger           *slog.Logger
+	Now              func() time.Time
 }
 
 type Server struct {
@@ -110,6 +113,8 @@ func New(cluster Cluster, provider metrics.Provider, opts Options) *Server {
 	s.mux.Handle("POST /api/cronjobs/{ns}/{name}/run", s.action(s.handleRunCronJob))
 	s.mux.Handle("POST /api/restores/{ns}/{name}/run", s.action(s.handleRunRestore))
 	s.mux.Handle("POST /api/workloads/{ns}/{kind}/{name}/restart", s.action(s.handleRestart))
+	s.mux.Handle("POST /api/pods/{ns}/{pod}/restart", s.action(s.handleRestartPod))
+	s.mux.Handle("POST /api/argo/{ns}/{app}/sync", s.action(s.handleSync))
 	if opts.Static != nil {
 		s.mux.Handle("GET /", s.authenticated(http.FileServerFS(opts.Static)))
 	}
@@ -232,17 +237,25 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) error {
 	writeJSON(w, http.StatusOK, map[string]any{
-		"clusterName":     s.opts.ClusterName,
-		"user":            userFrom(r),
-		"actionsEnabled":  s.opts.ActionsEnabled && userFrom(r) != anonymous,
-		"metricsProvider": s.metrics.Name(),
-		"autoRollback":    s.opts.AutoRollback,
-		"gitRollback":     s.opts.GitRollback,
-		"inflight":        s.opts.InFlight != nil,
-		"panels":          metrics.Panels,
-		"logout":          s.logoutPath(),
+		"clusterName":      s.opts.ClusterName,
+		"user":             userFrom(r),
+		"actionsEnabled":   s.opts.ActionsEnabled && userFrom(r) != anonymous,
+		"actionNamespaces": s.actionNamespaces(),
+		"metricsProvider":  s.metrics.Name(),
+		"autoRollback":     s.opts.AutoRollback,
+		"gitRollback":      s.opts.GitRollback,
+		"inflight":         s.opts.InFlight != nil,
+		"panels":           metrics.Panels,
+		"logout":           s.logoutPath(),
 	})
 	return nil
+}
+
+func (s *Server) actionNamespaces() []string {
+	if s.opts.ActionNamespaces == nil {
+		return []string{}
+	}
+	return s.opts.ActionNamespaces
 }
 
 func (s *Server) logoutPath() string {
@@ -405,6 +418,18 @@ func (s *Server) handleRestart(_ http.ResponseWriter, r *http.Request) (string, 
 		return "", err
 	}
 	return "restarted " + kind + "/" + name, nil
+}
+
+func (s *Server) handleRestartPod(_ http.ResponseWriter, r *http.Request) (string, error) {
+	ns, pod := r.PathValue("ns"), r.PathValue("pod")
+	if err := s.cluster.RestartPod(r.Context(), ns, pod); err != nil {
+		return "", err
+	}
+	return "deleted pod " + ns + "/" + pod + "; its controller starts a new one", nil
+}
+
+func (s *Server) handleSync(_ http.ResponseWriter, r *http.Request) (string, error) {
+	return s.cluster.SyncArgo(r.Context(), r.PathValue("ns"), r.PathValue("app"), userFrom(r))
 }
 
 func (s *Server) handleInFlight(w http.ResponseWriter, r *http.Request) error {

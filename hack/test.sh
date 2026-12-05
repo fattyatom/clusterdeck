@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The one command that says whether the repo is green. CI runs the same steps.
 #
-#   ./hack/test.sh            everything: format, vet, unit + coverage floors, build, e2e
+#   ./hack/test.sh            everything: build, format, vet, unit + coverage floors, e2e
 #   ./hack/test.sh --unit     skip the browser (fast inner loop; never the definition of done)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -11,6 +11,15 @@ step() { printf '\n== %s\n' "$*"; }
 
 step "governance rules"
 ./hack/check-tests-changed_test.sh >/dev/null
+
+# The build catches broken imports in .svelte files, which the unit tests never load.
+# It runs before Go because go:embed needs web/dist; a failed build empties it, so .gitkeep goes back.
+step "frontend build"
+if ! out=$(cd frontend && npm run build 2>&1); then
+  touch web/dist/.gitkeep
+  echo "frontend build failed:"; echo "$out" | tail -30
+  exit 1
+fi
 
 step "gofmt"
 unformatted=$(gofmt -l .)
