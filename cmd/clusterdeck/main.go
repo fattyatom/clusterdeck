@@ -119,6 +119,7 @@ func run(logger *slog.Logger) error {
 			Scopes:        cfg.OIDCScopes,
 			SessionSecret: []byte(cfg.SessionSecret),
 			SessionTTL:    cfg.SessionTTL,
+			SessionMaxAge: cfg.SessionMaxAge,
 			Logger:        logger,
 		})
 		if err != nil {

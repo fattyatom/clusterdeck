@@ -78,7 +78,7 @@ func TestOIDCConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !c.OIDC() || c.OIDCUserClaim != "email" || len(c.OIDCScopes) != 3 || c.SessionTTL.Hours() != 12 || c.SessionSecret != "" {
+	if !c.OIDC() || c.OIDCUserClaim != "email" || len(c.OIDCScopes) != 3 || c.SessionTTL.Hours() != 168 || c.SessionMaxAge.Hours() != 720 || c.SessionSecret != "" {
 		t.Fatalf("oidc config = %+v", c)
 	}
 	if d, _ := FromEnv(env(nil)); d.OIDC() {
@@ -109,5 +109,21 @@ func TestInFlight(t *testing.T) {
 	}
 	if c.InFlightRepo != "fattyatom/homelab" || c.InFlightBranch != "main" || c.SoakSeconds != 1800 || c.WatchSeconds != 3600 {
 		t.Fatalf("config = %+v", c)
+	}
+}
+
+func TestSessionLimits(t *testing.T) {
+	c, err := FromEnv(env(map[string]string{"SESSION_TTL": "48h", "SESSION_MAX_AGE": "96h"}))
+	if err != nil || c.SessionTTL.Hours() != 48 || c.SessionMaxAge.Hours() != 96 {
+		t.Fatalf("config = %+v, %v", c, err)
+	}
+	for name, vars := range map[string]map[string]string{
+		"max age below idle":  {"SESSION_TTL": "48h", "SESSION_MAX_AGE": "24h"},
+		"max age not a time":  {"SESSION_MAX_AGE": "soon"},
+		"idle below 5 minute": {"SESSION_TTL": "1m"},
+	} {
+		if _, err := FromEnv(env(vars)); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
 	}
 }

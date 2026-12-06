@@ -30,6 +30,7 @@ type Config struct {
 	Scopes        []string
 	SessionSecret []byte
 	SessionTTL    time.Duration
+	SessionMaxAge time.Duration
 	HTTPClient    *http.Client
 	Logger        *slog.Logger
 	Now           func() time.Time
@@ -72,7 +73,13 @@ func New(cfg Config) (*OIDC, error) {
 		cfg.Scopes = []string{oidc.ScopeOpenID, "email", "profile"}
 	}
 	if cfg.SessionTTL <= 0 {
-		cfg.SessionTTL = 12 * time.Hour
+		cfg.SessionTTL = 7 * 24 * time.Hour
+	}
+	if cfg.SessionMaxAge <= 0 {
+		cfg.SessionMaxAge = 30 * 24 * time.Hour
+	}
+	if cfg.SessionMaxAge < cfg.SessionTTL {
+		cfg.SessionMaxAge = cfg.SessionTTL
 	}
 	if cfg.HTTPClient == nil {
 		cfg.HTTPClient = &http.Client{Timeout: 15 * time.Second}
@@ -106,19 +113,48 @@ func (o *OIDC) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+LogoutPath, o.handleLogout)
 }
 
-func (o *OIDC) User(r *http.Request) string {
+type session struct {
+	User     string `json:"u"`
+	Expires  int64  `json:"e"`
+	Absolute int64  `json:"a,omitempty"`
+}
+
+func (o *OIDC) current(r *http.Request) (session, bool) {
+	var s session
 	c, err := r.Cookie(o.session)
-	if err != nil {
-		return ""
+	if err != nil || !o.open(c.Value, &s) || s.User == "" {
+		return s, false
 	}
-	var s struct {
-		User    string `json:"u"`
-		Expires int64  `json:"e"`
+	now := o.cfg.Now().Unix()
+	if now >= s.Expires || (s.Absolute != 0 && now >= s.Absolute) {
+		return s, false
 	}
-	if !o.open(c.Value, &s) || s.User == "" || o.cfg.Now().Unix() >= s.Expires {
+	return s, true
+}
+
+func (o *OIDC) User(r *http.Request) string {
+	s, ok := o.current(r)
+	if !ok {
 		return ""
 	}
 	return s.User
+}
+
+func (o *OIDC) Renew(w http.ResponseWriter, r *http.Request) {
+	s, ok := o.current(r)
+	if !ok || s.Absolute == 0 {
+		return
+	}
+	now := o.cfg.Now()
+	expires := now.Add(o.cfg.SessionTTL).Unix()
+	if expires > s.Absolute {
+		expires = s.Absolute
+	}
+	if expires-s.Expires < int64(o.cfg.SessionTTL.Seconds())/10 {
+		return
+	}
+	s.Expires = expires
+	o.setCookie(w, o.session, o.seal(s), time.Unix(expires, 0).Sub(now))
 }
 
 func (o *OIDC) LoginURL(next string) string {
@@ -207,11 +243,8 @@ func (o *OIDC) handleCallback(w http.ResponseWriter, r *http.Request) {
 		o.fail(w, http.StatusForbidden, "the ID token has no "+o.cfg.UserClaim+" claim", nil)
 		return
 	}
-	session := struct {
-		User    string `json:"u"`
-		Expires int64  `json:"e"`
-	}{user, o.cfg.Now().Add(o.cfg.SessionTTL).Unix()}
-	o.setCookie(w, o.session, o.seal(session), o.cfg.SessionTTL)
+	now := o.cfg.Now()
+	o.setCookie(w, o.session, o.seal(session{user, now.Add(o.cfg.SessionTTL).Unix(), now.Add(o.cfg.SessionMaxAge).Unix()}), o.cfg.SessionTTL)
 	o.cfg.Logger.Info("signed in", "user", user)
 	http.Redirect(w, r, st.Next, http.StatusFound)
 }

@@ -53,7 +53,8 @@ auth:
 
 clusterdeck runs the authorization code flow with PKCE, checks the ID token's
 signature, issuer, audience, expiry and nonce, and keeps the user in a signed,
-`HttpOnly`, `SameSite=Lax` session cookie (12 h by default, `SESSION_TTL`).
+`HttpOnly`, `SameSite=Lax` session cookie. The session slides: each visit extends it, and it ends after
+`SESSION_TTL` (7 days) without use or `SESSION_MAX_AGE` (30 days) after sign-in.
 The user is the `email` claim (`auth.oidc.userClaim`), and an email the
 provider marks unverified is refused. Every page and API call then needs a
 session; `/healthz` does not.
@@ -334,7 +335,7 @@ The binary reads environment variables; the chart sets them from values.
 | `AUTH_HEADER`, `AUTH_ALLOWED_USERS` | empty: anonymous, read-only |
 | `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URL` | empty: no login; all four or none, and not with `AUTH_HEADER` |
 | `OIDC_USER_CLAIM`, `OIDC_SCOPES` | `email`, `openid,email,profile` |
-| `SESSION_SECRET`, `SESSION_TTL` | random per start, `12h` |
+| `SESSION_SECRET`, `SESSION_TTL`, `SESSION_MAX_AGE` | random per start, `168h` idle, `720h` absolute (at least `SESSION_TTL`) |
 | `ACTIONS_ENABLED` | `false`; needs `AUTH_HEADER` or OIDC login |
 | `ACTIONS_NAMESPACES` | empty: all namespaces (every action: run backup, restore, restart, rollback and deploy; auto-rollback scope; and the Applications a rollback pull request or deploy may target, by destination namespace. The chart also scopes RBAC to it) |
 | `AUTO_ROLLBACK_ENABLED`, `AUTO_ROLLBACK_INTERVAL` | `false`, `30s`; needs `ACTIONS_ENABLED` |

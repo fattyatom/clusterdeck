@@ -349,3 +349,140 @@ func TestSafeNext(t *testing.T) {
 		t.Errorf("LoginURL = %q", got)
 	}
 }
+
+func slidingOIDC(t *testing.T, now *time.Time) *OIDC {
+	t.Helper()
+	o, _ := newOIDC(t, newIdP(t), func(c *Config) {
+		c.Now = func() time.Time { return *now }
+		c.SessionTTL = 10 * time.Hour
+		c.SessionMaxAge = 30 * time.Hour
+	})
+	return o
+}
+
+func sessionReq(o *OIDC, s map[string]any) *http.Request {
+	req := httptest.NewRequest("GET", "/", nil)
+	req.AddCookie(&http.Cookie{Name: "__Host-clusterdeck_session", Value: o.seal(s)})
+	return req
+}
+
+func TestRenewSlidesIdleExpiry(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	o := slidingOIDC(t, &now)
+	req := sessionReq(o, map[string]any{"u": "casey", "e": now.Add(5 * time.Hour).Unix(), "a": now.Add(20 * time.Hour).Unix()})
+	rec := httptest.NewRecorder()
+	o.Renew(rec, req)
+	c := cookie(t, rec, "__Host-clusterdeck_session")
+	renewed := httptest.NewRequest("GET", "/", nil)
+	renewed.AddCookie(c)
+	if o.User(renewed) != "casey" {
+		t.Fatal("renewed cookie is not a valid session")
+	}
+	now = now.Add(9 * time.Hour)
+	if o.User(renewed) != "casey" {
+		t.Fatal("idle expiry did not slide: session is gone 9h after a renewal that promised 10h")
+	}
+	now = now.Add(2 * time.Hour)
+	if o.User(renewed) != "" {
+		t.Fatal("renewed session outlived its idle timeout")
+	}
+}
+
+func TestRenewSkipsFreshSession(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	o := slidingOIDC(t, &now)
+	rec := httptest.NewRecorder()
+	o.Renew(rec, sessionReq(o, map[string]any{"u": "casey", "e": now.Add(10 * time.Hour).Unix(), "a": now.Add(30 * time.Hour).Unix()}))
+	if len(rec.Result().Cookies()) != 0 {
+		t.Fatalf("a session with its full idle time left was re-issued: %v", rec.Result().Cookies())
+	}
+}
+
+func TestRenewNeverPassesAbsoluteLimit(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	o := slidingOIDC(t, &now)
+	abs := now.Add(3 * time.Hour)
+	rec := httptest.NewRecorder()
+	o.Renew(rec, sessionReq(o, map[string]any{"u": "casey", "e": now.Add(time.Hour).Unix(), "a": abs.Unix()}))
+	c := cookie(t, rec, "__Host-clusterdeck_session")
+	if c.MaxAge != int((3 * time.Hour).Seconds()) {
+		t.Fatalf("MaxAge = %d, want it capped at the 3h left until the absolute limit", c.MaxAge)
+	}
+	req := httptest.NewRequest("GET", "/", nil)
+	req.AddCookie(c)
+	now = abs.Add(time.Second)
+	if o.User(req) != "" {
+		t.Fatal("renewal pushed the session past its absolute limit")
+	}
+}
+
+func TestSessionPastAbsoluteLimitIsRefused(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	o := slidingOIDC(t, &now)
+	req := sessionReq(o, map[string]any{"u": "casey", "e": now.Add(5 * time.Hour).Unix(), "a": now.Add(-time.Second).Unix()})
+	if o.User(req) != "" {
+		t.Fatal("a session past its absolute limit was accepted although idle time remained")
+	}
+	rec := httptest.NewRecorder()
+	o.Renew(rec, req)
+	if len(rec.Result().Cookies()) != 0 {
+		t.Fatal("a session past its absolute limit was renewed")
+	}
+}
+
+func TestRenewIgnoresNonSessions(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	o := slidingOIDC(t, &now)
+	for name, req := range map[string]*http.Request{
+		"no cookie":   httptest.NewRequest("GET", "/", nil),
+		"expired":     sessionReq(o, map[string]any{"u": "casey", "e": now.Unix(), "a": now.Add(time.Hour).Unix()}),
+		"no user":     sessionReq(o, map[string]any{"u": "", "e": now.Add(time.Hour).Unix(), "a": now.Add(20 * time.Hour).Unix()}),
+		"legacy no a": sessionReq(o, map[string]any{"u": "casey", "e": now.Add(time.Hour).Unix()}),
+		"tampered": func() *http.Request {
+			r := httptest.NewRequest("GET", "/", nil)
+			r.AddCookie(&http.Cookie{Name: "__Host-clusterdeck_session", Value: "x.y"})
+			return r
+		}(),
+	} {
+		rec := httptest.NewRecorder()
+		o.Renew(rec, req)
+		if len(rec.Result().Cookies()) != 0 {
+			t.Errorf("%s: Renew set a cookie", name)
+		}
+	}
+}
+
+func TestSignInSetsAbsoluteLimit(t *testing.T) {
+	idp := newIdP(t)
+	now := time.Now()
+	o, mux := newOIDC(t, idp, func(c *Config) {
+		c.Now = func() time.Time { return now }
+		c.SessionTTL = 10 * time.Hour
+		c.SessionMaxAge = 30 * time.Hour
+	})
+	login, state := startLogin(t, idp, mux, "/")
+	rec := callback(mux, login, "code=good-code&state="+state)
+	c := cookie(t, rec, "__Host-clusterdeck_session")
+	if c.MaxAge != int((10 * time.Hour).Seconds()) {
+		t.Fatalf("MaxAge = %d, want the 10h idle timeout", c.MaxAge)
+	}
+	req := httptest.NewRequest("GET", "/", nil)
+	req.AddCookie(c)
+	now = now.Add(9 * time.Hour)
+	rec2 := httptest.NewRecorder()
+	o.Renew(rec2, req)
+	renewed := cookie(t, rec2, "__Host-clusterdeck_session")
+	req2 := httptest.NewRequest("GET", "/", nil)
+	req2.AddCookie(renewed)
+	now = now.Add(21*time.Hour + time.Second)
+	if o.User(req2) != "" {
+		t.Fatal("the session outlived the 30h absolute limit set at sign-in")
+	}
+}
+
+func TestDefaultSessionLimits(t *testing.T) {
+	o, _ := newOIDC(t, newIdP(t), nil)
+	if o.cfg.SessionTTL != 7*24*time.Hour || o.cfg.SessionMaxAge != 30*24*time.Hour {
+		t.Fatalf("defaults = %v idle, %v absolute", o.cfg.SessionTTL, o.cfg.SessionMaxAge)
+	}
+}
