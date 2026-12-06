@@ -43,6 +43,7 @@ type Config struct {
 	OIDCScopes              []string
 	SessionSecret           string
 	SessionTTL              time.Duration
+	SessionMaxAge           time.Duration
 }
 
 func (c *Config) OIDC() bool { return c.OIDCIssuerURL != "" }
@@ -97,8 +98,11 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 	if c.AutoRollback && !c.ActionsEnabled {
 		return nil, fmt.Errorf("AUTO_ROLLBACK_ENABLED=true needs ACTIONS_ENABLED=true")
 	}
-	if c.SessionTTL, err = time.ParseDuration(get("SESSION_TTL", "12h")); err != nil || c.SessionTTL < 5*time.Minute {
+	if c.SessionTTL, err = time.ParseDuration(get("SESSION_TTL", "168h")); err != nil || c.SessionTTL < 5*time.Minute {
 		return nil, fmt.Errorf("SESSION_TTL must be a duration of at least 5m")
+	}
+	if c.SessionMaxAge, err = time.ParseDuration(get("SESSION_MAX_AGE", "720h")); err != nil || c.SessionMaxAge < c.SessionTTL {
+		return nil, fmt.Errorf("SESSION_MAX_AGE must be a duration of at least SESSION_TTL")
 	}
 	for key, dst := range map[string]*int64{"SOAK_SECONDS": &c.SoakSeconds, "WATCH_SECONDS": &c.WatchSeconds} {
 		if *dst, err = strconv.ParseInt(get(key, "3600"), 10, 64); err != nil || *dst < 0 {

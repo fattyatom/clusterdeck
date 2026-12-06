@@ -457,3 +457,30 @@ func TestActionsOutsideActionNamespacesAreForbidden(t *testing.T) {
 		t.Fatalf("want 3 refusals logged, got %d:\n%s", n, logs)
 	}
 }
+
+type renewingLogin struct {
+	fakeLogin
+	renewed int
+}
+
+func (l *renewingLogin) Renew(w http.ResponseWriter, _ *http.Request) {
+	l.renewed++
+	http.SetCookie(w, &http.Cookie{Name: "s", Value: "renewed"})
+}
+
+func TestSignedInRequestRenewsSession(t *testing.T) {
+	login := &renewingLogin{}
+	s, _, _, _ := newServer(Options{Login: login, AllowedUsers: []string{"me@example.com"}})
+
+	rec := do(s, "GET", "/api/overview", "", withSession("me@example.com"))
+	if rec.Code != http.StatusOK || login.renewed != 1 || !strings.Contains(rec.Header().Get("Set-Cookie"), "s=renewed") {
+		t.Fatalf("signed in: code %d, renewed %d, Set-Cookie %q", rec.Code, login.renewed, rec.Header().Get("Set-Cookie"))
+	}
+	for name, hdr := range map[string]map[string]string{"no session": nil, "not allowed": withSession("eve@example.com")} {
+		before := login.renewed
+		do(s, "GET", "/api/overview", "", hdr)
+		if login.renewed != before {
+			t.Errorf("%s: a refused request renewed the session", name)
+		}
+	}
+}

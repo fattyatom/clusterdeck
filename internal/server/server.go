@@ -172,6 +172,11 @@ func (s *Server) authenticated(next http.Handler) http.Handler {
 			http.Error(w, http.StatusText(status), status)
 			return
 		}
+		if renewer, ok := s.opts.Login.(interface {
+			Renew(http.ResponseWriter, *http.Request)
+		}); ok {
+			renewer.Renew(w, r)
+		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey{}, user)))
 	})
 }
