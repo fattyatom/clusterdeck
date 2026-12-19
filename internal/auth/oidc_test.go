@@ -284,6 +284,52 @@ func TestLogout(t *testing.T) {
 	}
 }
 
+func TestLogoutPage(t *testing.T) {
+	idp := newIdP(t)
+	_, mux := newOIDC(t, idp, nil)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/auth/logout", nil))
+	body := rec.Body.String()
+	if ct := rec.Header().Get("Content-Type"); ct != "text/html; charset=utf-8" || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("headers: %v", rec.Header())
+	}
+	for _, want := range []string{
+		`<title>Signed out · clusterdeck</title>`,
+		`<meta name="viewport"`,
+		`<style>`,
+		`<h1>You are signed out</h1>`,
+		`<a class="button" href="/auth/login?prompt=login">Sign in again</a>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("logout page lacks %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "http://") || strings.Contains(body, "https://") {
+		t.Errorf("logout page loads an external resource:\n%s", body)
+	}
+}
+
+func TestLoginPrompt(t *testing.T) {
+	idp := newIdP(t)
+	_, mux := newOIDC(t, idp, nil)
+	for query, want := range map[string]string{
+		"":                      "",
+		"?prompt=login":         "login",
+		"?prompt=none":          "",
+		"?prompt=consent":       "",
+		"?prompt=login+consent": "",
+		"?prompt=login&next=/x": "login",
+	} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest("GET", "/auth/login"+query, nil))
+		loc, _ := url.Parse(rec.Header().Get("Location"))
+		q := loc.Query()
+		if rec.Code != http.StatusFound || q.Get("prompt") != want || (want == "" && q.Has("prompt")) {
+			t.Errorf("%q: %d prompt=%q, want %q", query, rec.Code, q.Get("prompt"), want)
+		}
+	}
+}
+
 func TestPlainHTTPCookieNames(t *testing.T) {
 	idp := newIdP(t)
 	_, mux := newOIDC(t, idp, func(c *Config) { c.RedirectURL = "http://localhost:8080/auth/callback" })
