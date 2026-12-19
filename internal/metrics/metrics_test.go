@@ -111,3 +111,25 @@ func TestStepFor(t *testing.T) {
 		t.Fatalf("7d step = %v", got)
 	}
 }
+
+func TestSigNozSendsCustomHeadersButKeepsItsAPIKey(t *testing.T) {
+	var got http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Clone()
+		w.Write([]byte(signozFixture))
+	}))
+	defer srv.Close()
+
+	s := &SigNoz{URL: srv.URL, APIKey: "key", Headers: map[string]string{
+		"CF-Access-Client-Id": "id.access", "CF-Access-Client-Secret": "secret", "SIGNOZ-API-KEY": "spoof",
+	}}
+	end := time.UnixMilli(1795545904000)
+	if _, err := s.Query(context.Background(), "node_cpu", end.Add(-time.Hour), end, 2*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	for k, want := range map[string]string{"CF-Access-Client-Id": "id.access", "CF-Access-Client-Secret": "secret", "SIGNOZ-API-KEY": "key"} {
+		if got.Get(k) != want {
+			t.Fatalf("header %s = %q, want %q", k, got.Get(k), want)
+		}
+	}
+}

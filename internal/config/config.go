@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +27,7 @@ type Config struct {
 	SigNozURL               string
 	SigNozAPIKey            string
 	SigNozFilter            string
+	SigNozHeaders           map[string]string
 	PrometheusURL           string
 	GitHubToken             string
 	GitHubAPIURL            string
@@ -131,6 +133,11 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 	if c.ActionsEnabled && c.AuthHeader == "" && !oidcSet {
 		return nil, fmt.Errorf("ACTIONS_ENABLED=true needs AUTH_HEADER or OIDC login: actions are only allowed for an identified user")
 	}
+	headers, err := parseHeaders(get("SIGNOZ_CUSTOM_HEADERS", ""))
+	if err != nil {
+		return nil, fmt.Errorf("SIGNOZ_CUSTOM_HEADERS: %w", err)
+	}
+	c.SigNozHeaders = headers
 	switch c.MetricsProvider {
 	case "none":
 	case "signoz":
@@ -157,4 +164,22 @@ func list(s string) []string {
 		}
 	}
 	return out
+}
+
+var headerName = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
+
+func parseHeaders(v string) (map[string]string, error) {
+	if strings.TrimSpace(v) == "" {
+		return nil, nil
+	}
+	out := map[string]string{}
+	for i, pair := range strings.Split(v, ",") {
+		name, value, ok := strings.Cut(pair, ":")
+		name, value = strings.TrimSpace(name), strings.TrimSpace(value)
+		if !ok || !headerName.MatchString(name) {
+			return nil, fmt.Errorf("entry %d is not Name:Value (want Name:Value,Name:Value)", i+1)
+		}
+		out[name] = value
+	}
+	return out, nil
 }

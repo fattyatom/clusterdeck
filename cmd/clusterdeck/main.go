@@ -83,7 +83,7 @@ func run(logger *slog.Logger) error {
 	var provider metrics.Provider = metrics.None{}
 	switch cfg.MetricsProvider {
 	case "signoz":
-		provider = &metrics.SigNoz{URL: cfg.SigNozURL, APIKey: cfg.SigNozAPIKey, Filter: cfg.SigNozFilter}
+		provider = &metrics.SigNoz{URL: cfg.SigNozURL, APIKey: cfg.SigNozAPIKey, Filter: cfg.SigNozFilter, Headers: cfg.SigNozHeaders}
 	case "prometheus":
 		provider = &metrics.Prometheus{URL: cfg.PrometheusURL}
 	}
