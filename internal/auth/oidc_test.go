@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -549,5 +550,35 @@ func TestDefaultSessionLimits(t *testing.T) {
 	o, _ := newOIDC(t, newIdP(t), nil)
 	if o.cfg.SessionTTL != 7*24*time.Hour || o.cfg.SessionMaxAge != 30*24*time.Hour {
 		t.Fatalf("defaults = %v idle, %v absolute", o.cfg.SessionTTL, o.cfg.SessionMaxAge)
+	}
+}
+
+func TestLogoutIsLogged(t *testing.T) {
+	idp := newIdP(t)
+	logs := &bytes.Buffer{}
+	o, mux := newOIDC(t, idp, func(c *Config) { c.Logger = slog.New(slog.NewJSONHandler(logs, nil)) })
+
+	req := httptest.NewRequest("GET", "/auth/logout", nil)
+	req.AddCookie(&http.Cookie{Name: "__Host-clusterdeck_session", Value: o.seal(map[string]any{"u": "casey", "e": time.Now().Add(time.Hour).Unix()})})
+	mux.ServeHTTP(httptest.NewRecorder(), req)
+	var line map[string]any
+	if err := json.Unmarshal(logs.Bytes(), &line); err != nil || line["level"] != "INFO" || line["msg"] != "signed out" || line["user"] != "casey" {
+		t.Fatalf("a sign-out with a session logs: %q", logs)
+	}
+
+	for name, value := range map[string]string{
+		"no session":      "",
+		"expired session": o.seal(map[string]any{"u": "casey", "e": time.Now().Add(-time.Hour).Unix()}),
+		"forged session":  "x.y",
+	} {
+		logs.Reset()
+		req := httptest.NewRequest("GET", "/auth/logout", nil)
+		if value != "" {
+			req.AddCookie(&http.Cookie{Name: "__Host-clusterdeck_session", Value: value})
+		}
+		mux.ServeHTTP(httptest.NewRecorder(), req)
+		if logs.Len() != 0 {
+			t.Errorf("%s: a sign-out without a live session logs %q", name, logs)
+		}
 	}
 }
