@@ -1,10 +1,13 @@
 package server
 
 import (
+	"regexp"
+
 	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/fattyatom/clusterdeck/internal/auth"
 	"io"
 	"log/slog"
 	"net/http"
@@ -482,5 +485,30 @@ func TestSignedInRequestRenewsSession(t *testing.T) {
 		if login.renewed != before {
 			t.Errorf("%s: a refused request renewed the session", name)
 		}
+	}
+}
+
+func TestSignedOutPageStylesUnderCSP(t *testing.T) {
+	login, err := auth.New(auth.Config{IssuerURL: "https://id.example.com", ClientID: "c", ClientSecret: "s", RedirectURL: "https://d.example.com/auth/callback"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _, _, _ := newServer(Options{Login: login})
+	page := do(s, "GET", "/auth/logout", "", nil)
+	csp := page.Header().Get("Content-Security-Policy")
+	if page.Code != http.StatusOK || !strings.Contains(csp, "style-src 'self'") {
+		t.Fatalf("logout: %d CSP %q", page.Code, csp)
+	}
+	body := page.Body.String()
+	if strings.Contains(body, "<style") || strings.Contains(body, "style=") {
+		t.Fatalf("the CSP blocks inline CSS on the signed-out page:\n%s", body)
+	}
+	m := regexp.MustCompile(`<link rel="stylesheet" href="(/[^"]+)">`).FindStringSubmatch(body)
+	if m == nil {
+		t.Fatalf("the signed-out page links no same-origin stylesheet:\n%s", body)
+	}
+	css := do(s, "GET", m[1], "", nil)
+	if css.Code != http.StatusOK || !strings.HasPrefix(css.Header().Get("Content-Type"), "text/css") {
+		t.Fatalf("a signed-out browser cannot load %s: %d %v", m[1], css.Code, css.Header())
 	}
 }

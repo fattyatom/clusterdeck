@@ -296,7 +296,7 @@ func TestLogoutPage(t *testing.T) {
 	for _, want := range []string{
 		`<title>Signed out · clusterdeck</title>`,
 		`<meta name="viewport"`,
-		`<style>`,
+		`<link rel="stylesheet" href="/auth/signed-out.css">`,
 		`<h1>You are signed out</h1>`,
 		`<a class="button" href="/auth/login?prompt=login">Sign in again</a>`,
 	} {
@@ -306,6 +306,25 @@ func TestLogoutPage(t *testing.T) {
 	}
 	if strings.Contains(body, "http://") || strings.Contains(body, "https://") {
 		t.Errorf("logout page loads an external resource:\n%s", body)
+	}
+	if strings.Contains(body, "<style") || strings.Contains(body, "style=") {
+		t.Errorf("logout page has inline CSS, which the style-src 'self' CSP blocks:\n%s", body)
+	}
+}
+
+func TestSignedOutStylesheet(t *testing.T) {
+	idp := newIdP(t)
+	_, mux := newOIDC(t, idp, nil)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/auth/signed-out.css", nil))
+	css := rec.Body.String()
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "text/css; charset=utf-8" {
+		t.Fatalf("stylesheet: %d %v", rec.Code, rec.Header())
+	}
+	for _, want := range []string{".button {", "prefers-color-scheme: dark", "main {"} {
+		if !strings.Contains(css, want) {
+			t.Errorf("stylesheet lacks %q", want)
+		}
 	}
 }
 
