@@ -183,8 +183,12 @@ func (o *OIDC) handleLogin(w http.ResponseWriter, r *http.Request) {
 		Next:     safeNext(r.URL.Query().Get("next")),
 		Expires:  o.cfg.Now().Add(loginTTL).Unix(),
 	}
+	opts := []oauth2.AuthCodeOption{oidc.Nonce(st.Nonce), oauth2.S256ChallengeOption(st.Verifier)}
+	if r.URL.Query().Get("prompt") == "login" {
+		opts = append(opts, oauth2.SetAuthURLParam("prompt", "login"))
+	}
 	o.setCookie(w, o.login, o.seal(st), loginTTL)
-	http.Redirect(w, r, oauth.AuthCodeURL(st.State, oidc.Nonce(st.Nonce), oauth2.S256ChallengeOption(st.Verifier)), http.StatusFound)
+	http.Redirect(w, r, oauth.AuthCodeURL(st.State, opts...), http.StatusFound)
 }
 
 func (o *OIDC) handleCallback(w http.ResponseWriter, r *http.Request) {
@@ -249,13 +253,40 @@ func (o *OIDC) handleCallback(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, st.Next, http.StatusFound)
 }
 
-var signedOut = template.Must(template.New("out").Parse(`<!doctype html><meta charset="utf-8"><title>Signed out</title><p>Signed out of clusterdeck. <a href="{{.}}">Sign in again</a></p>`))
+var signedOut = template.Must(template.New("out").Parse(`<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Signed out · clusterdeck</title>
+<style>
+:root { --bg: #f6f7f9; --panel: #fff; --ink: #16191f; --muted: #5f6774; --line: #e2e5ea; --accent: #2f6fde; --s5: #0c8599; --on-accent: #fff; }
+@media (prefers-color-scheme: dark) { :root { --bg: #0f1115; --panel: #171a21; --ink: #e7eaf0; --muted: #9aa3b2; --line: #2a2f3a; --accent: #6ea0ff; --s5: #4fd1e0; --on-accent: #0f1115; } }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 16px; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; }
+main { width: 100%; max-width: 360px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 28px 24px; text-align: center; }
+.brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 650; }
+.logo { width: 18px; height: 18px; border-radius: 5px; background: linear-gradient(135deg, var(--accent), var(--s5)); }
+h1 { font-size: 18px; margin: 20px 0 6px; }
+p { margin: 0 0 20px; color: var(--muted); }
+.button { display: block; padding: 9px 14px; border-radius: 8px; background: var(--accent); color: var(--on-accent); font-weight: 600; text-decoration: none; }
+.button:hover { filter: brightness(1.08); }
+.button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+<main>
+<div class="brand"><span class="logo" aria-hidden="true"></span>clusterdeck</div>
+<h1>You are signed out</h1>
+<p>Your clusterdeck session has ended. Signing in again asks your identity provider for your credentials.</p>
+<a class="button" href="{{.}}">Sign in again</a>
+</main>
+</html>
+`))
 
 func (o *OIDC) handleLogout(w http.ResponseWriter, r *http.Request) {
 	o.clearCookie(w, o.session)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	signedOut.Execute(w, LoginPath)
+	signedOut.Execute(w, LoginPath+"?prompt=login")
 }
 
 func (o *OIDC) provider(ctx context.Context) (*oauth2.Config, *oidc.IDTokenVerifier, error) {
