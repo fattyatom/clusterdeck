@@ -347,6 +347,7 @@ The binary reads environment variables; the chart sets them from values.
 | `BACKUP_SELECTOR`, `RESTORE_CHECK_SELECTOR`, `RESTORE_TEMPLATE_SELECTOR` | `clusterdeck.io/role=...` |
 | `METRICS_PROVIDER` | `none` |
 | `SIGNOZ_URL`, `SIGNOZ_API_KEY`, `SIGNOZ_FILTER` | |
+| `SIGNOZ_CUSTOM_HEADERS` | none; `Name:Value,Name:Value` sent on every SigNoz request, e.g. a Cloudflare Access service token (`CF-Access-Client-Id:...,CF-Access-Client-Secret:...`). `SIGNOZ-API-KEY` cannot be overridden |
 | `PROMETHEUS_URL` | |
 
 ## Develop

@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func env(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
 
@@ -125,5 +128,49 @@ func TestSessionLimits(t *testing.T) {
 		if _, err := FromEnv(env(vars)); err == nil {
 			t.Errorf("%s was accepted", name)
 		}
+	}
+}
+
+func TestSigNozCustomHeaders(t *testing.T) {
+	c, err := FromEnv(env(map[string]string{
+		"METRICS_PROVIDER": "signoz", "SIGNOZ_URL": "http://s", "SIGNOZ_API_KEY": "k",
+		"SIGNOZ_CUSTOM_HEADERS": " CF-Access-Client-Id : id.access ,CF-Access-Client-Secret:se:cret",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"CF-Access-Client-Id": "id.access", "CF-Access-Client-Secret": "se:cret"}
+	if len(c.SigNozHeaders) != len(want) {
+		t.Fatalf("SigNozHeaders = %v, want %v", c.SigNozHeaders, want)
+	}
+	for k, v := range want {
+		if c.SigNozHeaders[k] != v {
+			t.Fatalf("SigNozHeaders[%q] = %q, want %q", k, c.SigNozHeaders[k], v)
+		}
+	}
+}
+
+func TestSigNozCustomHeadersUnsetSendsNone(t *testing.T) {
+	c, err := FromEnv(env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.SigNozHeaders) != 0 {
+		t.Fatalf("SigNozHeaders = %v, want none", c.SigNozHeaders)
+	}
+}
+
+func TestSigNozCustomHeadersRejectsMalformedEntries(t *testing.T) {
+	for _, v := range []string{"no-colon", ":value", "A:1,,B:2", "Bad Name:x"} {
+		if _, err := FromEnv(env(map[string]string{"SIGNOZ_CUSTOM_HEADERS": v})); err == nil {
+			t.Errorf("SIGNOZ_CUSTOM_HEADERS=%q: want an error", v)
+		}
+	}
+}
+
+func TestSigNozCustomHeadersErrorNeverEchoesAValue(t *testing.T) {
+	_, err := FromEnv(env(map[string]string{"SIGNOZ_CUSTOM_HEADERS": "A:1,CF-Access-Client-Secret topsecret"}))
+	if err == nil || strings.Contains(err.Error(), "topsecret") {
+		t.Fatalf("err = %v, want an error that does not contain the value", err)
 	}
 }

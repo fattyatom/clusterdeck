@@ -27,10 +27,11 @@ var signozPanels = map[string]signozPanel{
 }
 
 type SigNoz struct {
-	URL    string
-	APIKey string
-	Filter string
-	Client *http.Client
+	URL     string
+	APIKey  string
+	Filter  string
+	Headers map[string]string
+	Client  *http.Client
 }
 
 func (s *SigNoz) Name() string { return "signoz" }
@@ -68,6 +69,9 @@ func (s *SigNoz) Query(ctx context.Context, panelID string, start, end time.Time
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(s.URL, "/")+"/api/v5/query_range", bytes.NewReader(body))
 	if err != nil {
 		return nil, err
+	}
+	for k, v := range s.Headers {
+		req.Header.Set(k, v)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("SIGNOZ-API-KEY", s.APIKey)
