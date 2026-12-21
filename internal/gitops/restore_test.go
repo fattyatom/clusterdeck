@@ -153,7 +153,7 @@ func openRestore(t *testing.T, f *fakeGitHub, req RestoreRequest) *PullRequest {
 func TestRestoreRollbackKeepsHooksWhenTargetPredatesThem(t *testing.T) {
 	f := restoreFake(unhookedTarget(), hookedHead())
 	pr := openRestore(t, f, restoreRequest())
-	if pr.Number != 7 || pr.Branch != "clusterdeck/rollback-shop-testing-head222-to-old1111-data" || pr.Existing || !pr.RestoresData {
+	if pr.Number != 7 || pr.Branch != "clusterdeck/rollback-shop-testing-head222-to-old1111-data" || pr.Existing {
 		t.Fatalf("pr = %+v", pr)
 	}
 	got := resultingFolder(t, f, hookedHead())
@@ -250,7 +250,7 @@ func TestDataOnlyRestoreAddsOnlyTheRequest(t *testing.T) {
 	req.DataOnly, req.ToRevision = true, ""
 	f := restoreFake(unhookedTarget(), hookedHead())
 	pr := openRestore(t, f, req)
-	if pr.Branch != "clusterdeck/rollback-shop-testing-head222-to-data" || !pr.RestoresData {
+	if pr.Branch != "clusterdeck/rollback-shop-testing-head222-to-data" {
 		t.Fatalf("pr = %+v", pr)
 	}
 	got, want := resultingFolder(t, f, hookedHead()), hookedHead()
@@ -378,9 +378,10 @@ func TestOpenPullIsReusedOnlyForTheSameRestore(t *testing.T) {
 		name, branch, body string
 		reused             bool
 	}{
-		{"same restore", branch + "-data", "from `" + snapshot + "`", true},
-		{"another snapshot", branch + "-data", "from `" + snapshot + ".older`", false},
-		{"data-only restore of the same snapshot", "clusterdeck/rollback-shop-testing-head222-to-data", "from `" + snapshot + "`", false},
+		{"same restore", branch + "-data", "`testing-shop-head222` `" + snapshot + "`", true},
+		{"another snapshot", branch + "-data", "`testing-shop-head222` `" + snapshot + ".older`", false},
+		{"another release", branch + "-data", "`testing-shop-other` `" + snapshot + "`", false},
+		{"data-only restore of the same snapshot", "clusterdeck/rollback-shop-testing-head222-to-data", "`testing-shop-head222` `" + snapshot + "`", false},
 		{"config-only rollback", branch, "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -388,7 +389,7 @@ func TestOpenPullIsReusedOnlyForTheSameRestore(t *testing.T) {
 			f.open = []map[string]any{{"number": 3, "html_url": "u3", "body": tc.body, "head": map[string]any{"ref": tc.branch}}}
 			pr, err := client(t, f).OpenRestoreRollback(context.Background(), restoreRequest())
 			if tc.reused {
-				if err != nil || !pr.Existing || !pr.RestoresData || pr.Number != 3 {
+				if err != nil || !pr.Existing || pr.Number != 3 {
 					t.Fatalf("pr = %+v err = %v", pr, err)
 				}
 			} else if !errors.Is(err, ErrExists) || !strings.Contains(err.Error(), "u3") {
@@ -401,13 +402,36 @@ func TestOpenPullIsReusedOnlyForTheSameRestore(t *testing.T) {
 	}
 }
 
-func TestConfigRollbackSaysWhenTheOpenPullRestoresData(t *testing.T) {
-	f := newFake()
-	f.open = []map[string]any{{"number": 3, "html_url": "u3", "head": map[string]any{"ref": "clusterdeck/rollback-shop-head222-to-old1111-data"}}}
-	pr, err := client(t, f).OpenRollback(context.Background(), request())
-	if err != nil || !pr.Existing || !pr.RestoresData {
-		t.Fatalf("pr = %+v err = %v", pr, err)
+func TestConfigRollbackNeverReturnsAPullThatRestoresData(t *testing.T) {
+	open := func(branches ...string) *fakeGitHub {
+		f := newFake()
+		for i, b := range branches {
+			f.open = append(f.open, map[string]any{"number": i + 1, "html_url": "restore-pull", "head": map[string]any{"ref": b}})
+		}
+		return f
 	}
+	f := open("clusterdeck/rollback-shop-head222-to-old1111-data")
+	if pr, err := client(t, f).OpenRollback(context.Background(), request()); !errors.Is(err, ErrExists) || !strings.Contains(err.Error(), "restore-pull") {
+		t.Fatalf("config and data: pr = %+v err = %v, want ErrExists naming the pull request", pr, err)
+	}
+	if len(f.posted) != 0 {
+		t.Fatalf("nothing may be written: %v", f.posted)
+	}
+	f = open("clusterdeck/rollback-shop-head222-to-data")
+	if pr, err := client(t, f).OpenRollback(context.Background(), request()); err != nil || pr.Existing || pr.Number != 7 {
+		t.Fatalf("a data-only restore reverts no configuration, so it must not block the rollback: pr = %+v err = %v", pr, err)
+	}
+	f = open("clusterdeck/rollback-shop-head222-to-data", "clusterdeck/rollback-shop-head222-to-old1111")
+	if pr, err := client(t, f).OpenRollback(context.Background(), request()); err != nil || !pr.Existing || pr.Number != 2 {
+		t.Fatalf("the open config rollback behind it is still found: pr = %+v err = %v", pr, err)
+	}
+}
+
+func TestHookFolderMayUseAnyKustomizationName(t *testing.T) {
+	head := hookedHead()
+	head["clusterdeck/kustomization.yml"] = head["clusterdeck/kustomization.yaml"]
+	delete(head, "clusterdeck/kustomization.yaml")
+	openRestore(t, restoreFake(unhookedTarget(), head), restoreRequest())
 }
 
 func TestLandedRestoreCountsAsARollback(t *testing.T) {

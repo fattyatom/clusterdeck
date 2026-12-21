@@ -9,6 +9,7 @@ import (
 	"path"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 
 	"sigs.k8s.io/yaml"
@@ -20,10 +21,11 @@ const (
 	HookDir     = "clusterdeck"
 	RequestFile = "restore-request.yaml"
 
-	requestName   = "clusterdeck-restore-request"
-	requestWave   = "-20"
-	snapshotRoot  = "/backups"
-	restoreSuffix = "-data"
+	requestName    = "clusterdeck-restore-request"
+	requestWave    = "-20"
+	snapshotRoot   = "/backups"
+	dataOnlySuffix = "data"
+	restoreSuffix  = "-" + dataOnlySuffix
 )
 
 var (
@@ -47,7 +49,7 @@ func (r RestoreRequest) requestedBy() string {
 
 func (r RestoreRequest) branch() string {
 	if r.DataOnly {
-		return BranchFor(r.App, r.FromRevision) + strings.TrimPrefix(restoreSuffix, "-")
+		return BranchFor(r.App, r.FromRevision) + dataOnlySuffix
 	}
 	return BranchFor(r.App, r.FromRevision) + short(r.ToRevision) + restoreSuffix
 }
@@ -247,7 +249,11 @@ func (g *GitHub) checkHooks(ctx context.Context, repo string, head map[string]tr
 	if err := yaml.Unmarshal([]byte(text), &k); err != nil {
 		return fmt.Errorf("%w: the kustomization is not valid YAML: %v", ErrUnsupported, err)
 	}
-	if _, ok := head[HookDir+"/kustomization.yaml"]; !ok || !listsItem(k.Components, HookDir) {
+	hasFolder := slices.ContainsFunc(kustomizationNames, func(n string) bool {
+		_, ok := head[path.Join(HookDir, n)]
+		return ok
+	})
+	if !hasFolder || !listsItem(k.Components, HookDir) {
 		return fmt.Errorf("%w: the application has no %s component, so nothing would restore its data", ErrUnsupported, HookDir)
 	}
 	return nil
@@ -281,7 +287,7 @@ func (g *GitHub) OpenRestoreRollback(ctx context.Context, req RestoreRequest) (*
 		return nil, err
 	}
 	if open != nil {
-		if open.Branch == req.branch() && strings.Contains(open.body, "`"+req.Snapshot+"`") {
+		if open.Branch == req.branch() && strings.Contains(open.body, "`"+req.Snapshot+"`") && strings.Contains(open.body, "`"+req.ReleaseID+"`") {
 			return open, nil
 		}
 		return nil, fmt.Errorf("%w: %s rolls %s back differently; merge or close it first", ErrExists, open.URL, req.App)
@@ -347,17 +353,12 @@ func (g *GitHub) OpenRestoreRollback(ctx context.Context, req RestoreRequest) (*
 	if req.DataOnly {
 		summary = fmt.Sprintf("Leaves the configuration of %s as it is", dir)
 	}
-	pr, err := g.publish(ctx, repo, base, entries, change{
+	return g.publish(ctx, repo, base, entries, change{
 		branch:  req.branch(),
 		title:   req.title(),
 		message: fmt.Sprintf("%s\n\n%s and asks the restore hook for release\n%s to restore %s. %s.\n\n%s\n", req.title(), summary, req.ReleaseID, req.Snapshot, req.trigger(), TrailerFor(req.App)),
 		body:    func() string { return g.describeRestore(ctx, repo, req, dir, kname, base.branch, entries) },
 	})
-	if err != nil {
-		return nil, err
-	}
-	pr.RestoresData = true
-	return pr, nil
 }
 
 func (g *GitHub) describeRestore(ctx context.Context, repo string, req RestoreRequest, dir, kname, base string, entries []treeEntry) string {

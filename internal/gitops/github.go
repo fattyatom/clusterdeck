@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -50,11 +51,10 @@ type Request struct {
 }
 
 type PullRequest struct {
-	Number       int    `json:"number"`
-	URL          string `json:"url"`
-	Branch       string `json:"branch"`
-	Existing     bool   `json:"existing"`
-	RestoresData bool   `json:"restoresData,omitempty"`
+	Number   int    `json:"number"`
+	URL      string `json:"url"`
+	Branch   string `json:"branch"`
+	Existing bool   `json:"existing"`
 
 	body string
 }
@@ -284,14 +284,14 @@ type pull struct {
 	} `json:"head"`
 }
 
-func (g *GitHub) findOpen(ctx context.Context, repo, prefix string) (*PullRequest, error) {
+func (g *GitHub) findOpen(ctx context.Context, repo, prefix string, ignore ...string) (*PullRequest, error) {
 	var pulls []pull
 	if err := g.do(ctx, http.MethodGet, repo+"/pulls?state=open&per_page=100", nil, &pulls); err != nil {
 		return nil, err
 	}
 	for _, p := range pulls {
-		if strings.HasPrefix(p.Head.Ref, prefix) {
-			return &PullRequest{Number: p.Number, URL: p.HTMLURL, Branch: p.Head.Ref, Existing: true, RestoresData: strings.HasSuffix(p.Head.Ref, restoreSuffix), body: p.Body}, nil
+		if strings.HasPrefix(p.Head.Ref, prefix) && !slices.Contains(ignore, p.Head.Ref) {
+			return &PullRequest{Number: p.Number, URL: p.HTMLURL, Branch: p.Head.Ref, Existing: true, body: p.Body}, nil
 		}
 	}
 	return nil, nil
@@ -355,8 +355,15 @@ func (g *GitHub) OpenRollback(ctx context.Context, req Request) (*PullRequest, e
 	dir := strings.Trim(req.Source.Path, "/")
 	branchPrefix := BranchFor(req.App, req.FromRevision)
 
-	if open, err := g.findOpen(ctx, repo, branchPrefix); err != nil || open != nil {
-		return open, err
+	open, err := g.findOpen(ctx, repo, branchPrefix, branchPrefix+dataOnlySuffix)
+	if err != nil {
+		return nil, err
+	}
+	if open != nil {
+		if strings.HasSuffix(open.Branch, restoreSuffix) {
+			return nil, fmt.Errorf("%w: %s rolls %s back and also restores its data; merge or close it first", ErrExists, open.URL, req.App)
+		}
+		return open, nil
 	}
 
 	base, err := g.resolveBase(ctx, repo, req.Source)
