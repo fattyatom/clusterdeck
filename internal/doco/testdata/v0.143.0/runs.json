@@ -1,0 +1,92 @@
+{
+  "content": [
+    {
+      "job_id": "01a29aa1-bc67-7678-9d9f-987a0cf8c7fd",
+      "trigger": "poll",
+      "status": "failed",
+      "repository": "fixtures/main",
+      "target": "testing",
+      "revision": "refs/heads/main",
+      "deployments": [
+        {
+          "stack": "testing-web",
+          "context": "default"
+        },
+        {
+          "stack": "testing-worker",
+          "context": "default"
+        }
+      ],
+      "message": "deployment failed: failed to deploy stack testing-web: failed to deploy stack: service \"migrate\" didn't complete successfully: exit 1",
+      "created_at": "2026-12-21T22:03:40.519411464Z",
+      "started_at": "2026-12-21T22:03:40.519483045Z",
+      "finished_at": "2026-12-21T22:03:41.480556674Z",
+      "updated_at": "2026-12-21T22:03:41.480556674Z"
+    },
+    {
+      "job_id": "01a29aa1-ae22-717c-8807-32c458d643b4",
+      "trigger": "scheduled_job",
+      "status": "failed",
+      "repository": "scheduled:testing-web-job-1",
+      "target": "testing-web",
+      "deployments": [
+        {
+          "stack": "testing-web",
+          "context": "default"
+        }
+      ],
+      "message": "container testing-web/job exited with status 3",
+      "created_at": "2026-12-21T22:03:36.866136871Z",
+      "started_at": "2026-12-21T22:03:36.866456851Z",
+      "finished_at": "2026-12-21T22:03:40.086923039Z",
+      "updated_at": "2026-12-21T22:03:40.086923039Z"
+    },
+    {
+      "job_id": "01a29aa1-a566-7dfb-bb80-9b4ab9ba43d8",
+      "trigger": "poll",
+      "status": "succeeded",
+      "repository": "fixtures/main",
+      "target": "testing",
+      "revision": "refs/heads/main",
+      "deployments": [
+        {
+          "stack": "testing-web",
+          "context": "default"
+        },
+        {
+          "stack": "testing-worker",
+          "context": "default"
+        }
+      ],
+      "message": "poll completed successfully",
+      "created_at": "2026-12-21T22:03:34.630877472Z",
+      "started_at": "2026-12-21T22:03:34.630887607Z",
+      "finished_at": "2026-12-21T22:03:39.777364341Z",
+      "updated_at": "2026-12-21T22:03:39.777364341Z"
+    },
+    {
+      "job_id": "01a29aa1-9115-7313-beb6-36119aca15ea",
+      "trigger": "poll",
+      "status": "succeeded",
+      "repository": "fixtures/main",
+      "target": "testing",
+      "revision": "refs/heads/main",
+      "deployments": [
+        {
+          "stack": "testing-web",
+          "context": "default"
+        },
+        {
+          "stack": "testing-worker",
+          "context": "default"
+        }
+      ],
+      "message": "poll completed successfully",
+      "created_at": "2026-12-21T22:03:29.429198731Z",
+      "started_at": "2026-12-21T22:03:29.429220728Z",
+      "finished_at": "2026-12-21T22:03:34.630844684Z",
+      "updated_at": "2026-12-21T22:03:34.630844684Z"
+    }
+  ],
+  "job_id": "01a29aa1-c3a2-780b-a203-f94d77ed0536"
+}

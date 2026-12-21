@@ -1,0 +1,40 @@
+{
+  "content": [
+    {
+      "last_run_at": "2026-12-21T22:03:40.071778809Z",
+      "next_run_at": "2026-12-22T22:03:29Z",
+      "name": "testing-web-job-1",
+      "context": "default",
+      "stack": "testing-web",
+      "mode": "container",
+      "schedule": "@every 24h",
+      "execution_mode": "one_off",
+      "notify_on": "all",
+      "status": "exited (3)",
+      "repository": "main",
+      "replicas": 1,
+      "enabled": true,
+      "skip_running": false,
+      "valid": true,
+      "last_run": {
+        "job_id": "01a29aa1-ae22-717c-8807-32c458d643b4",
+        "trigger": "scheduled_job",
+        "status": "failed",
+        "repository": "scheduled:testing-web-job-1",
+        "target": "testing-web",
+        "deployments": [
+          {
+            "stack": "testing-web",
+            "context": "default"
+          }
+        ],
+        "message": "container testing-web/job exited with status 3",
+        "created_at": "2026-12-21T22:03:36.866136871Z",
+        "started_at": "2026-12-21T22:03:36.866456851Z",
+        "finished_at": "2026-12-21T22:03:40.086923039Z",
+        "updated_at": "2026-12-21T22:03:40.086923039Z"
+      }
+    }
+  ],
+  "job_id": "01a29aa1-babf-7d75-8863-6ad41f0f5300"
+}
