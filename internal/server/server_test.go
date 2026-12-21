@@ -20,6 +20,7 @@ import (
 	"github.com/fattyatom/clusterdeck/internal/inflight"
 	"github.com/fattyatom/clusterdeck/internal/kube"
 	"github.com/fattyatom/clusterdeck/internal/metrics"
+	"github.com/fattyatom/clusterdeck/internal/release"
 )
 
 type fakeCluster struct {
@@ -407,7 +408,7 @@ type fakeInFlight struct{ calls int }
 
 func (f *fakeInFlight) Report(context.Context) (*inflight.Report, error) {
 	f.calls++
-	return &inflight.Report{Rows: []inflight.Row{{App: "sure", Env: "production", Kind: inflight.KindPromotion, PR: 7, WaitingOn: inflight.WaitHealth}}, Notices: []string{inflight.MissingStatuses}}, nil
+	return &inflight.Report{Rows: []release.Row{{App: "sure", Env: "production", Kind: release.KindPromotion, PR: 7, WaitingOn: release.WaitHealth}}, Notices: []string{release.MissingStatuses}}, nil
 }
 
 func TestInFlightEndpoint(t *testing.T) {
@@ -418,7 +419,7 @@ func TestInFlightEndpoint(t *testing.T) {
 		t.Fatalf("inflight: %d %s", rec.Code, rec.Body)
 	}
 	var rep inflight.Report
-	if err := json.Unmarshal(rec.Body.Bytes(), &rep); err != nil || len(rep.Rows) != 1 || rep.Rows[0].PR != 7 || rep.Notices[0] != inflight.MissingStatuses {
+	if err := json.Unmarshal(rec.Body.Bytes(), &rep); err != nil || len(rep.Rows) != 1 || rep.Rows[0].PR != 7 || rep.Notices[0] != release.MissingStatuses {
 		t.Fatalf("body = %s (%v)", rec.Body, err)
 	}
 	if rec := do(s, "GET", "/api/config", "", nil); !strings.Contains(rec.Body.String(), `"inflight":true`) {

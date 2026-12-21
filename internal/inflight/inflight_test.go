@@ -14,6 +14,7 @@ import (
 
 	"github.com/fattyatom/clusterdeck/internal/gitops"
 	"github.com/fattyatom/clusterdeck/internal/kube"
+	"github.com/fattyatom/clusterdeck/internal/release"
 )
 
 var now = time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
@@ -86,7 +87,7 @@ func baseAPI() *fakeAPI {
 		{
 			"number": 101, "title": "promote(pin): webfinger 1.2.3 → 1.2.4", "html_url": "https://github.com/fattyatom/homelab/pull/101",
 			"created_at": ts(now.Add(-30 * time.Minute)), "head": map[string]any{"sha": "head101"},
-			"labels": labels(LabelPromotion),
+			"labels": labels(release.LabelPromotion),
 			"body": footer(map[string]any{"repo": "ghcr.io/fattyatom/webfinger", "slug": "webfinger", "new_tag": "1.2.4", "old_tag": "1.2.3",
 				"path": kustPath, "source": kustSource, "cls": "patch"}),
 		},
@@ -97,31 +98,31 @@ func baseAPI() *fakeAPI {
 	closed := []map[string]any{
 		{
 			"number": 90, "title": "promote(pin): sure", "merged_at": ts(now.Add(-20 * time.Minute)),
-			"labels": labels(LabelPromotion),
+			"labels": labels(release.LabelPromotion),
 			"body": footer(map[string]any{"repo": "ghcr.io/we-promise/sure", "new_tag": "0.6.1", "old_tag": "0.6.0",
 				"path": "infrastructure/argocd/manifests/sure/production/kustomization.yaml"}),
 		},
 		{
 			"number": 89, "title": "settled", "merged_at": ts(now.Add(-10 * time.Minute)),
-			"labels": labels(LabelPromotion, LabelWatchOK),
+			"labels": labels(release.LabelPromotion, release.LabelWatchOK),
 			"body":   footer(map[string]any{"repo": "r", "new_tag": "2", "old_tag": "1", "path": "a/x/production/k.yaml"}),
 		},
 		{
 			"number": 80, "title": "too old", "merged_at": ts(now.Add(-3 * time.Hour)),
-			"labels": labels(LabelPromotion),
+			"labels": labels(release.LabelPromotion),
 			"body":   footer(map[string]any{"repo": "r", "new_tag": "2", "old_tag": "1", "path": "a/y/production/k.yaml"}),
 		},
-		{"number": 79, "title": "closed unmerged", "labels": labels(LabelPromotion)},
+		{"number": 79, "title": "closed unmerged", "labels": labels(release.LabelPromotion)},
 	}
 	return &fakeAPI{responses: map[string]any{
 		repo + "/commits/head101/status": map[string]any{"statuses": []map[string]any{
-			{"context": HealthContext, "state": "success", "description": "validated green"},
+			{"context": release.HealthContext, "state": "success", "description": "validated green"},
 		}},
 		repo + "/actions/runs": map[string]any{"workflow_runs": []map[string]any{
 			{"id": 1, "workflow_id": 7}, {"id": 2, "workflow_id": 7},
 		}},
 		repo + "/actions/runs/2/jobs": map[string]any{"jobs": []map[string]any{
-			{"name": CICheck, "status": "completed", "conclusion": "success"},
+			{"name": release.CICheck, "status": "completed", "conclusion": "success"},
 		}},
 		repo + "/commits": []map[string]any{{"sha": "c2"}, {"sha": "c1"}},
 		repo + "/commits/c2": map[string]any{"sha": "c2", "commit": map[string]any{"committer": map[string]any{"date": ts(now.Add(-50 * time.Minute))}},
@@ -156,15 +157,15 @@ func (r routedAPI) Get(ctx context.Context, p string, out any) error {
 	return r.fakeAPI.Get(ctx, p, out)
 }
 
-func service(api *fakeAPI, argo ArgoLister) *Service {
-	return &Service{
-		GitHub: routedAPI{api}, Argo: argo, Owner: "fattyatom", Repo: "homelab",
+func service(api *fakeAPI, argo release.ArgoLister) *Service {
+	return &Service{Argo: argo, Promotions: &release.Promotions{
+		GitHub: routedAPI{api}, Owner: "fattyatom", Repo: "homelab",
 		Soak: time.Hour, Watch: time.Hour, Now: func() time.Time { return now },
-	}
+	}}
 }
 
-func byPR(rows []Row) map[int]Row {
-	out := map[int]Row{}
+func byPR(rows []release.Row) map[int]release.Row {
+	out := map[int]release.Row{}
 	for _, r := range rows {
 		if r.PR != 0 {
 			out[r.PR] = r
@@ -189,7 +190,7 @@ func TestReportPromotionRow(t *testing.T) {
 	if _, ok := rows[102]; ok {
 		t.Fatal("an unlabelled pull request must not be listed")
 	}
-	if r.App != "webfinger" || r.Env != "production" || r.Kind != KindPromotion || r.From != "1.2.3" || r.To != "1.2.4" {
+	if r.App != "webfinger" || r.Env != "production" || r.Kind != release.KindPromotion || r.From != "1.2.3" || r.To != "1.2.4" {
 		t.Fatalf("row = %+v", r)
 	}
 	if r.Health != "success" || r.CI != "success" {
@@ -201,7 +202,7 @@ func TestReportPromotionRow(t *testing.T) {
 	if r.Argo == nil || r.Argo.Application != "webfinger" || r.Argo.Sync != "Synced" {
 		t.Fatalf("argo = %+v", r.Argo)
 	}
-	if r.WaitingOn != WaitMerge {
+	if r.WaitingOn != release.WaitMerge {
 		t.Fatalf("waiting on %q", r.WaitingOn)
 	}
 	if len(r.Notes) != 0 {
@@ -216,7 +217,7 @@ func TestReportWatchRows(t *testing.T) {
 	if !ok {
 		t.Fatalf("rows = %+v", rep.Rows)
 	}
-	if w.App != "sure" || w.WaitingOn != WaitWatch || w.WatchRemainingS == nil || *w.WatchRemainingS != 40*60 {
+	if w.App != "sure" || w.WaitingOn != release.WaitWatch || w.WatchRemainingS == nil || *w.WatchRemainingS != 40*60 {
 		t.Fatalf("watch row = %+v", w)
 	}
 	for _, n := range []int{89, 80, 79} {
@@ -238,14 +239,14 @@ func TestReportNewestFirst(t *testing.T) {
 		t.Fatalf("rows = %+v", rep.Rows)
 	}
 	first := rep.Rows[0]
-	if first.Kind != KindSync || first.App != "sure" || first.Env != "testing" || first.WaitingOn != WaitSync {
+	if first.Kind != release.KindSync || first.App != "sure" || first.Env != "testing" || first.WaitingOn != release.WaitSync {
 		t.Fatalf("first = %+v", first)
 	}
 	if rep.Rows[1].PR != 90 || rep.Rows[2].PR != 101 {
 		t.Fatalf("order = %d, %d", rep.Rows[1].PR, rep.Rows[2].PR)
 	}
 	last := rep.Rows[3]
-	if last.App != "nextexplorer" || last.Env != "production" || last.WaitingOn != WaitHealth || last.Since != nil {
+	if last.App != "nextexplorer" || last.Env != "production" || last.WaitingOn != release.WaitHealth || last.Since != nil {
 		t.Fatalf("last = %+v", last)
 	}
 }
@@ -261,14 +262,14 @@ func TestMissingPermissionsKeepTheRow(t *testing.T) {
 	if !ok {
 		t.Fatal("the row must stay when statuses cannot be read")
 	}
-	if r.Health != "unknown" || r.CI != "unknown" || r.WaitingOn != WaitHealth {
+	if r.Health != "unknown" || r.CI != "unknown" || r.WaitingOn != release.WaitHealth {
 		t.Fatalf("row = %+v", r)
 	}
-	if strings.Join(r.Notes, "|") != MissingStatuses+"|"+MissingActions {
+	if strings.Join(r.Notes, "|") != release.MissingStatuses+"|"+release.MissingActions {
 		t.Fatalf("notes = %v", r.Notes)
 	}
 	joined := strings.Join(rep.Notices, "\n")
-	if !strings.Contains(joined, MissingStatuses) || !strings.Contains(joined, MissingActions) {
+	if !strings.Contains(joined, release.MissingStatuses) || !strings.Contains(joined, release.MissingActions) {
 		t.Fatalf("notices = %v", rep.Notices)
 	}
 }
@@ -278,10 +279,10 @@ func TestOnlyActionsMissingStillShowsHealth(t *testing.T) {
 	api.forbidden = []string{repo + "/actions/"}
 	rep, _ := service(api, nil).Report(context.Background())
 	r := byPR(rep.Rows)[101]
-	if r.Health != "success" || r.CI != "unknown" || r.WaitingOn != WaitCI {
+	if r.Health != "success" || r.CI != "unknown" || r.WaitingOn != release.WaitCI {
 		t.Fatalf("row = %+v", r)
 	}
-	if len(r.Notes) != 1 || r.Notes[0] != MissingActions {
+	if len(r.Notes) != 1 || r.Notes[0] != release.MissingActions {
 		t.Fatalf("notes = %v", r.Notes)
 	}
 }
@@ -294,7 +295,7 @@ func TestPullsForbiddenStillShowsArgo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rep.Rows) != 1 || rep.Rows[0].Kind != KindSync {
+	if len(rep.Rows) != 1 || rep.Rows[0].Kind != release.KindSync {
 		t.Fatalf("rows = %+v", rep.Rows)
 	}
 	if !strings.Contains(strings.Join(rep.Notices, "\n"), "open pull requests could not be read") {
@@ -313,7 +314,7 @@ func TestReportIsCached(t *testing.T) {
 	api := baseAPI()
 	clock := now
 	s := service(api, nil)
-	s.Now = func() time.Time { return clock }
+	s.Promotions.Now = func() time.Time { return clock }
 	s.Report(context.Background())
 	n := len(api.calls)
 	clock = clock.Add(30 * time.Second)
@@ -332,7 +333,7 @@ func TestBumpLookupIsMemoised(t *testing.T) {
 	api := baseAPI()
 	clock := now
 	s := service(api, nil)
-	s.Now = func() time.Time { return clock }
+	s.Promotions.Now = func() time.Time { return clock }
 	s.Report(context.Background())
 	clock = clock.Add(2 * time.Minute)
 	before := len(api.calls)
@@ -351,7 +352,7 @@ func TestSoakRemaining(t *testing.T) {
 		"files":  []map[string]any{{"filename": kustSource, "patch": "-    newTag: 1.2.3\n+    newTag: 1.2.4"}}}
 	rep, _ := service(api, nil).Report(context.Background())
 	r := byPR(rep.Rows)[101]
-	if r.SoakRemainingS == nil || *r.SoakRemainingS != 40*60 || r.WaitingOn != WaitSoak {
+	if r.SoakRemainingS == nil || *r.SoakRemainingS != 40*60 || r.WaitingOn != release.WaitSoak {
 		t.Fatalf("row = %+v", r)
 	}
 }
@@ -361,44 +362,8 @@ func TestNotConfigured(t *testing.T) {
 	if _, err := s.Report(context.Background()); !errors.Is(err, ErrNotConfigured) {
 		t.Fatalf("err = %v", err)
 	}
-	if _, err := (&Service{Owner: "o", Repo: "r"}).Report(context.Background()); !errors.Is(err, ErrNotConfigured) {
+	if _, err := (&Service{Promotions: &release.Promotions{Owner: "o", Repo: "r"}}).Report(context.Background()); !errors.Is(err, ErrNotConfigured) {
 		t.Fatalf("err = %v", err)
-	}
-}
-
-func TestParseMeta(t *testing.T) {
-	m := ParseMeta("text\n<!-- pin-promoter:{\"new_tag\": \"1.2\", \"path\": \"a/b/production/c.yaml\", \"repo\": \"r\", \"rollback\": 12} -->")
-	if m == nil || m.NewTag != "1.2" || m.Rollback != 12 {
-		t.Fatalf("meta = %+v", m)
-	}
-	if ParseMeta("no footer") != nil || ParseMeta("<!-- pin-promoter:{bad} -->") != nil {
-		t.Fatal("a missing or broken footer must parse to nil")
-	}
-}
-
-func TestAppEnv(t *testing.T) {
-	for p, want := range map[string][2]string{
-		"infrastructure/argocd/manifests/sure/production/kustomization.yaml": {"sure", "production"},
-		"dokploy/cloud/pocket-id/testing/docker-compose.yml":                 {"pocket-id", "testing"},
-		"README.md": {"", ""},
-	} {
-		app, env := AppEnv(p)
-		if app != want[0] || env != want[1] {
-			t.Errorf("%s → %s/%s", p, app, env)
-		}
-	}
-}
-
-func TestRowForRollbackAndFolder(t *testing.T) {
-	s := service(baseAPI(), nil)
-	p := pull{Number: 5, Title: "rollback(pin): x"}
-	r := s.rowFor(p, &Meta{Path: "a/x/production/k.yaml", NewTag: "1", Rollback: 4}, map[string]bool{LabelPromotion: true})
-	if r.Kind != KindRollback || r.App != "x" || r.To != "1" {
-		t.Fatalf("rollback row = %+v", r)
-	}
-	r = s.rowFor(p, &Meta{Mode: "folder", App: "sure", SourceCommit: "0123456789abcdef"}, map[string]bool{LabelFolderPromotion: true})
-	if r.Kind != KindPromotion || r.App != "sure" || r.Env != "production" || r.To != "0123456" {
-		t.Fatalf("folder row = %+v", r)
 	}
 }
 
@@ -406,69 +371,17 @@ func TestMergedRollbackListedUntilArgoSettles(t *testing.T) {
 	api := baseAPI()
 	api.responses["closed"] = []map[string]any{{
 		"number": 95, "title": "rollback(pin)", "merged_at": ts(now.Add(-2 * time.Minute)),
-		"labels": labels(LabelPromotion, LabelRollback),
+		"labels": labels(release.LabelPromotion, release.LabelRollback),
 		"body":   footer(map[string]any{"repo": "r", "new_tag": "1", "path": "a/webfinger/production/k.yaml", "rollback": 90}),
 	}}
 	syncing := fakeArgo{apps: []kube.ArgoApplication{{Name: "webfinger", Sync: "OutOfSync", Health: "Healthy"}}}
 	rep, _ := service(api, syncing).Report(context.Background())
-	if r, ok := byPR(rep.Rows)[95]; !ok || r.Kind != KindRollback || r.WaitingOn != WaitSync {
+	if r, ok := byPR(rep.Rows)[95]; !ok || r.Kind != release.KindRollback || r.WaitingOn != release.WaitSync {
 		t.Fatalf("rows = %+v", rep.Rows)
 	}
 	settled := fakeArgo{apps: []kube.ArgoApplication{{Name: "webfinger", Sync: "Synced", Health: "Healthy"}}}
 	rep, _ = service(api, settled).Report(context.Background())
 	if _, ok := byPR(rep.Rows)[95]; ok {
 		t.Fatal("a settled rollback is no longer in flight")
-	}
-}
-
-func TestCIState(t *testing.T) {
-	ok := Job{Name: CICheck, Status: "completed", Conclusion: "success"}
-	cases := []struct {
-		name     string
-		statuses []status
-		jobs     []Job
-		want     string
-	}{
-		{"green", nil, []Job{ok}, "success"},
-		{"nothing reported", nil, nil, "pending"},
-		{"own health context ignored", []status{{Context: HealthContext, State: "failure"}}, []Job{ok}, "success"},
-		{"other status failed", []status{{Context: "lint", State: "failure"}}, []Job{ok}, "failure"},
-		{"running", nil, []Job{ok, {Name: "test", Status: "in_progress"}}, "pending"},
-		{"fallback covers ci-ok", nil, []Job{{Name: CICheck, Status: "completed", Conclusion: "failure"}, {Name: CIFallbackCheck, Status: "completed", Conclusion: "success"}}, "success"},
-		{"skipped is not reported", nil, []Job{{Name: CICheck, Status: "completed", Conclusion: "skipped"}}, "pending"},
-	}
-	for _, c := range cases {
-		if got, detail := CIState(c.statuses, c.jobs); got != c.want {
-			t.Errorf("%s: %s (%s), want %s", c.name, got, detail, c.want)
-		}
-	}
-}
-
-func TestHealthOf(t *testing.T) {
-	if h, _ := healthOf(nil); h != "pending" {
-		t.Fatalf("no status = %s", h)
-	}
-	if h, d := healthOf([]status{{Context: HealthContext, State: "error", Description: "SigNoz down"}}); h != "failure" || d != "SigNoz down" {
-		t.Fatalf("error = %s %s", h, d)
-	}
-}
-
-func TestWaitingOn(t *testing.T) {
-	soak := int64(10)
-	cases := []struct {
-		r      Row
-		labels map[string]bool
-		want   string
-	}{
-		{Row{SoakRemainingS: &soak, Health: "success", CI: "success"}, nil, WaitSoak},
-		{Row{Health: "pending", CI: "success"}, nil, WaitHealth},
-		{Row{Health: "success", CI: "failure"}, nil, WaitCI},
-		{Row{Health: "success", CI: "success"}, map[string]bool{LabelNeedsHuman: true}, WaitHuman},
-		{Row{Health: "success", CI: "success"}, nil, WaitMerge},
-	}
-	for i, c := range cases {
-		if got := waitingOn(c.r, c.labels); got != c.want {
-			t.Errorf("case %d: %s, want %s", i, got, c.want)
-		}
 	}
 }
