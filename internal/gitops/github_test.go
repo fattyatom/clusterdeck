@@ -27,6 +27,7 @@ type fakeGitHub struct {
 	contents  map[string]any
 	dates     map[string]string
 	byPath    map[string][]any
+	blobs     map[string]string
 	queried   []string
 	posted    map[string][]map[string]any
 	auth      string
@@ -72,6 +73,7 @@ func newFake() *fakeGitHub {
 			"apps/shop":        {ghCommit("head2222bbbb", "Bump shop to 2.1.0\n\nbody", "2026-01-02T00:00:00Z")},
 			"base/deploy.yaml": {ghCommit("head2222bbbb", "Bump shop to 2.1.0\n\nbody", "2026-01-02T00:00:00Z")},
 		},
+		blobs:  map[string]string{},
 		posted: map[string][]map[string]any{},
 	}
 	return f
@@ -109,6 +111,10 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		json.Unmarshal(raw, &body)
 		f.posted[p] = append(f.posted[p], body)
 		switch p {
+		case "/git/blobs":
+			sha := fmt.Sprintf("posted-blob-%d", len(f.posted[p]))
+			f.blobs[sha] = body["content"].(string)
+			write(map[string]any{"sha": sha})
 		case "/git/trees":
 			write(map[string]any{"sha": "newtree"})
 		case "/git/commits":
@@ -146,6 +152,13 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		write(map[string]any{"tree": map[string]any{"sha": tree}})
+	case strings.HasPrefix(p, "/git/blobs/"):
+		body, ok := f.blobs[strings.TrimPrefix(p, "/git/blobs/")]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		write(kfile(body))
 	case strings.HasPrefix(p, "/git/trees/"):
 		sha := strings.TrimPrefix(p, "/git/trees/")
 		if r.URL.Query().Get("recursive") == "1" {

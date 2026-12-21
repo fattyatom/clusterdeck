@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fmtBytes, fmtCores, fmtValue, fmtAgo, pct, tone, bounds, linePath, parseRoute, rolloutsHref, appsHref, fmtAge, shortRev, autoRollbackText, linkify, envOf, appGroup, matchesApp, pointAt, seriesStats, panelTarget } from "./format.js";
+import { fmtBytes, fmtCores, fmtValue, fmtAgo, pct, tone, bounds, linePath, parseRoute, rolloutsHref, releasesHref, appsHref, fmtAge, shortRev, autoRollbackText, linkify, envOf, appGroup, matchesApp, pointAt, seriesStats, panelTarget } from "./format.js";
 
 test("fmtBytes picks a binary unit", () => {
   assert.equal(fmtBytes(512), "512 B");
@@ -52,6 +52,12 @@ test("bounds and linePath scale points into the box", () => {
   assert.deepEqual(b, { tMin: 0, tMax: 10, vMax: 11 });
   assert.equal(linePath(series[0].points, b, 100, 110), "M0.0,110.0 L100.0,10.0");
   assert.equal(bounds([{ label: "x", points: [] }]), null);
+});
+
+test("parseRoute opens Activity and an application's releases", () => {
+  assert.deepEqual(parseRoute("#activity"), { view: "activity" });
+  assert.deepEqual(parseRoute(releasesHref("shop testing")), { view: "releases", application: "shop testing" });
+  assert.deepEqual(parseRoute("#releases"), { view: "overview" });
 });
 
 test("parseRoute round-trips rollouts and apps links", () => {

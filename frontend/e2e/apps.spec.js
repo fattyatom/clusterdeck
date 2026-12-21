@@ -91,13 +91,23 @@ test.describe("app page", () => {
     await expect(page.getByRole("heading", { level: 2, name: g.key, exact: true })).toBeVisible();
   });
 
-  test("Rollouts link opens the rollout history", async ({ page, world }) => {
-    const { env, group: g } = need(world.groups, ({ group }) => group.apps.some((a) => a.workloads.some((w) => w.kind === "Deployment")), "an app with a Deployment");
+  test("Releases link opens the releases and the rollout history", async ({ page, world }) => {
+    const { env, group: g } = need(world.groups, ({ group: g }) => g.argo.length === 1 && workloads(g).some((x) => x.w.kind === "Deployment"), "an app with one Argo CD application and a Deployment");
+    await page.goto(`/${appsHref(env.id, g.key)}`);
+    await page.getByRole("link", { name: "Releases →" }).click();
+    await expect(page).toHaveURL(new RegExp(`#releases/${esc(g.argo[0].application)}$`));
+    await expect(page.getByRole("region", { name: "Releases" })).toBeVisible();
+    for (const x of workloads(g).filter((x) => x.w.kind === "Deployment")) await expect(page.getByText(x.label, { exact: true })).toBeVisible();
+  });
+
+  test("an app without Argo CD links to its rollout history", async ({ page, world }) => {
+    const { env, group: g } = need(world.groups, ({ group: g }) => !g.argo.length && workloads(g).some((x) => x.w.kind === "Deployment"), "an app with a Deployment and no Argo CD application");
     const a = g.apps.find((a) => a.workloads.some((w) => w.kind === "Deployment"));
     await page.goto(`/${appsHref(env.id, g.key)}`);
     await page.getByRole("link", { name: `Rollouts: ${a.name} →` }).click();
     await expect(page).toHaveURL(new RegExp(`#rollouts/${esc(a.namespace)}/${esc(a.name)}$`));
     await expect(page.getByText(`deployment/${a.workloads.find((w) => w.kind === "Deployment").name}`)).toBeVisible();
+    await expect(page.getByRole("region", { name: "Releases" })).toHaveCount(0);
   });
 
   test("an app outside the action namespaces is read-only", async ({ page, world }) => {

@@ -109,9 +109,14 @@ export function parseRoute(hash) {
   const parts = (hash || "").replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
   const view = parts[0] || "overview";
   if (view === "rollouts" && parts.length === 3) return { view: "app", namespace: parts[1], app: parts[2] };
+  if (view === "releases" && parts.length === 2) return { view, application: parts[1] };
   if (view === "apps") return { view, env: parts[1] ?? "", group: parts[2] ?? "" };
-  if (["overview", "inflight", "backups", "load"].includes(view)) return { view };
+  if (["overview", "activity", "inflight", "backups", "load"].includes(view)) return { view };
   return { view: "overview" };
+}
+
+export function releasesHref(application) {
+  return `#releases/${encodeURIComponent(application)}`;
 }
 
 export function rolloutsHref(namespace, app) {

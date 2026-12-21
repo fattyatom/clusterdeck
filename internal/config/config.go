@@ -37,6 +37,9 @@ type Config struct {
 	InFlightBranch          string
 	SoakSeconds             int64
 	WatchSeconds            int64
+	ReleasesEnv             string
+	ReleasesNamespace       string
+	ReleasesPeerNamespace   string
 	OIDCIssuerURL           string
 	OIDCClientID            string
 	OIDCClientSecret        string
@@ -79,6 +82,9 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 		GitHubAppPrivateKey:     get("GITHUB_APP_PRIVATE_KEY", ""),
 		InFlightRepo:            get("INFLIGHT_REPO", ""),
 		InFlightBranch:          get("INFLIGHT_BRANCH", "main"),
+		ReleasesEnv:             get("RELEASES_ENV", ""),
+		ReleasesNamespace:       get("RELEASES_NAMESPACE", ""),
+		ReleasesPeerNamespace:   get("RELEASES_PEER_NAMESPACE", ""),
 		OIDCIssuerURL:           get("OIDC_ISSUER_URL", ""),
 		OIDCClientID:            get("OIDC_CLIENT_ID", ""),
 		OIDCClientSecret:        get("OIDC_CLIENT_SECRET", ""),
@@ -116,6 +122,18 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 		if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
 			return nil, fmt.Errorf("INFLIGHT_REPO must be owner/name, got %q", c.InFlightRepo)
 		}
+	}
+	switch c.ReleasesEnv {
+	case "":
+		if c.ReleasesNamespace != "" || c.ReleasesPeerNamespace != "" {
+			return nil, fmt.Errorf("RELEASES_NAMESPACE and RELEASES_PEER_NAMESPACE need RELEASES_ENV")
+		}
+	case "testing", "production":
+		if c.ReleasesNamespace == "" || c.ReleasesNamespace == c.ReleasesPeerNamespace {
+			return nil, fmt.Errorf("RELEASES_ENV needs RELEASES_NAMESPACE, different from RELEASES_PEER_NAMESPACE")
+		}
+	default:
+		return nil, fmt.Errorf("RELEASES_ENV must be testing or production, got %q", c.ReleasesEnv)
 	}
 	if (c.GitHubAppID == "") != (c.GitHubAppPrivateKey == "") {
 		return nil, fmt.Errorf("GitHub App auth needs both GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY")

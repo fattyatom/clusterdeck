@@ -17,26 +17,16 @@ import (
 	"github.com/fattyatom/clusterdeck/internal/inflight"
 	"github.com/fattyatom/clusterdeck/internal/kube"
 	"github.com/fattyatom/clusterdeck/internal/metrics"
+	"github.com/fattyatom/clusterdeck/internal/release"
 )
-
-type Cluster interface {
-	Overview(ctx context.Context) (*kube.Overview, error)
-	Apps(ctx context.Context) ([]kube.App, error)
-	ScheduledJobs(ctx context.Context) ([]kube.ScheduledJob, error)
-	RestoreTemplates(ctx context.Context) ([]kube.RestoreTemplate, error)
-	PodLogs(ctx context.Context, ns, pod string, q kube.LogQuery) (*kube.Logs, error)
-	RunCronJob(ctx context.Context, ns, name, user string) (string, error)
-	RunRestore(ctx context.Context, ns, name string, params map[string]string, confirm, user string) (string, error)
-	RestartWorkload(ctx context.Context, ns, kind, name string) error
-	RestartPod(ctx context.Context, ns, name string) error
-	SyncArgo(ctx context.Context, ns, name, user string) (string, error)
-	Rollouts(ctx context.Context, ns, app string) ([]kube.Rollout, error)
-	Rollback(ctx context.Context, ns, name string, toRevision int64, user string) (string, error)
-	RollbackPR(ctx context.Context, appNS, app, toRevision, user string) (string, error)
-}
 
 type InFlight interface {
 	Report(ctx context.Context) (*inflight.Report, error)
+}
+
+type Releases interface {
+	Releases(applications []string) release.List
+	Activity(ctx context.Context) release.Activity
 }
 
 type Login interface {
@@ -55,13 +45,14 @@ type Options struct {
 	AutoRollback     bool
 	GitRollback      bool
 	InFlight         InFlight
+	Releases         Releases
 	Static           fs.FS
 	Logger           *slog.Logger
 	Now              func() time.Time
 }
 
 type Server struct {
-	cluster Cluster
+	cluster Provider
 	metrics metrics.Provider
 	opts    Options
 	allowed map[string]bool
@@ -80,7 +71,7 @@ var windows = map[string]time.Duration{
 	"1h": time.Hour, "6h": 6 * time.Hour, "24h": 24 * time.Hour, "7d": 7 * 24 * time.Hour,
 }
 
-func New(cluster Cluster, provider metrics.Provider, opts Options) *Server {
+func New(cluster Provider, provider metrics.Provider, opts Options) *Server {
 	if opts.Logger == nil {
 		opts.Logger = slog.Default()
 	}
@@ -108,6 +99,8 @@ func New(cluster Cluster, provider metrics.Provider, opts Options) *Server {
 	s.mux.Handle("GET /api/pods/{ns}/{pod}/logs", s.read(s.handleLogs))
 	s.mux.Handle("GET /api/rollouts/{ns}/{app}", s.read(s.handleRollouts))
 	s.mux.Handle("GET /api/inflight", s.read(s.handleInFlight))
+	s.mux.Handle("GET /api/releases", s.read(s.handleReleases))
+	s.mux.Handle("GET /api/activity", s.read(s.handleActivity))
 	s.mux.Handle("POST /api/deployments/{ns}/{name}/rollback", s.action(s.handleRollback))
 	s.mux.Handle("POST /api/argo/{ns}/{app}/rollback-pr", s.action(s.handleRollbackPR))
 	s.mux.Handle("POST /api/cronjobs/{ns}/{name}/run", s.action(s.handleRunCronJob))
@@ -220,7 +213,7 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		status = http.StatusBadRequest
 	case errors.Is(err, kube.ErrForbidden):
 		status = http.StatusForbidden
-	case errors.Is(err, metrics.ErrNotConfigured), errors.Is(err, inflight.ErrNotConfigured):
+	case errors.Is(err, metrics.ErrNotConfigured), errors.Is(err, inflight.ErrNotConfigured), errors.Is(err, release.ErrNotConfigured), errors.Is(err, ErrNotSupported):
 		status = http.StatusNotImplemented
 	case apierrors.IsNotFound(err):
 		status = http.StatusNotFound
@@ -250,6 +243,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) error {
 		"autoRollback":     s.opts.AutoRollback,
 		"gitRollback":      s.opts.GitRollback,
 		"inflight":         s.opts.InFlight != nil,
+		"releases":         s.opts.Releases != nil,
 		"panels":           metrics.Panels,
 		"logout":           s.logoutPath(),
 	})
@@ -329,7 +323,11 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return errors.Join(kube.ErrInvalid, err)
 	}
-	logs, err := s.cluster.PodLogs(r.Context(), r.PathValue("ns"), r.PathValue("pod"), q)
+	extras, err := s.extras()
+	if err != nil {
+		return err
+	}
+	logs, err := extras.PodLogs(r.Context(), r.PathValue("ns"), r.PathValue("pod"), q)
 	if err != nil {
 		return err
 	}
@@ -371,7 +369,11 @@ func logQuery(r *http.Request) (kube.LogQuery, error) {
 }
 
 func (s *Server) handleRollouts(w http.ResponseWriter, r *http.Request) error {
-	rollouts, err := s.cluster.Rollouts(r.Context(), r.PathValue("ns"), r.PathValue("app"))
+	extras, err := s.extras()
+	if err != nil {
+		return err
+	}
+	rollouts, err := extras.Rollouts(r.Context(), r.PathValue("ns"), r.PathValue("app"))
 	if err != nil {
 		return err
 	}
@@ -389,7 +391,11 @@ func (s *Server) handleRollback(_ http.ResponseWriter, r *http.Request) (string,
 	if body.Revision < 0 {
 		return "", errors.Join(kube.ErrInvalid, errors.New("revision must be 0 (previous) or a revision number"))
 	}
-	return s.cluster.Rollback(r.Context(), r.PathValue("ns"), r.PathValue("name"), body.Revision, userFrom(r))
+	extras, err := s.extras()
+	if err != nil {
+		return "", err
+	}
+	return extras.Rollback(r.Context(), r.PathValue("ns"), r.PathValue("name"), body.Revision, userFrom(r))
 }
 
 func (s *Server) handleRollbackPR(_ http.ResponseWriter, r *http.Request) (string, error) {
@@ -399,7 +405,11 @@ func (s *Server) handleRollbackPR(_ http.ResponseWriter, r *http.Request) (strin
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		return "", errors.Join(kube.ErrInvalid, err)
 	}
-	return s.cluster.RollbackPR(r.Context(), r.PathValue("ns"), r.PathValue("app"), body.Revision, userFrom(r))
+	extras, err := s.extras()
+	if err != nil {
+		return "", err
+	}
+	return extras.RollbackPR(r.Context(), r.PathValue("ns"), r.PathValue("app"), body.Revision, userFrom(r))
 }
 
 func (s *Server) handleRunCronJob(_ http.ResponseWriter, r *http.Request) (string, error) {
@@ -426,8 +436,12 @@ func (s *Server) handleRestart(_ http.ResponseWriter, r *http.Request) (string, 
 }
 
 func (s *Server) handleRestartPod(_ http.ResponseWriter, r *http.Request) (string, error) {
+	extras, err := s.extras()
+	if err != nil {
+		return "", err
+	}
 	ns, pod := r.PathValue("ns"), r.PathValue("pod")
-	if err := s.cluster.RestartPod(r.Context(), ns, pod); err != nil {
+	if err := extras.RestartPod(r.Context(), ns, pod); err != nil {
 		return "", err
 	}
 	return "deleted pod " + ns + "/" + pod + "; its controller starts a new one", nil
@@ -446,5 +460,25 @@ func (s *Server) handleInFlight(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	writeJSON(w, http.StatusOK, rep)
+	return nil
+}
+
+func (s *Server) handleReleases(w http.ResponseWriter, r *http.Request) error {
+	if s.opts.Releases == nil {
+		return release.ErrNotConfigured
+	}
+	applications := r.URL.Query()["application"]
+	if len(applications) == 0 {
+		return errors.Join(kube.ErrInvalid, errors.New("name at least one application"))
+	}
+	writeJSON(w, http.StatusOK, s.opts.Releases.Releases(applications))
+	return nil
+}
+
+func (s *Server) handleActivity(w http.ResponseWriter, r *http.Request) error {
+	if s.opts.Releases == nil {
+		return release.ErrNotConfigured
+	}
+	writeJSON(w, http.StatusOK, s.opts.Releases.Activity(r.Context()))
 	return nil
 }

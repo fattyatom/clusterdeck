@@ -14,7 +14,8 @@ undo it. Where it would, the rollback is a pull request.
 |---|---|---|
 | Overview | Node readiness, CPU and memory now, pod phases, recent warning events | Kubernetes API, metrics-server |
 | Apps | A sidebar per environment (Testing, Production, Platform) listing each application by name. An application's page has its Argo CD sync and health with **Deploy**, every workload and pod with state, restarts, age, node and logs, **Restart** per pod, **Rolling restart** per workload and **Restart all**, and its namespace's backups with **Run now** and **Restore** | Kubernetes API, Argo CD `Application`s (optional), backup CronJobs |
-| App → Rollouts | Per Deployment: a Synced → Rolled out → Available → Healthy pipeline, the last 10 revisions with their images, Argo CD sync history, **Roll back** to any revision, and opt-in **auto-rollback** | Deployments, ReplicaSets, pods, Argo CD `Application`s |
+| App → Releases | Every release of the application in testing and production, side by side: what was merged, by whom, and a timeline of what Argo CD did with it. Below it, per Deployment: a Synced → Rolled out → Available → Healthy pipeline, the last 10 revisions with their images, Argo CD sync history, **Roll back** to any revision, and opt-in **auto-rollback** | Release records (below), Deployments, ReplicaSets, pods, Argo CD `Application`s |
+| Activity | Releases under way or in trouble, promotion and rollback pull requests that have not reached the cluster, and everything released in the last day, for both environments | Release records (below), GitHub (optional) |
 | In flight | Every promotion and rollback pull request still open, merged promotions still inside their watch window, and Argo CD applications not yet synced or healthy, newest first, with what each is waiting on | GitHub (pull requests, commit statuses, Actions), Argo CD `Application`s (optional) |
 | Backups | Every backup and restore-check CronJob: health, last success, next run, last 5 runs, **Run now** | CronJobs and Jobs you label |
 | Restore | Restore templates with typed parameters and a typed confirmation | ConfigMaps you label |
@@ -313,6 +314,47 @@ the health and CI columns also **Commit statuses: read** and **Actions: read**.
 Without the last two the rows stay, the column shows `unknown`, and the page
 names the missing permission.
 
+## Releases and Activity
+
+With `RELEASES_ENV` set, clusterdeck follows every Argo CD `Application` of that
+environment and records a **release** each time Argo CD applies a new change to
+it, whoever merged it. It looks every 15 seconds, and reads syncs it missed from
+Argo CD's sync history.
+
+| State | Meaning |
+|---|---|
+| backing up | The app's `pre-release-backup` hook Job is running |
+| rolling out | Argo CD is applying the change, or did and the app is not healthy yet |
+| retrying n/limit | The sync failed and Argo CD is trying again |
+| blocked | The sync failed for good. It stays so until a new commit or a manual sync |
+| failed | Synced, but Argo CD reports the app `Degraded`, or not healthy after 10 minutes |
+| applied | Synced, and Argo CD reports the app healthy. Logs and uptime are not checked |
+| superseded | A newer release replaced it before it finished |
+| reverted | A later release rolled it back: a `pin-rollback` or clusterdeck rollback pull request |
+
+- **Environment:** from the folder the Application applies (`<app>/testing`,
+  `<app>/production`), else from a `-testing` suffix on its name or namespace,
+  else production.
+- **Who merged it:** with `INFLIGHT_REPO` and GitHub credentials, clusterdeck
+  looks up the newest commit that touched the app's folder or the `base` folder
+  beside it, and that commit's pull request. It asks for at most five releases
+  per pass, so names fill in over a few minutes after the first start.
+- **Syncs that changed nothing:** when a sync applies a newer revision but the
+  app's newest commit is the same, it is noted on the existing release. A change
+  that lives only in a folder shared by several apps is noted this way too.
+
+Each release is one ConfigMap, `release-<env>-<app>-<revision>`, labelled
+`clusterdeck.io/role=release`, in `RELEASES_NAMESPACE`. The newest 20 per app are
+kept. This needs `create`, `update` and `delete` on ConfigMaps in that namespace
+(the chart adds the Role with `releases.env`). If a record cannot be written,
+the pages keep working from memory and say so.
+
+Run one clusterdeck per environment. Each records its own and reads the other's
+records from `RELEASES_PEER_NAMESPACE`, which it never writes.
+
+`GET /api/releases?application=<name>` (repeatable) and `GET /api/activity`
+return the same data as JSON.
+
 ## Metrics
 
 | `metrics.provider` | Needs | Metrics used |
@@ -342,6 +384,8 @@ The binary reads environment variables; the chart sets them from values.
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` | empty; both or neither; the App wins over `GITHUB_TOKEN` |
 | `GITHUB_TOKEN`, `GITHUB_API_URL` | empty (no rollback by pull request), `https://api.github.com` |
 | `INFLIGHT_REPO`, `INFLIGHT_BRANCH` | empty: no In flight view; `main`. Without a GitHub token or App the view stays off and a warning is logged |
+| `RELEASES_ENV` | empty: releases are not recorded; `testing` or `production` |
+| `RELEASES_NAMESPACE`, `RELEASES_PEER_NAMESPACE` | empty; where records are kept (needed with `RELEASES_ENV`), and where the other environment's clusterdeck keeps its own |
 | `SOAK_SECONDS`, `WATCH_SECONDS` | `3600`, `3600`; match the promoter's |
 | `HIDE_NAMESPACES` | `kube-system,kube-public,kube-node-lease` (Apps tab only) |
 | `BACKUP_SELECTOR`, `RESTORE_CHECK_SELECTOR`, `RESTORE_TEMPLATE_SELECTOR` | `clusterdeck.io/role=...` |

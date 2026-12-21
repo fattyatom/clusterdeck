@@ -1,0 +1,107 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/url"
+	"strings"
+	"time"
+
+	"k8s.io/client-go/kubernetes"
+
+	"github.com/fattyatom/clusterdeck/internal/kube"
+	"github.com/fattyatom/clusterdeck/internal/release"
+)
+
+// demoPath is the folder of an Application, one per environment as in a real repository.
+func demoPath(namespace string) string {
+	if app, ok := strings.CutSuffix(namespace, "-testing"); ok {
+		return "apps/" + app + "/testing"
+	}
+	return "apps/" + namespace + "/production"
+}
+
+// demoRecorder runs the real recorder for testing. Production's records are
+// seeded, as if the production clusterdeck had written them.
+func demoRecorder(core kubernetes.Interface, cluster *kube.Client, now time.Time) *release.Recorder {
+	store := release.ConfigMaps{Core: core}
+	at := func(min int) time.Time { return now.Add(-time.Duration(min) * time.Minute).UTC().Truncate(time.Second) }
+	pr := func(n int, title, by, from, to string, min int) *release.Merge {
+		return &release.Merge{SHA: fmt.Sprintf("c%d", n), PR: n, URL: fmt.Sprintf("https://github.com/example/infra/pull/%d", n), Title: title, By: by, From: from, To: to, At: at(min)}
+	}
+	for _, r := range []release.Release{
+		{Env: "production", App: "shop", Application: "shop", Revision: "3f2a9c1e5b7d44aa", State: release.StateApplied, Merged: pr(409, "promote(pin): shop 1.8.2 → 1.9.0", "pin-promoter", "1.8.2", "1.9.0", 23),
+			Images: []string{"ghcr.io/example/web:1.9.0", "ghcr.io/example/worker:1.9.0"}, StartedAt: at(22), Events: []release.Event{{At: at(20), State: "applied", Actor: "argo"}}},
+		{Env: "production", App: "shop", Application: "shop", Revision: "8d0e4b2aa1c30b7e", State: release.StateSuperseded, Merged: pr(401, "Raise the upload limit", "demo", "", "", 4320),
+			StartedAt: at(4319), Events: []release.Event{{At: at(22), State: "superseded", Actor: "argo", Detail: "replaced by production-shop-3f2a9c1"}}},
+		{Env: "production", App: "photos", Application: "photos", Revision: "3f2a9c1e5b7d44aa", State: release.StateFailed, Message: "Argo CD reports Degraded", Merged: pr(407, "promote(pin): photos 2.0.0 → 2.1.0", "pin-promoter", "2.0.0", "2.1.0", 27),
+			StartedAt: at(25), Events: []release.Event{{At: at(24), State: "failed", Actor: "argo", Detail: "Argo CD reports Degraded"}}},
+		{Env: "production", App: "blog", Application: "blog", Revision: "77bb01d2c3e4f506", State: release.StateReverted, Merged: pr(396, "promote(pin): blog 0.9 → 1.0", "pin-promoter", "0.9", "1.0", 190),
+			StartedAt: at(189), Events: []release.Event{{At: at(180), State: "applied", Actor: "argo"}, {At: at(170), State: "reverted", Actor: "pin-promoter", Detail: "rolled back by #397"}}},
+		{Env: "testing", App: "reports", Application: "reports-testing", Revision: "5d6e7f8091a2b3c4", State: release.StateRetrying, Retry: &release.Retry{Count: 3, Limit: 10}, Message: "one or more synchronization tasks completed unsuccessfully (retried 3 times)",
+			Merged: pr(415, "Move reports to the new queue", "demo", "", "", 14), StartedAt: at(13), Events: []release.Event{{At: at(3), State: "retrying", Actor: "argo", Detail: "attempt 3"}}},
+	} {
+		r.ID, r.Backend = release.ID(r.Env, r.App, r.Revision), release.BackendArgo
+		r.LastSyncAt, r.UpdatedAt = r.StartedAt, r.Events[len(r.Events)-1].At
+		started := release.Event{At: r.StartedAt, State: "rolling-out", Actor: "argo", Detail: "sync to " + r.Revision[:7] + " started"}
+		r.Events = append([]release.Event{started}, r.Events...)
+		merge := *r.Merged
+		r.Merged = nil
+		r.Attribute(merge)
+		namespace := "clusterdeck"
+		if r.Env == "testing" {
+			namespace = "clusterdeck-testing"
+		}
+		if err := store.Save(context.Background(), namespace, r, nil); err != nil {
+			log.Fatal(err)
+		}
+	}
+	return &release.Recorder{
+		Argo: cluster, Store: store, Env: "testing", Namespace: "clusterdeck-testing", PeerNamespace: "clusterdeck",
+		Promotions: &release.Promotions{GitHub: demoHub{now}, Owner: "example", Repo: "infra", Soak: time.Hour, Watch: time.Hour},
+	}
+}
+
+// demoHub answers the few GitHub API reads the recorder makes.
+type demoHub struct{ now time.Time }
+
+func (h demoHub) Get(_ context.Context, p string, out any) error {
+	at := func(min int) string { return h.now.Add(-time.Duration(min) * time.Minute).UTC().Format(time.RFC3339) }
+	pull := func(n int, title, path, from, to string, fields map[string]any) map[string]any {
+		p := map[string]any{"number": n, "title": title, "html_url": fmt.Sprintf("https://github.com/example/infra/pull/%d", n),
+			"labels": []any{map[string]any{"name": release.LabelPromotion}}, "head": map[string]any{"sha": fmt.Sprintf("head%d", n)},
+			"body": fmt.Sprintf(`<!-- pin-promoter:{"path":%q,"old_tag":%q,"new_tag":%q} -->`, path, from, to)}
+		for k, v := range fields {
+			p[k] = v
+		}
+		return p
+	}
+	u, err := url.Parse(p)
+	if err != nil {
+		return err
+	}
+	rest, q := strings.TrimPrefix(u.Path, "/repos/example/infra"), u.Query()
+	var v any = map[string]any{}
+	switch {
+	case rest == "/pulls" && q.Get("state") == "open":
+		v = []any{pull(412, "promote(pin): photos 2.4.0 → 2.4.1", "apps/photos/production/kustomization.yaml", "2.4.0", "2.4.1", map[string]any{"created_at": at(12)})}
+	case rest == "/pulls":
+		v = []any{
+			pull(420, "promote(pin): cloud-mesh-ingress 1.31.9 → 1.31.10", "dokploy/cloud/cloud-mesh-ingress/production/compose.yaml", "1.31.9", "1.31.10", map[string]any{"merged_at": at(4)}),
+			pull(409, "promote(pin): shop 1.8.2 → 1.9.0", "apps/shop/production/kustomization.yaml", "1.8.2", "1.9.0", map[string]any{"merged_at": at(23)}),
+		}
+	case rest == "/commits" && strings.HasSuffix(q.Get("path"), "/testing"):
+		v = []any{map[string]any{"sha": q.Get("sha"), "commit": map[string]any{"message": "Update shop testing", "author": map[string]any{"name": "Demo"}, "committer": map[string]any{"date": at(301)}}}}
+	case rest == "/commits", strings.HasSuffix(rest, "/pulls"):
+		v = []any{}
+	case strings.HasSuffix(rest, "/status"):
+		v = map[string]any{"statuses": []any{map[string]any{"context": release.HealthContext, "state": "pending", "description": "waiting for testing to settle"}}}
+	}
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, out)
+}

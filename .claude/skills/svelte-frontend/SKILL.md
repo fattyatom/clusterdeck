@@ -11,11 +11,11 @@ skill) and unit tests for the logic behind it (here).
 ## Layout
 
 - `src/App.svelte`: header, tab nav, hash router (`parseRoute` in `lib/format.js`:
-  `#apps/<env>/<app>`, `#rollouts/<ns>/<app>`, `#overview`, …), the shared
+  `#apps/<env>/<app>`, `#releases/<application>`, `#rollouts/<ns>/<app>`, `#overview`, …), the shared
   result and confirm dialogs.
 - `src/views/*.svelte`: one per tab (`Overview`, `Apps` with its env sidebar,
   `InFlight`, `Backups`, `Load`), plus `AppPage` (one app: deploy, containers,
-  backups) and `AppDetail` (rollout history and rollback).
+  backups), `AppReleases` (releases, rollout history and rollback) and `Activity`.
 - `src/components/*.svelte`: `Modal` (native `<dialog>`), `DataTable`, `Chart`,
   `LogViewer`, `RestoreDialog`, `Badge`, `UsageBar`.
 - `src/lib/*.js`: all logic, each with a `*.test.js` beside it.
