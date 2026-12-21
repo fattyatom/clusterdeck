@@ -21,6 +21,7 @@ const (
 	MonitorSettle         = 2 * time.Minute
 	IngestLag             = time.Minute
 	AnswerGrace           = 10 * time.Minute
+	QuietWindow           = 75 * time.Minute
 	ProofWindow           = 26 * time.Hour
 	ProofLookback         = 24 * time.Hour
 )
@@ -262,16 +263,18 @@ func (k *check) soak() State {
 		}
 	}
 	k.soakEnd = k.r.RolledOutAt.Add(window)
-	giveUpAt := k.soakEnd.Add(AnswerGrace)
+	recoverBy := k.soakEnd.Add(AnswerGrace)
+	giveUpAt := recoverBy
 
 	contract, ok := k.contract()
-	if ok && contract.RunProof != "" {
-		if proofEnd := k.r.RolledOutAt.Add(ProofWindow); proofEnd.After(giveUpAt) {
-			giveUpAt = proofEnd
+	if ok {
+		wait := QuietWindow
+		if contract.RunProof != "" {
+			wait = ProofWindow
 		}
+		giveUpAt = latest(recoverBy, k.r.RolledOutAt.Add(wait))
 	}
-	giveUp := !k.now.Before(giveUpAt)
-	k.stillRunning(giveUp)
+	k.stillRunning(!k.now.Before(recoverBy))
 	if ok {
 		k.signalsFor(contract, giveUpAt)
 	}
@@ -283,7 +286,7 @@ func (k *check) soak() State {
 		return Verifying
 	case !k.any(SignalUnknown) && !k.any(SignalWaiting):
 		return Good
-	case giveUp:
+	case !k.now.Before(giveUpAt):
 		return Unverifiable
 	}
 	return Verifying
@@ -307,13 +310,13 @@ func (k *check) contract() (Contract, bool) {
 	return contract, true
 }
 
-func (k *check) stillRunning(giveUp bool) {
+func (k *check) stillRunning(overdue bool) {
 	if onK3s(k.r.App) && k.r.Argo == nil {
 		k.add("rollout", SignalUnknown, "Argo CD gave no answer")
 		return
 	}
 	state, detail := k.running()
-	if state == SignalWaiting && giveUp {
+	if state == SignalWaiting && overdue {
 		state = SignalBad
 	}
 	if a := k.r.Argo; state == SignalOK && a != nil && a.Sync != "Synced" {
@@ -328,56 +331,63 @@ func (k *check) signalsFor(contract Contract, giveUpAt time.Time) {
 		return
 	}
 	scope := fmt.Sprintf("service.name = %s AND deployment.environment = %s", metrics.Quote(contract.Slug), metrics.Quote(k.r.Env))
-	until := k.soakEnd
-	if contract.RunProof != "" {
-		until = giveUpAt
-	}
-	until = earliest(k.now, until)
-	if k.r.RolledOutAt.Before(until) {
-		k.errorLines(contract, scope, until)
-		if contract.RunProof != "" {
-			k.runProof(contract, scope, until)
-		}
-	} else {
+	if since := k.r.RolledOutAt; !since.Before(k.now) {
 		k.add("errors", SignalWaiting, "the soak has just started")
 		if contract.RunProof != "" {
 			k.add("run", SignalWaiting, "the soak has just started")
 		}
+	} else if contract.RunProof != "" {
+		until := earliest(k.now, giveUpAt)
+		k.errorLines(contract, scope, until, nil)
+		k.runProof(contract, scope, until)
+	} else {
+		until, silent := k.logged(contract, scope, giveUpAt)
+		k.errorLines(contract, scope, until, silent)
 	}
 	k.monitor(contract)
 }
 
-func (k *check) errorLines(contract Contract, scope string, until time.Time) {
+func (k *check) logged(contract Contract, scope string, giveUpAt time.Time) (time.Time, *Signal) {
+	until := earliest(k.now, k.soakEnd)
+	for {
+		total, err := k.Health.CountLogs(k.ctx, scope, k.r.RolledOutAt, until)
+		if err != nil {
+			k.errs = append(k.errs, fmt.Errorf("errors: %w", err))
+			return until, &Signal{Name: "errors", State: SignalUnknown, Detail: "SigNoz gave no answer about log lines of " + contract.Slug}
+		}
+		if total > 0 {
+			return until, nil
+		}
+		longer := earliest(k.now, giveUpAt)
+		if !until.Before(longer) {
+			return until, &Signal{Name: "errors", State: SignalUnknown, Detail: fmt.Sprintf("no log lines at all from %s since the rollout, so zero errors proves nothing", contract.Slug)}
+		}
+		until = longer
+	}
+}
+
+func (k *check) errorLines(contract Contract, scope string, until time.Time, silent *Signal) {
 	filter := contract.ErrorFilter
 	if filter == "" {
 		filter = DefaultErrorFilter
 	}
-	noAnswer := "SigNoz gave no answer about error lines of " + contract.Slug
 	n, err := k.Health.CountLogs(k.ctx, scope+" AND ("+filter+")", k.r.RolledOutAt, until)
 	if err != nil {
-		k.noAnswer("errors", noAnswer, err)
+		k.noAnswer("errors", "SigNoz gave no answer about error lines of "+contract.Slug, err)
 		return
 	}
 	detail := fmt.Sprintf("%d error log lines from %s since the rollout", n, contract.Slug)
 	if n == 1 {
 		detail = fmt.Sprintf("1 error log line from %s since the rollout", contract.Slug)
 	}
-	if n > k.MaxErrorLines {
+	switch {
+	case n > k.MaxErrorLines:
 		k.add("errors", SignalBad, detail)
-		return
+	case silent != nil:
+		k.signals = append(k.signals, *silent)
+	default:
+		k.add("errors", SignalOK, detail)
 	}
-	if contract.RunProof == "" {
-		total, err := k.Health.CountLogs(k.ctx, scope, k.r.RolledOutAt, until)
-		if err != nil {
-			k.noAnswer("errors", noAnswer, err)
-			return
-		}
-		if total == 0 {
-			k.add("errors", SignalUnknown, fmt.Sprintf("no log lines at all from %s since the rollout, so zero errors proves nothing", contract.Slug))
-			return
-		}
-	}
-	k.add("errors", SignalOK, detail)
 }
 
 var podUID = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
@@ -386,6 +396,11 @@ func (k *check) runProof(contract Contract, scope string, until time.Time) {
 	const name = "run"
 	noAnswer := "SigNoz gave no answer about runs of " + contract.Slug
 	since := k.r.RolledOutAt
+	// A new pod logs its startup before the rollout is seen to be complete.
+	started := k.r.StartedAt
+	if started.IsZero() {
+		started = since
+	}
 	pods, err := k.Health.CountLogsByPod(k.ctx, scope+" AND ("+contract.RunProof+")", since, until)
 	if err != nil {
 		k.noAnswer(name, noAnswer, err)
@@ -397,7 +412,7 @@ func (k *check) runProof(contract Contract, scope string, until time.Time) {
 			continue
 		}
 		ran = true
-		before, err := k.Health.CountLogs(k.ctx, scope+" AND k8s.pod.uid = "+metrics.Quote(pod), since.Add(-ProofLookback), since)
+		before, err := k.Health.CountLogs(k.ctx, scope+" AND k8s.pod.uid = "+metrics.Quote(pod), started.Add(-ProofLookback), started)
 		if err != nil {
 			k.noAnswer(name, noAnswer, err)
 			return
@@ -465,6 +480,13 @@ func (k *check) monitor(contract Contract) {
 
 func earliest(a, b time.Time) time.Time {
 	if a.Before(b) {
+		return a
+	}
+	return b
+}
+
+func latest(a, b time.Time) time.Time {
+	if a.After(b) {
 		return a
 	}
 	return b

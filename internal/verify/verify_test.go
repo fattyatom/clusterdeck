@@ -28,7 +28,7 @@ var (
 	rolled   = started.Add(time.Minute)
 	soakEnd  = rolled.Add(15 * time.Minute)
 	judgedAt = soakEnd.Add(IngestLag)
-	overdue  = soakEnd.Add(AnswerGrace)
+	overdue  = rolled.Add(QuietWindow)
 	errDown  = errors.New("Post https://internal.example: connection refused")
 )
 
@@ -36,6 +36,7 @@ type window struct{ start, end time.Time }
 
 type fakeHealth struct {
 	total, errors int64
+	quietUntil    time.Time
 	totalErr      error
 	errorsErr     error
 	steps         []metrics.MonitorStep
@@ -58,6 +59,8 @@ func (f *fakeHealth) note(filter string, start, end time.Time) {
 func (f *fakeHealth) CountLogs(_ context.Context, filter string, start, end time.Time) (int64, error) {
 	f.note(filter, start, end)
 	switch {
+	case !end.After(f.quietUntil):
+		return 0, nil
 	case strings.Contains(filter, "k8s.pod.uid"):
 		for pod, n := range f.before {
 			if strings.Contains(filter, pod) {
@@ -268,6 +271,9 @@ func TestSoak(t *testing.T) {
 		{name: "a newer commit waiting to sync is not this release's fault", release: func(r *Release) { r.Argo.Sync = "OutOfSync" }, now: overdue, want: Unverifiable, reason: "OutOfSync"},
 		{name: "Argo CD silent after the soak", release: func(r *Release) { r.Argo = nil }, now: overdue, want: Unverifiable, reason: "no answer"},
 
+		{name: "a workload has less time to recover than a missing answer", release: func(r *Release) { r.Workloads = workload(PhaseProgressing) }, now: soakEnd.Add(AnswerGrace), want: Failed, reason: "demo is progressing"},
+		{name: "an unmapped app is not waited for", contract: &Contract{}, now: soakEnd.Add(AnswerGrace), want: Unverifiable, reason: "no health mapping"},
+		{name: "an app that logs hourly gets time to log", health: func(h *fakeHealth) { h.total = 0 }, now: overdue.Add(-time.Second), want: Verifying},
 		{name: "no log lines at all is no answer", health: func(h *fakeHealth) { h.total = 0 }, now: overdue, want: Unverifiable, reason: "no log lines"},
 		{name: "log total unavailable", health: func(h *fakeHealth) { h.totalErr = errDown }, now: overdue, want: Unverifiable, reason: "SigNoz gave no answer"},
 		{name: "error count unavailable", health: func(h *fakeHealth) { h.errorsErr = errDown }, now: overdue, want: Unverifiable, reason: "SigNoz gave no answer"},
@@ -339,6 +345,21 @@ func TestSoakLooksOnlyAtTheSoakWindow(t *testing.T) {
 	checker(h, c).Check(context.Background(), soaking(), judgedAt)
 	if _, ok := h.asked[scope+" AND (body CONTAINS 'boom')"]; !ok {
 		t.Errorf("the app's own error filter was not used: %v", h.asked)
+	}
+}
+
+func TestAQuietAppIsJudgedOnItsFirstLinesAfterTheSoak(t *testing.T) {
+	h := healthy()
+	h.quietUntil = soakEnd.Add(30 * time.Minute)
+	c := checker(h, mapped)
+	expect(t, c.Check(context.Background(), soaking(), h.quietUntil), Verifying, "")
+	expect(t, c.Check(context.Background(), soaking(), h.quietUntil.Add(time.Minute)), Good, "")
+	h.errors = 1
+	expect(t, c.Check(context.Background(), soaking(), h.quietUntil.Add(time.Minute)), Failed, "1 error log line")
+	expect(t, c.Check(context.Background(), soaking(), overdue.Add(24*time.Hour)), Failed, "1 error log line")
+	scope := "service.name = 'demo' AND deployment.environment = 'testing'"
+	if got, want := h.asked[scope], (window{rolled, overdue}); got != want {
+		t.Fatalf("asked %v, want %v", got, want)
 	}
 }
 
@@ -421,11 +442,21 @@ func TestRunProof(t *testing.T) {
 	for filter, want := range map[string]window{
 		scope + "(body CONTAINS 'FAILED')":       {rolled, nextRun},
 		scope + "(" + proof + ")":                {rolled, nextRun},
-		scope + "k8s.pod.uid = '" + newPod + "'": {rolled.Add(-ProofLookback), rolled},
+		scope + "k8s.pod.uid = '" + newPod + "'": {started.Add(-ProofLookback), started},
 	} {
 		if got, ok := h.asked[filter]; !ok || got != want {
 			t.Errorf("%s: asked %v (%v), want %v", filter, got, ok, want)
 		}
+	}
+}
+
+func TestRunProofWithoutAStartTimeLooksBackFromTheRollout(t *testing.T) {
+	h, r := healthy(), soaking()
+	r.StartedAt = time.Time{}
+	checker(h, Contract{Slug: "demo", RunProof: proof}).Check(context.Background(), r, judgedAt)
+	filter := "service.name = 'demo' AND deployment.environment = 'testing' AND k8s.pod.uid = '" + newPod + "'"
+	if got, want := h.asked[filter], (window{rolled.Add(-ProofLookback), rolled}); got != want {
+		t.Fatalf("asked %v, want %v", got, want)
 	}
 }
 
