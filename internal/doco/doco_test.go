@@ -56,7 +56,7 @@ func labels(sha string, at time.Time, extra ...string) map[string]string {
 		"cd.doco.deployment.target.ref":    "refs/heads/main",
 		"cd.doco.deployment.config.target": "testing",
 		"cd.doco.deployment.timestamp":     at.Format(time.RFC3339Nano),
-		"cd.doco.source.name":              "acme/homelab",
+		"cd.doco.source.name":              "acme/apps",
 	}
 	for i := 0; i < len(extra); i += 2 {
 		l[extra[i]] = extra[i+1]
@@ -210,7 +210,7 @@ func TestAppsListsWhatDocoCDDeploysAndNothingElse(t *testing.T) {
 	f, c := newFake(t)
 	f.SetProject("testing-b", fake.Container{State: "running", Labels: labels(sha1, t0)})
 	f.SetProject("production-a", fake.Container{State: "exited", Labels: labels(sha2, t0, "cd.doco.deployment.config.target", "production")})
-	f.SetProject("dokploy-app", fake.Container{State: "running", Labels: map[string]string{"com.docker.compose.project": "dokploy-app"}})
+	f.SetProject("unmanaged-app", fake.Container{State: "running", Labels: map[string]string{"com.docker.compose.project": "unmanaged-app"}})
 	apps, err := c.Apps(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -223,7 +223,7 @@ func TestAppsListsWhatDocoCDDeploysAndNothingElse(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("apps = %v, want %v (stopped included, unmanaged left out)", got, want)
 	}
-	if _, err := c.App(context.Background(), "dokploy-app"); !errors.Is(err, ErrNotFound) {
+	if _, err := c.App(context.Background(), "unmanaged-app"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("App on a project doco-cd does not manage = %v, want ErrNotFound", err)
 	}
 	for _, r := range f.Requests() {
@@ -290,10 +290,14 @@ func TestAppNeverCarriesCommandsOrUnknownLabels(t *testing.T) {
 	}
 }
 
-func TestStackNamesAreEscaped(t *testing.T) {
+func TestAStackNameThatIsNotOneIsNeverSent(t *testing.T) {
 	f, c := newFake(t)
-	c.App(context.Background(), "../runs?x=1")
-	if got := f.Requests(); len(got) != 1 || got[0] != "GET /v1/api/project/..%2Fruns%3Fx=1" {
+	for _, stack := range []string{"", ".", "..", "../runs?x=1", "a/b", "a b", "a%2Fb", "a\n"} {
+		if _, err := c.App(context.Background(), stack); !errors.Is(err, ErrNotFound) {
+			t.Errorf("App(%q) = %v, want ErrNotFound", stack, err)
+		}
+	}
+	if got := f.Requests(); len(got) != 0 {
 		t.Fatalf("requests = %v", got)
 	}
 }
@@ -312,6 +316,9 @@ func TestRunsReadsTheRecordedHistory(t *testing.T) {
 		t.Errorf("asked %q; 200 is every run doco-cd can hold (50 for each of 4 triggers)", asked)
 	}
 	failed := runs[0]
+	if failed.Reason != "service migrate did not complete: exit 1" || runs[1].Reason != "container testing-web/job exited with status 3" || runs[2].Reason != "" {
+		t.Errorf("reasons = %q, %q, %q", failed.Reason, runs[1].Reason, runs[2].Reason)
+	}
 	if failed.Status != "failed" || failed.Trigger != "poll" || failed.Ref != "refs/heads/main" || failed.Repository != "fixtures/main" || failed.FinishedAt == nil || failed.CreatedAt.IsZero() {
 		t.Errorf("run = %+v", failed)
 	}
@@ -403,6 +410,21 @@ func TestJobResult(t *testing.T) {
 	}
 }
 
+func TestOnlyARealScheduleIsShown(t *testing.T) {
+	for in, want := range map[string]string{
+		"@daily": "@daily", "@every 1h30m": "@every 1h30m", "0 3 * * *": "0 3 * * *", "*/5 1-4 1,15 jan mon": "*/5 1-4 1,15 jan mon",
+		"0 0 3 * * MON-FRI": "0 0 3 * * MON-FRI", "CRON_TZ=Europe/London 0 3 * * *": "CRON_TZ=Europe/London 0 3 * * *",
+		"": "", "hunter2": "", "my password was hunter2 ok": "", "@hunter2": "", "TOKEN=hunter2 0 3 * * *": "",
+	} {
+		f, c := newFake(t)
+		f.SetJobs(fake.Job{Name: "j", Schedule: in})
+		jobs, err := c.Jobs(context.Background())
+		if err != nil || len(jobs) != 1 || jobs[0].Schedule != want || jobs[0].ScheduleError != "" {
+			t.Errorf("schedule %q = %+v, %v, want %q and no error", in, jobs, err, want)
+		}
+	}
+}
+
 func TestJobsAreSortedAndNeverNull(t *testing.T) {
 	f, c := newFake(t)
 	jobs, err := c.Jobs(context.Background())
@@ -411,7 +433,7 @@ func TestJobsAreSortedAndNeverNull(t *testing.T) {
 	}
 	f.SetJobs(fake.Job{Stack: "b", Name: "b-1"}, fake.Job{Stack: "a", Name: "a-2", ScheduleError: "bad cron"}, fake.Job{Stack: "a", Name: "a-1"})
 	jobs, err = c.Jobs(context.Background())
-	if err != nil || len(jobs) != 3 || jobs[0].Name != "a-1" || jobs[1].Name != "a-2" || jobs[1].ScheduleError != "bad cron" || jobs[2].Name != "b-1" {
+	if err != nil || len(jobs) != 3 || jobs[0].Name != "a-1" || jobs[1].Name != "a-2" || jobs[1].ScheduleError == "" || jobs[2].Name != "b-1" {
 		t.Fatalf("jobs = %+v, %v", jobs, err)
 	}
 }

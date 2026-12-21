@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -19,7 +20,7 @@ var (
 	ErrUnauthorized  = errors.New("doco-cd rejected the API key")
 	ErrForbidden     = errors.New("the doco-cd API key lacks a permission")
 	ErrNotFound      = errors.New("not found in doco-cd")
-	ErrUnavailable   = errors.New("doco-cd did not answer")
+	ErrUnavailable   = errors.New("doco-cd gave no usable answer")
 )
 
 const (
@@ -30,10 +31,15 @@ const (
 )
 
 type Client struct {
-	URL  string
-	Key  string
-	HTTP *http.Client
+	URL  string       `json:"-"`
+	Key  string       `json:"-"`
+	HTTP *http.Client `json:"-"`
 }
+
+// String and GoString keep the key out of anything that prints the client.
+func (Client) String() string { return "doco-cd client" }
+
+func (Client) GoString() string { return "doco.Client{}" }
 
 type envelope struct {
 	Content json.RawMessage `json:"content"`
@@ -61,7 +67,7 @@ func (c *Client) get(ctx context.Context, path string, out any) error {
 	var env envelope
 	decodeErr := json.Unmarshal(raw, &env)
 	if resp.StatusCode != http.StatusOK {
-		return refusal(resp.StatusCode, mask(env.Error))
+		return refusal(resp.StatusCode, env.Error != "")
 	}
 	if decodeErr != nil || json.Unmarshal(env.Content, out) != nil {
 		return fmt.Errorf("%w: the answer is not a doco-cd API response", ErrUnavailable)
@@ -80,21 +86,19 @@ func (c *Client) client() *http.Client {
 	return &h
 }
 
-// refusal maps an error answer. Only doco-cd's own 404 carries a message; a bare
-// one means the route does not exist, which is how a doco-cd without API keys
-// answers.
-func refusal(status int, message string) error {
+// refusal maps an error answer without quoting it. fromDocoCD tells doco-cd's own
+// 404 from a bare one, which means the route does not exist: that is how a
+// doco-cd without API keys answers.
+func refusal(status int, fromDocoCD bool) error {
 	switch {
 	case status == http.StatusUnauthorized:
 		return ErrUnauthorized
 	case status == http.StatusForbidden:
 		return ErrForbidden
-	case status == http.StatusNotFound && message != "":
-		return fmt.Errorf("%w: %s", ErrNotFound, message)
+	case status == http.StatusNotFound && fromDocoCD:
+		return ErrNotFound
 	case status == http.StatusNotFound:
 		return fmt.Errorf("%w: its API is not enabled", ErrUnavailable)
-	case message != "":
-		return fmt.Errorf("%w: HTTP %d: %s", ErrUnavailable, status, message)
 	}
 	return fmt.Errorf("%w: HTTP %d", ErrUnavailable, status)
 }
@@ -108,7 +112,6 @@ func unreachable(err error) error {
 	var (
 		timedOut net.Error
 		dns      *net.DNSError
-		op       *net.OpError
 	)
 	reason := "the request failed"
 	switch {
@@ -116,8 +119,8 @@ func unreachable(err error) error {
 		reason = "timed out"
 	case errors.As(err, &dns):
 		reason = "its host name does not resolve"
-	case errors.As(err, &op):
-		reason = op.Err.Error()
+	case errors.Is(err, syscall.ECONNREFUSED):
+		reason = "connection refused"
 	}
 	return fmt.Errorf("%w: %s", ErrUnavailable, reason)
 }

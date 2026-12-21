@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
@@ -101,8 +100,11 @@ func (c *Client) Apps(ctx context.Context) ([]App, error) {
 
 // App reads one project. A project doco-cd does not manage is ErrNotFound.
 func (c *Client) App(ctx context.Context, stack string) (*App, error) {
+	if !stackPattern.MatchString(stack) {
+		return nil, fmt.Errorf("%w: that is not a project name", ErrNotFound)
+	}
 	var all []container
-	if err := c.get(ctx, "/project/"+url.PathEscape(stack), &all); err != nil {
+	if err := c.get(ctx, "/project/"+stack, &all); err != nil {
 		return nil, fmt.Errorf("read project %s: %w", stack, err)
 	}
 	var own []container
@@ -147,10 +149,11 @@ func describe(stack string, containers []container) *App {
 	app.Health = appHealth(app.Services)
 
 	newest, at := newestDeployment(containers)
-	app.Repository, app.Ref, app.Revision, app.DeployedAt = mask(newest[labelSource]), newest[labelRef], newest[labelSHA], at
-	app.Env = newest[labelTarget]
-	if name, ok := strings.CutPrefix(stack, app.Env+"-"); ok && app.Env != "" && name != "" {
-		app.App = name
+	app.Repository, app.Ref, app.DeployedAt = name(newest[labelSource]), name(newest[labelRef]), at
+	app.Revision = keep(revisionPattern, newest[labelSHA])
+	app.Env = name(newest[labelTarget])
+	if short, ok := strings.CutPrefix(stack, app.Env+"-"); ok && app.Env != "" && short != "" {
+		app.App = short
 	}
 	return app
 }

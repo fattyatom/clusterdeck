@@ -13,16 +13,21 @@ import (
 // maxRuns covers everything doco-cd remembers: 50 runs for each of 4 triggers.
 const maxRuns = 200
 
+const cronField = `(?:[0-9*/,?#LW-]|\b[A-Za-z]{3}\b)+`
+
 var (
 	failedStack = regexp.MustCompile(`failed to deploy stack ([^\s:]+):`)
-	exitStatus  = regexp.MustCompile(`^exited \((\d+)\)$`)
+	// Cron fields, "@daily" and "@every 1h30m".
+	schedulePattern = regexp.MustCompile(`^(?:@(?:yearly|annually|monthly|weekly|daily|midnight|hourly)|@every [0-9hmsuµn.]+|(?:(?:CRON_)?TZ=[A-Za-z_]+(?:/[A-Za-z_+-]+)* )?` + cronField + `(?: ` + cronField + `){4,5})$`)
+	exitStatus      = regexp.MustCompile(`^exited \((\d+)\)$`)
 )
 
 // Run is one pass of doco-cd over a repository, not one deployment: Stacks names
 // every stack the repository defines, also those the run left unchanged, and Ref
 // is the branch. The commit of a stack is App.Revision. FailedStacks is taken
 // from the message, the only place doco-cd names them; it is empty when the run
-// failed before it reached a stack.
+// failed before it reached a stack. Reason is this package's wording, not the
+// message.
 type Run struct {
 	ID           string     `json:"id"`
 	Trigger      string     `json:"trigger"`
@@ -31,7 +36,7 @@ type Run struct {
 	Ref          string     `json:"ref,omitempty"`
 	Stacks       []string   `json:"stacks"`
 	FailedStacks []string   `json:"failedStacks"`
-	Message      string     `json:"message,omitempty"`
+	Reason       string     `json:"reason,omitempty"`
 	CreatedAt    time.Time  `json:"createdAt"`
 	StartedAt    *time.Time `json:"startedAt,omitempty"`
 	FinishedAt   *time.Time `json:"finishedAt,omitempty"`
@@ -75,8 +80,8 @@ type apiRun struct {
 
 func (r apiRun) run() Run {
 	out := Run{
-		ID: r.JobID, Trigger: r.Trigger, Status: r.Status, Repository: mask(r.Repository), Ref: r.Revision,
-		Stacks: []string{}, FailedStacks: []string{}, Message: mask(r.Message),
+		ID: r.JobID, Trigger: r.Trigger, Status: r.Status, Repository: name(r.Repository), Ref: name(r.Revision),
+		Stacks: []string{}, FailedStacks: []string{}, Reason: reason(r.Status, r.Message),
 		CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
 	}
 	for _, d := range r.Deployments {
@@ -125,8 +130,12 @@ type apiJob struct {
 
 func (j apiJob) job() Job {
 	out := Job{
-		Name: j.Name, Stack: j.Stack, Schedule: j.Schedule, ScheduleError: mask(j.ScheduleError),
+		Name: j.Name, Stack: j.Stack,
 		Mode: j.ExecutionMode, Enabled: j.Enabled, LastRunAt: j.LastRunAt, NextRunAt: j.NextRunAt,
+	}
+	out.Schedule = keep(schedulePattern, j.Schedule)
+	if j.ScheduleError != "" {
+		out.ScheduleError = badSchedule
 	}
 	if m := exitStatus.FindStringSubmatch(j.Status); m != nil {
 		if code, err := strconv.Atoi(m[1]); err == nil {
