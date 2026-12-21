@@ -50,10 +50,13 @@ type Request struct {
 }
 
 type PullRequest struct {
-	Number   int    `json:"number"`
-	URL      string `json:"url"`
-	Branch   string `json:"branch"`
-	Existing bool   `json:"existing"`
+	Number       int    `json:"number"`
+	URL          string `json:"url"`
+	Branch       string `json:"branch"`
+	Existing     bool   `json:"existing"`
+	RestoresData bool   `json:"restoresData,omitempty"`
+
+	body string
 }
 
 type GitHub struct {
@@ -275,6 +278,7 @@ func diffEntries(dir string, old, cur map[string]treeEntry) []treeEntry {
 type pull struct {
 	Number  int    `json:"number"`
 	HTMLURL string `json:"html_url"`
+	Body    string `json:"body"`
 	Head    struct {
 		Ref string `json:"ref"`
 	} `json:"head"`
@@ -287,7 +291,7 @@ func (g *GitHub) findOpen(ctx context.Context, repo, prefix string) (*PullReques
 	}
 	for _, p := range pulls {
 		if strings.HasPrefix(p.Head.Ref, prefix) {
-			return &PullRequest{Number: p.Number, URL: p.HTMLURL, Branch: p.Head.Ref, Existing: true}, nil
+			return &PullRequest{Number: p.Number, URL: p.HTMLURL, Branch: p.Head.Ref, Existing: true, RestoresData: strings.HasSuffix(p.Head.Ref, restoreSuffix), body: p.Body}, nil
 		}
 	}
 	return nil, nil
@@ -355,44 +359,17 @@ func (g *GitHub) OpenRollback(ctx context.Context, req Request) (*PullRequest, e
 		return open, err
 	}
 
-	base, err := g.baseBranch(ctx, repo, req.Source)
+	base, err := g.resolveBase(ctx, repo, req.Source)
 	if err != nil {
 		return nil, err
 	}
-	var ref struct {
-		Object struct {
-			SHA string `json:"sha"`
-		} `json:"object"`
-	}
-	if err := g.do(ctx, http.MethodGet, repo+"/git/ref/heads/"+base, nil, &ref); err != nil {
-		if isStatus(err, http.StatusNotFound) {
-			return nil, fmt.Errorf("%w: targetRevision %q is not a branch, so there is nothing to open a pull request against", ErrUnsupported, base)
-		}
-		return nil, err
-	}
-	head := ref.Object.SHA
-
-	headTree, err := g.commitTree(ctx, repo, head)
+	curDir, err := g.subtree(ctx, repo, base.tree, dir)
 	if err != nil {
 		return nil, err
 	}
-	oldRoot, err := g.commitTree(ctx, repo, req.ToRevision)
+	oldDir, err := g.targetDir(ctx, repo, req, dir, base.branch, curDir)
 	if err != nil {
 		return nil, err
-	}
-	curDir, err := g.subtree(ctx, repo, headTree, dir)
-	if err != nil {
-		return nil, err
-	}
-	oldDir, err := g.subtree(ctx, repo, oldRoot, dir)
-	if err != nil {
-		return nil, err
-	}
-	if oldDir == "" {
-		return nil, fmt.Errorf("%w: %s did not exist at %s", ErrNoChange, dir, short(req.ToRevision))
-	}
-	if oldDir == curDir {
-		return nil, fmt.Errorf("%w: %s on %s already matches %s", ErrNoChange, dir, base, short(req.ToRevision))
 	}
 	oldFiles, err := g.blobs(ctx, repo, oldDir)
 	if err != nil {
@@ -404,48 +381,108 @@ func (g *GitHub) OpenRollback(ctx context.Context, req Request) (*PullRequest, e
 	}
 	entries := diffEntries(dir, oldFiles, curFiles)
 
+	return g.publish(ctx, repo, base, entries, change{
+		branch:  branchPrefix + short(req.ToRevision),
+		title:   TitleFor(req.App, req.ToRevision),
+		message: fmt.Sprintf("%s\n\nRestores %s to its state at %s. %s.\n\n%s\n", TitleFor(req.App, req.ToRevision), dir, req.ToRevision, req.trigger(), TrailerFor(req.App)),
+		body:    func() string { return g.describe(ctx, repo, req, dir, base.branch, entries, nil) },
+	})
+}
+
+func (r Request) trigger() string {
+	if r.Auto {
+		return "Opened automatically: " + r.Reason
+	}
+	return "Requested by " + r.User
+}
+
+type baseRef struct {
+	branch string
+	head   string
+	tree   string
+}
+
+func (g *GitHub) resolveBase(ctx context.Context, repo string, src Source) (baseRef, error) {
+	branch, err := g.baseBranch(ctx, repo, src)
+	if err != nil {
+		return baseRef{}, err
+	}
+	var ref struct {
+		Object struct {
+			SHA string `json:"sha"`
+		} `json:"object"`
+	}
+	if err := g.do(ctx, http.MethodGet, repo+"/git/ref/heads/"+branch, nil, &ref); err != nil {
+		if isStatus(err, http.StatusNotFound) {
+			return baseRef{}, fmt.Errorf("%w: targetRevision %q is not a branch, so there is nothing to open a pull request against", ErrUnsupported, branch)
+		}
+		return baseRef{}, err
+	}
+	root, err := g.commitTree(ctx, repo, ref.Object.SHA)
+	if err != nil {
+		return baseRef{}, err
+	}
+	return baseRef{branch: branch, head: ref.Object.SHA, tree: root}, nil
+}
+
+func (g *GitHub) targetDir(ctx context.Context, repo string, req Request, dir, base, curDir string) (string, error) {
+	root, err := g.commitTree(ctx, repo, req.ToRevision)
+	if err != nil {
+		return "", err
+	}
+	oldDir, err := g.subtree(ctx, repo, root, dir)
+	if err != nil {
+		return "", err
+	}
+	if oldDir == "" {
+		return "", fmt.Errorf("%w: %s did not exist at %s", ErrNoChange, dir, short(req.ToRevision))
+	}
+	if oldDir == curDir {
+		return "", fmt.Errorf("%w: %s on %s already matches %s", ErrNoChange, dir, base, short(req.ToRevision))
+	}
+	return oldDir, nil
+}
+
+type change struct {
+	branch  string
+	title   string
+	message string
+	body    func() string
+}
+
+func (g *GitHub) publish(ctx context.Context, repo string, base baseRef, entries []treeEntry, c change) (*PullRequest, error) {
 	var newTree struct {
 		SHA string `json:"sha"`
 	}
-	if err := g.do(ctx, http.MethodPost, repo+"/git/trees", map[string]any{"base_tree": headTree, "tree": entries}, &newTree); err != nil {
+	if err := g.do(ctx, http.MethodPost, repo+"/git/trees", map[string]any{"base_tree": base.tree, "tree": entries}, &newTree); err != nil {
 		return nil, err
 	}
-
-	trigger := "Requested by " + req.User
-	if req.Auto {
-		trigger = "Opened automatically: " + req.Reason
-	}
-	message := fmt.Sprintf("%s\n\nRestores %s to its state at %s. %s.\n\n%s\n", TitleFor(req.App, req.ToRevision), dir, req.ToRevision, trigger, TrailerFor(req.App))
 	var commit struct {
 		SHA string `json:"sha"`
 	}
-	if err := g.do(ctx, http.MethodPost, repo+"/git/commits", map[string]any{"message": message, "tree": newTree.SHA, "parents": []string{head}}, &commit); err != nil {
+	if err := g.do(ctx, http.MethodPost, repo+"/git/commits", map[string]any{"message": c.message, "tree": newTree.SHA, "parents": []string{base.head}}, &commit); err != nil {
 		return nil, err
 	}
-
-	branch := branchPrefix + short(req.ToRevision)
-	if err := g.do(ctx, http.MethodPost, repo+"/git/refs", map[string]any{"ref": "refs/heads/" + branch, "sha": commit.SHA}, nil); err != nil {
+	if err := g.do(ctx, http.MethodPost, repo+"/git/refs", map[string]any{"ref": "refs/heads/" + c.branch, "sha": commit.SHA}, nil); err != nil {
 		if isStatus(err, http.StatusUnprocessableEntity) {
-			return nil, fmt.Errorf("%w: branch %s already exists (a closed pull request leaves its branch until deleted)", ErrExists, branch)
+			return nil, fmt.Errorf("%w: branch %s already exists (a closed pull request leaves its branch until deleted)", ErrExists, c.branch)
 		}
 		return nil, err
 	}
-
-	body := g.describe(ctx, repo, req, dir, base, entries)
 	var pr pull
 	if err := g.do(ctx, http.MethodPost, repo+"/pulls", map[string]any{
-		"title": TitleFor(req.App, req.ToRevision),
-		"head":  branch, "base": base, "body": body,
+		"title": c.title,
+		"head":  c.branch, "base": base.branch, "body": c.body(),
 	}, &pr); err != nil {
-		if delErr := g.do(ctx, http.MethodDelete, repo+"/git/refs/heads/"+branch, nil, nil); delErr != nil {
-			return nil, fmt.Errorf("%w (and deleting branch %s failed: %v)", err, branch, delErr)
+		if delErr := g.do(ctx, http.MethodDelete, repo+"/git/refs/heads/"+c.branch, nil, nil); delErr != nil {
+			return nil, fmt.Errorf("%w (and deleting branch %s failed: %v)", err, c.branch, delErr)
 		}
 		return nil, err
 	}
-	return &PullRequest{Number: pr.Number, URL: pr.HTMLURL, Branch: branch}, nil
+	return &PullRequest{Number: pr.Number, URL: pr.HTMLURL, Branch: c.branch}, nil
 }
 
-func (g *GitHub) describe(ctx context.Context, repo string, req Request, dir, base string, entries []treeEntry) string {
+func (g *GitHub) describe(ctx context.Context, repo string, req Request, dir, base string, entries []treeEntry, notes map[string]string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Argo CD application **%s** self-heals, so a rollback has to go through git.\n\n", req.App)
 	fmt.Fprintf(&b, "This restores `%s` to how it was at `%s`, the commit Argo CD synced before `%s`. ", dir, short(req.ToRevision), short(req.FromRevision))
@@ -463,6 +500,8 @@ func (g *GitHub) describe(ctx context.Context, repo string, req Request, dir, ba
 		verb := "restored"
 		if e.SHA == nil {
 			verb = "deleted (added since)"
+		} else if note := notes[e.Path]; note != "" {
+			verb = note
 		}
 		fmt.Fprintf(&b, "- `%s` %s\n", e.Path, verb)
 	}
