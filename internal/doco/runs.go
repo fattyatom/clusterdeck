@@ -75,8 +75,8 @@ type apiRun struct {
 
 func (r apiRun) run() Run {
 	out := Run{
-		ID: r.JobID, Trigger: r.Trigger, Status: r.Status, Repository: r.Repository, Ref: r.Revision,
-		Stacks: []string{}, FailedStacks: []string{}, Message: r.Message,
+		ID: r.JobID, Trigger: r.Trigger, Status: r.Status, Repository: mask(r.Repository), Ref: r.Revision,
+		Stacks: []string{}, FailedStacks: []string{}, Message: mask(r.Message),
 		CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
 	}
 	for _, d := range r.Deployments {
@@ -125,7 +125,7 @@ type apiJob struct {
 
 func (j apiJob) job() Job {
 	out := Job{
-		Name: j.Name, Stack: j.Stack, Schedule: j.Schedule, ScheduleError: j.ScheduleError,
+		Name: j.Name, Stack: j.Stack, Schedule: j.Schedule, ScheduleError: mask(j.ScheduleError),
 		Mode: j.ExecutionMode, Enabled: j.Enabled, LastRunAt: j.LastRunAt, NextRunAt: j.NextRunAt,
 	}
 	if m := exitStatus.FindStringSubmatch(j.Status); m != nil {

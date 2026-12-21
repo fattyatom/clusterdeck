@@ -61,7 +61,7 @@ func (c *Client) get(ctx context.Context, path string, out any) error {
 	var env envelope
 	decodeErr := json.Unmarshal(raw, &env)
 	if resp.StatusCode != http.StatusOK {
-		return refusal(resp.StatusCode, env.Error)
+		return refusal(resp.StatusCode, mask(env.Error))
 	}
 	if decodeErr != nil || json.Unmarshal(env.Content, out) != nil {
 		return fmt.Errorf("%w: the answer is not a doco-cd API response", ErrUnavailable)

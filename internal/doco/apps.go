@@ -147,7 +147,7 @@ func describe(stack string, containers []container) *App {
 	app.Health = appHealth(app.Services)
 
 	newest, at := newestDeployment(containers)
-	app.Repository, app.Ref, app.Revision, app.DeployedAt = newest[labelSource], newest[labelRef], newest[labelSHA], at
+	app.Repository, app.Ref, app.Revision, app.DeployedAt = mask(newest[labelSource]), newest[labelRef], newest[labelSHA], at
 	app.Env = newest[labelTarget]
 	if name, ok := strings.CutPrefix(stack, app.Env+"-"); ok && app.Env != "" && name != "" {
 		app.App = name
