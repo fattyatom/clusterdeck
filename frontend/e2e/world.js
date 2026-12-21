@@ -36,6 +36,8 @@ export async function loadWorld(request) {
     allowed,
     defaultEnv: pickEnv(catalog, ""),
     get,
+    activity: () => get("/api/activity"),
+    releases: (applications) => get(`/api/releases?${new URLSearchParams(applications.map((a) => ["application", a]))}`),
     rollouts: (ns, app) => get(`/api/rollouts/${encodeURIComponent(ns)}/${encodeURIComponent(app)}`),
     // Every Deployment's rollout, with the app it belongs to.
     async allRollouts() {

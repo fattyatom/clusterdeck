@@ -12,6 +12,8 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
+
+	"github.com/fattyatom/clusterdeck/internal/gitops"
 )
 
 type PodInfo struct {
@@ -306,6 +308,28 @@ type ArgoApplication struct {
 	Revision       string     `json:"revision"`
 	OperationPhase string     `json:"operationPhase,omitempty"`
 	Changed        *time.Time `json:"changed,omitempty"`
+
+	Source    *gitops.Source `json:"source,omitempty"`
+	History   []SyncRecord   `json:"history,omitempty"`
+	Operation *ArgoOperation `json:"operation,omitempty"`
+	Images    []string       `json:"images,omitempty"`
+}
+
+// BackupHookJob is the Argo CD hook Job that backs an app up before a release.
+// A sync result carries no labels, so it is recognised by name.
+const BackupHookJob = "pre-release-backup"
+
+// ArgoOperation is the sync Argo CD is running, or the last one it ran.
+type ArgoOperation struct {
+	Phase      string     `json:"phase"`
+	Message    string     `json:"message,omitempty"`
+	Revision   string     `json:"revision"`
+	RetryCount int64      `json:"retryCount,omitempty"`
+	RetryLimit int64      `json:"retryLimit,omitempty"`
+	User       string     `json:"user,omitempty"`
+	StartedAt  *time.Time `json:"startedAt,omitempty"`
+	FinishedAt *time.Time `json:"finishedAt,omitempty"`
+	BackingUp  bool       `json:"backingUp,omitempty"`
 }
 
 func (c *Client) ArgoApplications(ctx context.Context) ([]ArgoApplication, error) {
@@ -336,7 +360,79 @@ func (c *Client) ArgoApplications(ctx context.Context) ([]ArgoApplication, error
 				}
 			}
 		}
+		describeSync(&a, item.Object)
 		out = append(out, a)
 	}
 	return out, nil
+}
+
+// describeSync reads what Argo CD applies from, and its past and current syncs.
+// For an application with several sources it follows the first one on github.com.
+func describeSync(a *ArgoApplication, obj map[string]any) {
+	m := managerFromApp(argoApp{name: a.Name, namespace: a.Namespace, obj: obj})
+	a.Source, a.History = m.Source, m.History
+	index := -1
+	sources, _, _ := unstructured.NestedSlice(obj, "spec", "sources")
+	for i, item := range sources {
+		src, _ := item.(map[string]any)
+		g := gitops.Source{}
+		g.RepoURL, _, _ = unstructured.NestedString(src, "repoURL")
+		g.Path, _, _ = unstructured.NestedString(src, "path")
+		g.TargetRevision, _, _ = unstructured.NestedString(src, "targetRevision")
+		if gitops.Supported(g) == nil {
+			a.Source, index = &g, i
+			break
+		}
+	}
+	if index >= 0 {
+		history, _, _ := unstructured.NestedSlice(obj, "status", "history")
+		for i := range a.History {
+			h, _ := history[len(history)-1-i].(map[string]any)
+			a.History[i].Revision = revisionAt(h, index)
+		}
+	}
+	a.Images, _, _ = unstructured.NestedStringSlice(obj, "status", "summary", "images")
+
+	state, found, _ := unstructured.NestedMap(obj, "status", "operationState")
+	if !found {
+		return
+	}
+	op := &ArgoOperation{StartedAt: timeAt(state, "startedAt"), FinishedAt: timeAt(state, "finishedAt")}
+	op.Phase, _, _ = unstructured.NestedString(state, "phase")
+	op.Message, _, _ = unstructured.NestedString(state, "message")
+	op.RetryCount, _, _ = unstructured.NestedInt64(state, "retryCount")
+	op.RetryLimit, _, _ = unstructured.NestedInt64(state, "operation", "retry", "limit")
+	op.User, _, _ = unstructured.NestedString(state, "operation", "initiatedBy", "username")
+	requested, _, _ := unstructured.NestedMap(state, "operation", "sync")
+	result, _, _ := unstructured.NestedMap(state, "syncResult")
+	if op.Revision = revisionAt(requested, index); op.Revision == "" {
+		op.Revision = revisionAt(result, index)
+	}
+	resources, _, _ := unstructured.NestedSlice(result, "resources")
+	for _, item := range resources {
+		r, _ := item.(map[string]any)
+		op.BackingUp = op.BackingUp || (r["kind"] == "Job" && r["name"] == BackupHookJob && r["hookPhase"] == "Running")
+	}
+	a.Operation = op
+}
+
+func revisionAt(obj map[string]any, index int) string {
+	if index < 0 {
+		rev, _, _ := unstructured.NestedString(obj, "revision")
+		return rev
+	}
+	revs, _, _ := unstructured.NestedStringSlice(obj, "revisions")
+	if index < len(revs) {
+		return revs[index]
+	}
+	return ""
+}
+
+func timeAt(obj map[string]any, field string) *time.Time {
+	s, _, _ := unstructured.NestedString(obj, field)
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return nil
+	}
+	return &t
 }

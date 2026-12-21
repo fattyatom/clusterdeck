@@ -236,6 +236,7 @@ func main() {
 			&unstructured.Unstructured{Object: map[string]any{"apiVersion": "metrics.k8s.io/v1beta1", "kind": "NodeMetrics",
 				"metadata": map[string]any{"name": name}, "usage": map[string]any{"cpu": use[0], "memory": use[1]}}}, "")
 	}
+	revisions := map[string][2]string{"shop": {"8d0e4b2aa1c30b7e", "3f2a9c1e5b7d44aa"}, "shop-testing": {"8d0e4b2aa1c30b7e", "5c1d7e9f0a2b63cc"}, "photos": {"8d0e4b2aa1c30b7e", "3f2a9c1e5b7d44aa"}}
 	for ns, st := range map[string][3]string{"shop": {"Synced", "Healthy", "auto"}, "shop-testing": {"OutOfSync", "Healthy", "auto"}, "photos": {"Synced", "Degraded", "heal"}} {
 		automated := map[string]any{"prune": true}
 		if st[2] == "heal" {
@@ -245,11 +246,11 @@ func main() {
 			&unstructured.Unstructured{Object: map[string]any{"apiVersion": "argoproj.io/v1alpha1", "kind": "Application",
 				"metadata": map[string]any{"name": ns, "namespace": "argocd"},
 				"spec": map[string]any{"destination": map[string]any{"namespace": ns}, "syncPolicy": map[string]any{"automated": automated},
-					"source": map[string]any{"repoURL": "https://github.com/example/infra.git", "path": "apps/" + ns + "/production", "targetRevision": "main"}},
-				"status": map[string]any{"sync": map[string]any{"status": st[0], "revision": "3f2a9c1e5b7d"}, "health": map[string]any{"status": st[1]},
+					"source": map[string]any{"repoURL": "https://github.com/example/infra.git", "path": demoPath(ns), "targetRevision": "main"}},
+				"status": map[string]any{"sync": map[string]any{"status": st[0], "revision": revisions[ns][1]}, "health": map[string]any{"status": st[1]},
 					"history": []any{
-						map[string]any{"id": int64(11), "revision": "8d0e4b2aa1c3", "deployedAt": now.Add(-3 * 24 * time.Hour).UTC().Format(time.RFC3339)},
-						map[string]any{"id": int64(12), "revision": "3f2a9c1e5b7d", "deployedAt": now.Add(-5 * time.Hour).UTC().Format(time.RFC3339)},
+						map[string]any{"id": int64(11), "revision": revisions[ns][0], "deployedAt": now.Add(-3 * 24 * time.Hour).UTC().Format(time.RFC3339)},
+						map[string]any{"id": int64(12), "revision": revisions[ns][1], "deployedAt": now.Add(-5 * time.Hour).UTC().Format(time.RFC3339)},
 					}}}}, "argocd")
 	}
 
@@ -264,10 +265,12 @@ func main() {
 	}
 	cluster.Git = &demoGit{}
 	cluster.ActionNamespaces = []string{"shop-testing", "photos", "blog"}
+	recorder := demoRecorder(cs, cluster, now)
+	go recorder.Run(context.Background(), 2*time.Second)
 	handler := func(actions bool) http.Handler {
 		h := server.New(demoLogs{cluster}, wave{}, server.Options{
 			ClusterName: "demo-cluster", AuthHeader: "X-Forwarded-Email", ActionsEnabled: actions, ActionNamespaces: cluster.ActionNamespaces, AutoRollback: true, GitRollback: true,
-			Static: web.FS(), Logger: slog.New(slog.NewTextHandler(os.Stderr, nil)), InFlight: demoInFlight{},
+			Static: web.FS(), Logger: slog.New(slog.NewTextHandler(os.Stderr, nil)), InFlight: demoInFlight{}, Releases: recorder,
 		})
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			r.Header.Set("X-Forwarded-Email", "demo@example.com")
@@ -362,6 +365,7 @@ func emulateControllers(cs *fake.Clientset, dyn *dynamicfake.FakeDynamicClient) 
 	apps := schema.GroupVersionResource{Group: "argoproj.io", Version: "v1alpha1", Resource: "applications"}
 	dyn.PrependReactor("patch", "applications", func(a k8stesting.Action) (bool, runtime.Object, error) {
 		ns, name := a.GetNamespace(), a.(k8stesting.PatchAction).GetName()
+		started := time.Now().UTC()
 		go func() {
 			time.Sleep(1500 * time.Millisecond)
 			obj, err := dyn.Tracker().Get(apps, ns, name)
@@ -371,7 +375,11 @@ func emulateControllers(cs *fake.Clientset, dyn *dynamicfake.FakeDynamicClient) 
 			app := obj.(*unstructured.Unstructured).DeepCopy()
 			unstructured.RemoveNestedField(app.Object, "operation")
 			unstructured.SetNestedField(app.Object, "Synced", "status", "sync", "status")
-			unstructured.SetNestedMap(app.Object, map[string]any{"phase": "Succeeded", "finishedAt": time.Now().UTC().Format(time.RFC3339)}, "status", "operationState")
+			revision, _, _ := unstructured.NestedString(app.Object, "status", "sync", "revision")
+			unstructured.SetNestedMap(app.Object, map[string]any{
+				"phase": "Succeeded", "startedAt": started.Format(time.RFC3339), "finishedAt": time.Now().UTC().Format(time.RFC3339),
+				"operation": map[string]any{"initiatedBy": map[string]any{"username": "demo@example.com"}, "sync": map[string]any{"revision": revision}},
+			}, "status", "operationState")
 			dyn.Tracker().Update(apps, app, ns)
 		}()
 		return false, nil, nil

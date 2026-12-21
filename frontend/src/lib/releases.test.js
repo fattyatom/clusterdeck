@@ -1,0 +1,106 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { activityItems, changeText, currentId, eventText, findGroup, releaseColumns, releasesPath, revisionLabel, stateOf, unlistedColumns } from "./releases.js";
+import { buildCatalog } from "./catalog.js";
+
+const at = (min) => new Date(Date.UTC(2026, 11, 21, 12, 0) - min * 60000).toISOString();
+const release = (id, state, min, extra = {}) => ({ id, state, app: id, env: "testing", application: `${id}-testing`, revision: "0123456789abcdef", startedAt: at(min), updatedAt: at(min), ...extra });
+
+test("stateOf counts the attempts of a retrying release", () => {
+  assert.equal(stateOf({ state: "retrying", retry: { count: 3, limit: 10 } }).text, "retrying 3/10");
+  assert.equal(stateOf({ state: "retrying", retry: { count: 3 } }).text, "retrying 3");
+  assert.equal(stateOf({ state: "retrying" }).text, "retrying");
+  assert.equal(stateOf({ state: "backing-up", retry: { count: 1, limit: 2 } }).text, "backing up");
+});
+
+test("stateOf shows a state it does not know as it is", () => {
+  assert.deepEqual(stateOf({ state: "verifying" }), { icon: "?", text: "verifying", tone: "muted" });
+  assert.equal(stateOf({}).text, "unknown");
+});
+
+test("revisionLabel shortens commits and leaves versions whole", () => {
+  assert.equal(revisionLabel("0123456789abcdef"), "0123456");
+  assert.equal(revisionLabel("v1.16.2-rc.1"), "v1.16.2-rc.1");
+  assert.equal(revisionLabel(undefined), "–");
+});
+
+test("currentId is the newest release that was applied", () => {
+  const list = [release("d", "rolling-out", 1), release("c", "blocked", 2), release("b", "failed", 3), release("a", "applied", 4)];
+  assert.equal(currentId(list), "b");
+  assert.equal(currentId([release("x", "reverted", 1)]), "");
+  assert.equal(currentId([]), "");
+});
+
+test("changeText prefers versions over the title", () => {
+  assert.equal(changeText({ from: "1", to: "2", title: "bump" }), "1 → 2");
+  assert.equal(changeText({ to: "2", title: "bump" }), "bump");
+  assert.equal(changeText({}), "");
+  assert.equal(changeText(undefined), "");
+});
+
+test("eventText names events that are not states too", () => {
+  assert.equal(eventText({ state: "merged" }), "merged");
+  assert.equal(eventText({ state: "synced-again" }), "synced again");
+  assert.equal(eventText({ state: "rolling-out" }), "rolling out");
+});
+
+test("activityItems puts what moves first, then what waits, then what is done", () => {
+  const items = activityItems({
+    releases: [release("done", "applied", 1), release("stuck", "blocked", 90), release("moving", "rolling-out", 5), release("undone", "reverted", 60)],
+    merged: [{ pr: 9, app: "m", env: "production", since: at(3) }],
+    queued: [{ pr: 5, app: "q", env: "production", since: at(200), waiting_on: "soak", soak_remaining_s: 1200 }],
+  });
+  assert.deepEqual(items.map((i) => i.key), ["moving", "stuck", "pr-9", "pr-5", "done", "undone"]);
+  assert.equal(items[3].text, "queued");
+  assert.equal(items[3].detail, "waiting on soak · 20m left");
+});
+
+test("activityItems describes a release by its merge, and by its message first", () => {
+  const merged = { pr: 7, url: "https://x/7", by: "pin-promoter", from: "1", to: "2" };
+  const watch = [{ pr: 7, app: "a", env: "production", since: at(9), watch_remaining_s: 2280 }];
+  const [i] = activityItems({ releases: [release("a", "applied", 1, { merged })], merged: watch, queued: [] });
+  assert.equal(i.pr, 7);
+  assert.equal(i.by, "pin-promoter");
+  assert.equal(i.change, "1 → 2");
+  assert.equal(i.revision, "0123456");
+  assert.equal(i.detail, "watch · 38m left");
+  const [j, ...rest] = activityItems({ releases: [release("a", "failed", 1, { merged, message: "Degraded" })], merged: watch, queued: [] });
+  assert.equal(j.detail, "Degraded");
+  assert.equal(rest.length, 0, "a merged pull request with a release is one line, not two");
+});
+
+test("activityItems says when a merge has not reached Argo CD", () => {
+  const m = { pr: 9, app: "a", env: "testing", since: at(10), watch_remaining_s: 600, argo: { application: "a-testing" } };
+  const detail = (releases, row = m) => activityItems({ releases, merged: [row], queued: [] }).find((i) => i.pr === 9).detail;
+  assert.equal(detail([]), "waiting for Argo CD");
+  assert.equal(detail([release("a", "applied", 20)]), "waiting for Argo CD");
+  assert.equal(detail([release("a", "applied", 5)]), "watch · 10m left");
+  assert.equal(detail([], { ...m, argo: null }), "watch · 10m left");
+  assert.equal(detail([], { ...m, argo: null, watch_remaining_s: null }), "");
+});
+
+const card = (namespace, name, application) => ({ namespace, name, healthy: true, workloads: [], argo: application ? [{ namespace: "argocd", application }] : [] });
+const catalog = buildCatalog([card("shop", "web", "shop"), card("shop-testing", "web", "shop-testing"), card("argocd", "argocd", "")]);
+
+test("findGroup resolves an Argo CD application or a namespaced app", () => {
+  assert.equal(findGroup(catalog, { application: "shop-testing" }).env.id, "testing");
+  assert.equal(findGroup(catalog, { namespace: "shop", app: "web" }).env.id, "production");
+  assert.equal(findGroup(catalog, { application: "ghost" }), null);
+  assert.equal(findGroup(catalog, { namespace: "shop", app: "ghost" }), null);
+});
+
+test("releaseColumns has one column per environment with an Argo CD application", () => {
+  const columns = releaseColumns(catalog, "shop");
+  assert.deepEqual(columns.map((c) => [c.id, c.applications]), [["testing", ["shop-testing"]], ["production", ["shop"]]]);
+  assert.equal(releasesPath(columns), "/api/releases?application=shop-testing&application=shop");
+  assert.deepEqual(releaseColumns(catalog, "argocd"), []);
+});
+
+test("an application without workloads still has a column per environment", () => {
+  const want = [["testing", ["borgmatic-testing"]], ["production", ["borgmatic"]]];
+  for (const name of ["borgmatic", "borgmatic-testing"]) {
+    assert.deepEqual(unlistedColumns(name).map((c) => [c.id, c.applications]), want);
+  }
+  assert.equal(unlistedColumns("borgmatic")[0].label, "Testing");
+  assert.deepEqual(unlistedColumns(undefined), []);
+});

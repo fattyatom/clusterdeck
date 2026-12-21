@@ -5,7 +5,8 @@
   import Modal from "./components/Modal.svelte";
   import Overview from "./views/Overview.svelte";
   import Apps from "./views/Apps.svelte";
-  import AppDetail from "./views/AppDetail.svelte";
+  import AppReleases from "./views/AppReleases.svelte";
+  import Activity from "./views/Activity.svelte";
   import Backups from "./views/Backups.svelte";
   import Load from "./views/Load.svelte";
   import InFlight from "./views/InFlight.svelte";
@@ -24,11 +25,12 @@
   const tabs = [
     ["overview", "Overview"],
     ["apps", "Apps"],
+    ["activity", "Activity"],
     ["inflight", "In flight"],
     ["backups", "Backups"],
     ["load", "Load"],
   ];
-  const activeTab = $derived(route.view === "app" ? "apps" : route.view);
+  const activeTab = $derived(["app", "releases"].includes(route.view) ? "apps" : route.view);
 </script>
 
 <svelte:window
@@ -55,7 +57,8 @@
   {:else if config}
     {#if route.view === "overview"}<Overview />
     {:else if route.view === "apps"}<Apps {config} env={route.env} group={route.group} />
-    {:else if route.view === "app"}{#key `${route.namespace}/${route.app}`}<AppDetail {config} namespace={route.namespace} app={route.app} />{/key}
+    {:else if route.view === "app" || route.view === "releases"}{#key JSON.stringify(route)}<AppReleases {config} target={route} />{/key}
+    {:else if route.view === "activity"}<Activity {config} />
     {:else if route.view === "backups"}<Backups {config} />
     {:else if route.view === "load"}<Load {config} />
     {:else if route.view === "inflight"}<InFlight />

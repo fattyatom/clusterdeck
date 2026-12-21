@@ -1,6 +1,6 @@
 <script>
   import { post } from "../lib/api.js";
-  import { fmtAgo, fmtAge, rolloutsHref, shortRev, tone } from "../lib/format.js";
+  import { fmtAgo, fmtAge, releasesHref, rolloutsHref, shortRev, tone } from "../lib/format.js";
   import { argoNamespace, canAct, envLabel, operationStatus, plural, podState, podTone, restartReport, restartTargets } from "../lib/catalog.js";
   import { act, ask, show } from "../lib/notify.svelte.js";
   import Badge from "../components/Badge.svelte";
@@ -129,8 +129,12 @@
     <p class="small muted">Not managed by Argo CD. Restart rolls the pods onto the current spec.</p>
   {/if}
   <div class="actions">
-    {#each group.apps.filter((a) => a.workloads.some((w) => w.kind === "Deployment")) as a (a.namespace + a.name)}
-      <a class="button" href={rolloutsHref(a.namespace, a.name)}>Rollouts: {a.name} →</a>
+    {#each group.argo as s (s.namespace + s.application)}
+      <a class="button" href={releasesHref(s.application)}>{group.argo.length > 1 ? `Releases: ${s.application} →` : "Releases →"}</a>
+    {:else}
+      {#each group.apps.filter((a) => a.workloads.some((w) => w.kind === "Deployment")) as a (a.namespace + a.name)}
+        <a class="button" href={rolloutsHref(a.namespace, a.name)}>Rollouts: {a.name} →</a>
+      {/each}
     {/each}
   </div>
 </section>

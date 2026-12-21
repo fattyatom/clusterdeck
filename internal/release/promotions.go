@@ -179,7 +179,11 @@ type pull struct {
 	Labels         []label    `json:"labels"`
 	Head           struct {
 		SHA string `json:"sha"`
+		Ref string `json:"ref"`
 	} `json:"head"`
+	MergedBy struct {
+		Login string `json:"login"`
+	} `json:"merged_by"`
 }
 
 func (p pull) labels() map[string]bool {

@@ -32,7 +32,7 @@ cd frontend && npx playwright test -g "Run now"        # by title
 ## Writing a spec
 
 - One file per view or flow: `navigation`, `overview`, `apps`, `logs`,
-  `app-detail`, `backups`, `inflight`, `load`, `readonly`.
+  `app-detail`, `releases`, `activity`, `backups`, `inflight`, `load`, `readonly`.
 - **Always import from `./fixtures.js`**, never `@playwright/test`:
   ```js
   import { test, expect, answer, dialog } from "./fixtures.js";
@@ -85,10 +85,12 @@ cd frontend && npx playwright test -g "Run now"        # by title
 |---|---|
 | navigation | every tab opens and is `aria-current`; deep links; unknown routes fall back |
 | overview | KPIs; KPI filters pods and Clear hides them; node cards; warnings |
-| apps | env tabs and remembered env; tiles; sidebar filter and no-match; unknown app; twin link; Rollouts link; read-only outside action namespaces; Deploy (sync), rolling restart (cancel and confirm), Restart all, pod restart, Run now |
+| apps | env tabs and remembered env; tiles; sidebar filter and no-match; unknown app; twin link; Releases link, or Rollouts link without Argo CD; read-only outside action namespaces; Deploy (sync), rolling restart (cancel and confirm), Restart all, pod restart, Run now |
 | logs | opens with lines; severity filter is sent to the server; search highlights; close |
 | app-detail | Argo pipeline; cluster rollback sends the chosen revision; self-heal app opens a PR; no rollback outside action namespaces; empty app |
 | backups | list; actions offered only in action namespaces; Run now confirm; restore disabled until the confirm text is typed; restore sends params; cancel |
+| activity | a line per release with state, merge and message; pull requests not in the cluster yet; link to the app's releases; empty day and notices |
+| releases | both environments side by side; current release; timeline; no actions; an application without workloads; a deploy shows in the timeline |
 | inflight | notices; PR links open in a new tab; waiting-on and change; digests shortened |
 | load | charts; range toggles refetch; hover readout; Details table links to apps |
 | readonly | no action buttons anywhere; the API answers 403 to every action |

@@ -112,6 +112,14 @@ func run(logger *slog.Logger) error {
 		}
 		opts.InFlight = &inflight.Service{Promotions: promotions, Argo: cluster}
 	}
+	var recorder *release.Recorder
+	if cfg.ReleasesEnv != "" {
+		recorder = &release.Recorder{
+			Argo: cluster, Promotions: promotions, Store: release.ConfigMaps{Core: core},
+			Env: cfg.ReleasesEnv, Namespace: cfg.ReleasesNamespace, PeerNamespace: cfg.ReleasesPeerNamespace, Logger: logger,
+		}
+		opts.Releases = recorder
+	}
 	if cfg.OIDC() {
 		login, err := auth.New(auth.Config{
 			IssuerURL:     cfg.OIDCIssuerURL,
@@ -141,6 +149,9 @@ func run(logger *slog.Logger) error {
 		defer cancel()
 		srv.Shutdown(shutdown)
 	}()
+	if recorder != nil {
+		go recorder.Run(ctx, release.DefaultInterval)
+	}
 	if cfg.AutoRollback {
 		go autoRollback(ctx, cluster, cfg.ActionsNamespaces, cfg.AutoRollbackInterval, logger)
 	}
