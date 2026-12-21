@@ -23,6 +23,7 @@ import (
 	"github.com/fattyatom/clusterdeck/internal/inflight"
 	"github.com/fattyatom/clusterdeck/internal/kube"
 	"github.com/fattyatom/clusterdeck/internal/metrics"
+	"github.com/fattyatom/clusterdeck/internal/release"
 	"github.com/fattyatom/clusterdeck/internal/server"
 	"github.com/fattyatom/clusterdeck/web"
 )
@@ -102,12 +103,22 @@ func run(logger *slog.Logger) error {
 	if cfg.InFlightRepo != "" && github == nil {
 		logger.Warn("In flight view off: INFLIGHT_REPO is set but there is no GITHUB_TOKEN or GitHub App", "repo", cfg.InFlightRepo)
 	}
+	var promotions *release.Promotions
 	if cfg.InFlightRepo != "" && github != nil {
 		owner, name, _ := strings.Cut(cfg.InFlightRepo, "/")
-		opts.InFlight = &inflight.Service{
-			GitHub: github, Argo: cluster, Owner: owner, Repo: name, Branch: cfg.InFlightBranch,
+		promotions = &release.Promotions{
+			GitHub: github, Owner: owner, Repo: name, Branch: cfg.InFlightBranch,
 			Soak: time.Duration(cfg.SoakSeconds) * time.Second, Watch: time.Duration(cfg.WatchSeconds) * time.Second,
 		}
+		opts.InFlight = &inflight.Service{Promotions: promotions, Argo: cluster}
+	}
+	var recorder *release.Recorder
+	if cfg.ReleasesEnv != "" {
+		recorder = &release.Recorder{
+			Argo: cluster, Promotions: promotions, Store: release.ConfigMaps{Core: core},
+			Env: cfg.ReleasesEnv, Namespace: cfg.ReleasesNamespace, PeerNamespace: cfg.ReleasesPeerNamespace, Logger: logger,
+		}
+		opts.Releases = recorder
 	}
 	if cfg.OIDC() {
 		login, err := auth.New(auth.Config{
@@ -138,6 +149,9 @@ func run(logger *slog.Logger) error {
 		defer cancel()
 		srv.Shutdown(shutdown)
 	}()
+	if recorder != nil {
+		go recorder.Run(ctx, release.DefaultInterval)
+	}
 	if cfg.AutoRollback {
 		go autoRollback(ctx, cluster, cfg.ActionsNamespaces, cfg.AutoRollbackInterval, logger)
 	}

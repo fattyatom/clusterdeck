@@ -52,6 +52,11 @@ inflight:
   soakSeconds: 3600
   watchSeconds: 3600
 
+# Records every release of one environment in ConfigMaps of this namespace.
+releases:
+  env: "" # testing or production; empty records nothing
+  peerNamespace: "" # where the clusterdeck of the other environment keeps its own; read only
+
 metrics:
   provider: none
   signoz:

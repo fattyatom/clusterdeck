@@ -17,10 +17,16 @@ import (
 	"github.com/fattyatom/clusterdeck/internal/inflight"
 	"github.com/fattyatom/clusterdeck/internal/kube"
 	"github.com/fattyatom/clusterdeck/internal/metrics"
+	"github.com/fattyatom/clusterdeck/internal/release"
 )
 
 type InFlight interface {
 	Report(ctx context.Context) (*inflight.Report, error)
+}
+
+type Releases interface {
+	Releases(applications []string) release.List
+	Activity(ctx context.Context) release.Activity
 }
 
 type Login interface {
@@ -39,6 +45,7 @@ type Options struct {
 	AutoRollback     bool
 	GitRollback      bool
 	InFlight         InFlight
+	Releases         Releases
 	Static           fs.FS
 	Logger           *slog.Logger
 	Now              func() time.Time
@@ -92,6 +99,8 @@ func New(cluster Provider, provider metrics.Provider, opts Options) *Server {
 	s.mux.Handle("GET /api/pods/{ns}/{pod}/logs", s.read(s.handleLogs))
 	s.mux.Handle("GET /api/rollouts/{ns}/{app}", s.read(s.handleRollouts))
 	s.mux.Handle("GET /api/inflight", s.read(s.handleInFlight))
+	s.mux.Handle("GET /api/releases", s.read(s.handleReleases))
+	s.mux.Handle("GET /api/activity", s.read(s.handleActivity))
 	s.mux.Handle("POST /api/deployments/{ns}/{name}/rollback", s.action(s.handleRollback))
 	s.mux.Handle("POST /api/argo/{ns}/{app}/rollback-pr", s.action(s.handleRollbackPR))
 	s.mux.Handle("POST /api/cronjobs/{ns}/{name}/run", s.action(s.handleRunCronJob))
@@ -204,7 +213,7 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		status = http.StatusBadRequest
 	case errors.Is(err, kube.ErrForbidden):
 		status = http.StatusForbidden
-	case errors.Is(err, metrics.ErrNotConfigured), errors.Is(err, inflight.ErrNotConfigured), errors.Is(err, ErrNotSupported):
+	case errors.Is(err, metrics.ErrNotConfigured), errors.Is(err, inflight.ErrNotConfigured), errors.Is(err, release.ErrNotConfigured), errors.Is(err, ErrNotSupported):
 		status = http.StatusNotImplemented
 	case apierrors.IsNotFound(err):
 		status = http.StatusNotFound
@@ -234,6 +243,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) error {
 		"autoRollback":     s.opts.AutoRollback,
 		"gitRollback":      s.opts.GitRollback,
 		"inflight":         s.opts.InFlight != nil,
+		"releases":         s.opts.Releases != nil,
 		"panels":           metrics.Panels,
 		"logout":           s.logoutPath(),
 	})
@@ -450,5 +460,25 @@ func (s *Server) handleInFlight(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	writeJSON(w, http.StatusOK, rep)
+	return nil
+}
+
+func (s *Server) handleReleases(w http.ResponseWriter, r *http.Request) error {
+	if s.opts.Releases == nil {
+		return release.ErrNotConfigured
+	}
+	applications := r.URL.Query()["application"]
+	if len(applications) == 0 {
+		return errors.Join(kube.ErrInvalid, errors.New("name at least one application"))
+	}
+	writeJSON(w, http.StatusOK, s.opts.Releases.Releases(applications))
+	return nil
+}
+
+func (s *Server) handleActivity(w http.ResponseWriter, r *http.Request) error {
+	if s.opts.Releases == nil {
+		return release.ErrNotConfigured
+	}
+	writeJSON(w, http.StatusOK, s.opts.Releases.Activity(r.Context()))
 	return nil
 }

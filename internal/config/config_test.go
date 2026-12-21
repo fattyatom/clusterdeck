@@ -174,3 +174,24 @@ func TestSigNozCustomHeadersErrorNeverEchoesAValue(t *testing.T) {
 		t.Fatalf("err = %v, want an error that does not contain the value", err)
 	}
 }
+
+func TestReleases(t *testing.T) {
+	c, err := FromEnv(env(map[string]string{"RELEASES_ENV": "testing", "RELEASES_NAMESPACE": "deck-testing", "RELEASES_PEER_NAMESPACE": "deck"}))
+	if err != nil || c.ReleasesEnv != "testing" || c.ReleasesNamespace != "deck-testing" || c.ReleasesPeerNamespace != "deck" {
+		t.Fatalf("config = %+v, %v", c, err)
+	}
+	if c, err := FromEnv(env(nil)); err != nil || c.ReleasesEnv != "" {
+		t.Fatalf("releases must be off by default: %+v, %v", c, err)
+	}
+	for name, vars := range map[string]map[string]string{
+		"unknown environment":   {"RELEASES_ENV": "staging", "RELEASES_NAMESPACE": "d"},
+		"no namespace":          {"RELEASES_ENV": "testing"},
+		"namespace alone":       {"RELEASES_NAMESPACE": "d"},
+		"peer alone":            {"RELEASES_PEER_NAMESPACE": "d"},
+		"peer is its own store": {"RELEASES_ENV": "testing", "RELEASES_NAMESPACE": "d", "RELEASES_PEER_NAMESPACE": "d"},
+	} {
+		if _, err := FromEnv(env(vars)); err == nil || !strings.Contains(err.Error(), "RELEASES_") {
+			t.Errorf("%s: err = %v, want one naming RELEASES_*", name, err)
+		}
+	}
+}

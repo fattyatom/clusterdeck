@@ -103,6 +103,11 @@ spec:
             - {name: SOAK_SECONDS, value: {{ $.Values.inflight.soakSeconds | quote }}}
             - {name: WATCH_SECONDS, value: {{ $.Values.inflight.watchSeconds | quote }}}
             {{- end }}
+            {{- with .Values.releases.env }}
+            - {name: RELEASES_ENV, value: {{ . | quote }}}
+            - {name: RELEASES_NAMESPACE, value: {{ $.Release.Namespace | quote }}}
+            - {name: RELEASES_PEER_NAMESPACE, value: {{ $.Values.releases.peerNamespace | quote }}}
+            {{- end }}
             {{- if eq .Values.metrics.provider "prometheus" }}
             - {name: PROMETHEUS_URL, value: {{ required "metrics.prometheus.url is required" .Values.metrics.prometheus.url | quote }}}
             {{- end }}

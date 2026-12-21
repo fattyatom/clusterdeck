@@ -20,6 +20,7 @@ import (
 	"github.com/fattyatom/clusterdeck/internal/inflight"
 	"github.com/fattyatom/clusterdeck/internal/kube"
 	"github.com/fattyatom/clusterdeck/internal/metrics"
+	"github.com/fattyatom/clusterdeck/internal/release"
 )
 
 type fakeCluster struct {
@@ -407,7 +408,7 @@ type fakeInFlight struct{ calls int }
 
 func (f *fakeInFlight) Report(context.Context) (*inflight.Report, error) {
 	f.calls++
-	return &inflight.Report{Rows: []inflight.Row{{App: "sure", Env: "production", Kind: inflight.KindPromotion, PR: 7, WaitingOn: inflight.WaitHealth}}, Notices: []string{inflight.MissingStatuses}}, nil
+	return &inflight.Report{Rows: []release.Row{{App: "sure", Env: "production", Kind: release.KindPromotion, PR: 7, WaitingOn: release.WaitHealth}}, Notices: []string{release.MissingStatuses}}, nil
 }
 
 func TestInFlightEndpoint(t *testing.T) {
@@ -418,7 +419,7 @@ func TestInFlightEndpoint(t *testing.T) {
 		t.Fatalf("inflight: %d %s", rec.Code, rec.Body)
 	}
 	var rep inflight.Report
-	if err := json.Unmarshal(rec.Body.Bytes(), &rep); err != nil || len(rep.Rows) != 1 || rep.Rows[0].PR != 7 || rep.Notices[0] != inflight.MissingStatuses {
+	if err := json.Unmarshal(rec.Body.Bytes(), &rep); err != nil || len(rep.Rows) != 1 || rep.Rows[0].PR != 7 || rep.Notices[0] != release.MissingStatuses {
 		t.Fatalf("body = %s (%v)", rec.Body, err)
 	}
 	if rec := do(s, "GET", "/api/config", "", nil); !strings.Contains(rec.Body.String(), `"inflight":true`) {
@@ -510,5 +511,54 @@ func TestSignedOutPageStylesUnderCSP(t *testing.T) {
 	css := do(s, "GET", m[1], "", nil)
 	if css.Code != http.StatusOK || !strings.HasPrefix(css.Header().Get("Content-Type"), "text/css") {
 		t.Fatalf("a signed-out browser cannot load %s: %d %v", m[1], css.Code, css.Header())
+	}
+}
+
+type fakeReleases struct{ asked []string }
+
+func (f *fakeReleases) Releases(applications []string) release.List {
+	f.asked = applications
+	return release.List{Env: "testing", Releases: []release.Release{{ID: "testing-sure-abc1234"}}, Notices: []string{}}
+}
+func (f *fakeReleases) Activity(context.Context) release.Activity {
+	return release.Activity{List: release.List{Env: "testing", Notices: []string{"careful"}}, Queued: []release.Row{{PR: 7}}}
+}
+
+func TestReleasesEndpoints(t *testing.T) {
+	fr := &fakeReleases{}
+	s, _, _, _ := newServer(Options{Releases: fr, AuthHeader: "X-Forwarded-Email", AllowedUsers: []string{"me@example.com"}})
+	rec := do(s, "GET", "/api/releases?application=sure&application=sure-testing", "", authed)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"id":"testing-sure-abc1234"`) || strings.Join(fr.asked, ",") != "sure,sure-testing" {
+		t.Fatalf("releases: %d %s, asked %v", rec.Code, rec.Body, fr.asked)
+	}
+	rec = do(s, "GET", "/api/activity", "", authed)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"queued":[{"app":"","env":"","kind":"","pr":7`) || !strings.Contains(rec.Body.String(), `"notices":["careful"]`) {
+		t.Fatalf("activity: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(s, "GET", "/api/releases", "", authed); rec.Code != http.StatusBadRequest {
+		t.Fatalf("no application: %d, want 400", rec.Code)
+	}
+	if rec := do(s, "GET", "/api/config", "", authed); !strings.Contains(rec.Body.String(), `"releases":true`) {
+		t.Fatalf("config = %s", rec.Body)
+	}
+	for _, path := range []string{"/api/releases?application=sure", "/api/activity"} {
+		if rec := do(s, "GET", path, "", nil); rec.Code != http.StatusUnauthorized {
+			t.Fatalf("%s without identity: %d", path, rec.Code)
+		}
+		if rec := do(s, "GET", path, "", map[string]string{"X-Forwarded-Email": "other@example.com"}); rec.Code != http.StatusForbidden {
+			t.Fatalf("%s for someone not allowed: %d", path, rec.Code)
+		}
+	}
+}
+
+func TestReleasesNotConfigured(t *testing.T) {
+	s, _, _, _ := newServer(Options{})
+	for _, path := range []string{"/api/releases?application=sure", "/api/activity"} {
+		if rec := do(s, "GET", path, "", nil); rec.Code != http.StatusNotImplemented {
+			t.Fatalf("%s: %d, want 501", path, rec.Code)
+		}
+	}
+	if rec := do(s, "GET", "/api/config", "", nil); !strings.Contains(rec.Body.String(), `"releases":false`) {
+		t.Fatalf("config = %s", rec.Body)
 	}
 }

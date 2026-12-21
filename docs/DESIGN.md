@@ -16,8 +16,11 @@ clusterdeck is that page and nothing else. Three rules keep it small:
    `restartedAt` annotation that `kubectl rollout restart` and Argo CD's own
    restart action write, or a rollback to a pod template the cluster already
    ran. It refuses a rollback the GitOps controller would undo.
-2. **It never stores anything.** No database, no PVC. State comes from the
-   Kubernetes API and an optional metrics backend on every request.
+2. **It stores release records and nothing else.** No database, no PVC. State
+   comes from the Kubernetes API and an optional metrics backend. The one
+   exception is a ConfigMap per release in its own namespace, because Argo CD
+   keeps only its last few syncs and not how they went. Losing them loses
+   history, never the ability to run: git stays the audit trail.
 3. **Conventions are labels.** Backups are CronJobs, restores are Job
    templates in ConfigMaps. Any cluster can adopt them, and a cluster without
    them still gets the Overview, Apps and Load tabs.
@@ -66,6 +69,10 @@ cluster. The break-glass path stays `kubectl`.
   and Events, `patch` on Deployments, StatefulSets and DaemonSets, and
   `update` on Deployments (rollback), cluster-wide or only in
   `actions.namespaces`.
+- With releases on, clusterdeck may also create, update and delete ConfigMaps in
+  its own namespace, and only there. RBAC cannot limit `create` by name, so this
+  covers every ConfigMap in that namespace; an admission policy on the
+  `release-` prefix closes that.
 - Creating a Job in a namespace means running a pod with that namespace's
   service accounts and Secrets. That is why clusterdeck only runs a Job that
   someone has already declared: a CronJob carrying the backup label, or a

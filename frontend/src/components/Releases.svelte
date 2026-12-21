@@ -1,0 +1,78 @@
+<script>
+  import { api } from "../lib/api.js";
+  import { fmtAgo } from "../lib/format.js";
+  import { changeText, currentId, eventText, releasesPath, revisionLabel, stateOf } from "../lib/releases.js";
+
+  let { columns } = $props();
+  let list = $state(null);
+  let error = $state("");
+  const path = $derived(releasesPath(columns));
+
+  async function load() {
+    try {
+      list = await api(path);
+      error = "";
+    } catch (e) {
+      error = e.message;
+    }
+  }
+
+  $effect(() => {
+    path;
+    load();
+    const timer = setInterval(load, 10000);
+    return () => clearInterval(timer);
+  });
+</script>
+
+<section class="panel" aria-label="Releases">
+  <h3>Releases</h3>
+  {#if error}<p class="err small">{error}</p>{/if}
+  {#if !list}
+    {#if !error}<p class="muted">Loading…</p>{/if}
+  {:else}
+    {#each list.notices as n}<div class="callout warn small">{n}</div>{/each}
+    <div class="release-columns">
+      {#each columns as c (c.id)}
+        {@const releases = list.releases.filter((r) => c.applications.includes(r.application))}
+        {@const current = currentId(releases)}
+        <div>
+          <h4>{c.label}</h4>
+          {#if releases.length}
+            <ul class="releases" aria-label="{c.label} releases">
+              {#each releases as r (r.id)}
+                {@const s = stateOf(r)}
+                <li aria-label={r.id}>
+                  <details>
+                    <summary>
+                      <span class="release-state {s.tone}"><span aria-hidden="true">{s.icon}</span> {s.text}</span>
+                      <span class="mono">{revisionLabel(r.revision)}</span>
+                      {#if r.id === current}<span class="badge good">current</span>{/if}
+                      <span class="spacer"></span>
+                      <span class="small muted nowrap">{fmtAgo(r.startedAt)}</span>
+                      <span class="release-change small">{changeText(r.merged) || "merge not known"}</span>
+                    </summary>
+                    <ol class="timeline" aria-label="Timeline">
+                      {#each r.events as e}
+                        <li><span class="muted nowrap" title={e.at}>{fmtAgo(e.at)}</span> <strong>{eventText(e)}</strong> <span class="muted">by {e.actor}</span>{#if e.detail}<div class="small">{e.detail}</div>{/if}</li>
+                      {/each}
+                    </ol>
+                    {#if r.images?.length}<p class="small muted mono">{r.images.join(", ")}</p>{/if}
+                  </details>
+                  <div class="small muted">
+                    {#if r.merged?.pr}<a href={r.merged.url} target="_blank" rel="noopener noreferrer">#{r.merged.pr}</a>{/if}
+                    {#if r.merged?.by}merged by {r.merged.by}{/if}
+                  </div>
+                  {#if r.message}<div class="small {s.tone}">{r.message}</div>{/if}
+                </li>
+              {/each}
+            </ul>
+          {:else}
+            <p class="small muted">No releases recorded for {c.applications.join(", ")} yet.</p>
+          {/if}
+        </div>
+      {/each}
+    </div>
+    <p class="small muted">Applied means Argo CD synced it and reports the app healthy. It is not checked against logs or uptime.</p>
+  {/if}
+</section>
