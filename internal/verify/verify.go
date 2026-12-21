@@ -1,0 +1,478 @@
+package verify
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/fattyatom/clusterdeck/internal/metrics"
+)
+
+const (
+	DefaultSoakTesting    = 15 * time.Minute
+	DefaultSoakProduction = 30 * time.Minute
+	DefaultDeadline       = 10 * time.Minute
+	FailureGrace          = 2 * time.Minute
+	MonitorSettle         = 2 * time.Minute
+	IngestLag             = time.Minute
+	AnswerGrace           = 10 * time.Minute
+	ProofWindow           = 26 * time.Hour
+	ProofLookback         = 24 * time.Hour
+)
+
+type State string
+
+const (
+	RollingOut   State = "rolling-out"
+	Verifying    State = "verifying"
+	Good         State = "good"
+	Failed       State = "failed"
+	Unverifiable State = "unverifiable"
+)
+
+type SignalState string
+
+const (
+	SignalOK      SignalState = "ok"
+	SignalBad     SignalState = "bad"
+	SignalWaiting SignalState = "waiting"
+	SignalUnknown SignalState = "unknown"
+)
+
+type Phase string
+
+const (
+	PhaseProgressing Phase = "progressing"
+	PhaseComplete    Phase = "complete"
+	PhaseFailed      Phase = "failed"
+)
+
+type Workload struct {
+	Name     string
+	Phase    Phase
+	Problems []string
+}
+
+type Argo struct {
+	Application string
+	Sync        string
+	Health      string
+	Revision    string
+}
+
+// Release is one applied commit of one app, as its controller reports it now.
+// StartedAt is when the apply began after any backup hook, or a slow backup
+// would use up the rollout deadline. The caller stores Result.RolledOutAt and
+// passes it back on the next check.
+type Release struct {
+	App         string
+	Env         string
+	Revision    string
+	StartedAt   time.Time
+	RolledOutAt time.Time
+	Soak        time.Duration
+	Deadline    time.Duration
+	Argo        *Argo
+	Workloads   []Workload
+}
+
+type Signal struct {
+	Name   string      `json:"name"`
+	State  SignalState `json:"state"`
+	Detail string      `json:"detail"`
+}
+
+// Result is safe to show in the UI. Err holds the backend errors behind an
+// "unknown" signal; it can name internal hosts, so log it and never render it.
+type Result struct {
+	State       State     `json:"state"`
+	RolledOutAt time.Time `json:"rolledOutAt,omitzero"`
+	SoakEndsAt  time.Time `json:"soakEndsAt,omitzero"`
+	Signals     []Signal  `json:"signals"`
+	Reasons     []string  `json:"reasons"`
+	Err         error     `json:"-"`
+}
+
+type PolicySource interface {
+	Policy(ctx context.Context) (Policy, error)
+}
+
+type Commits interface {
+	Contains(ctx context.Context, commit, revision string) (bool, error)
+}
+
+type Checker struct {
+	Health        metrics.Health
+	Policies      PolicySource
+	Commits       Commits
+	MaxErrorLines int64
+	MaxDownSteps  int
+}
+
+func (c *Checker) Check(ctx context.Context, r Release, now time.Time) Result {
+	k := &check{Checker: c, ctx: ctx, r: r, now: now}
+	if r.Env != "testing" && r.Env != "production" {
+		k.add("rollout", SignalUnknown, fmt.Sprintf("unknown environment %q", r.Env))
+		return k.result(Unverifiable)
+	}
+	if r.RolledOutAt.IsZero() {
+		if state := k.rollout(); state != Verifying {
+			return k.result(state)
+		}
+		k.r.RolledOutAt = now
+		k.signals = nil
+	}
+	return k.result(k.soak())
+}
+
+type check struct {
+	*Checker
+	ctx     context.Context
+	r       Release
+	now     time.Time
+	soakEnd time.Time
+	signals []Signal
+	errs    []error
+}
+
+func (k *check) add(name string, state SignalState, detail string) {
+	k.signals = append(k.signals, Signal{Name: name, State: state, Detail: detail})
+}
+
+func (k *check) noAnswer(name, detail string, err error) {
+	k.add(name, SignalUnknown, detail)
+	k.errs = append(k.errs, fmt.Errorf("%s: %w", name, err))
+}
+
+func (k *check) any(state SignalState) bool {
+	return slices.ContainsFunc(k.signals, func(s Signal) bool { return s.State == state })
+}
+
+func (k *check) result(state State) Result {
+	res := Result{State: state, RolledOutAt: k.r.RolledOutAt, SoakEndsAt: k.soakEnd, Signals: k.signals, Reasons: []string{}, Err: errors.Join(k.errs...)}
+	for _, s := range k.signals {
+		if (state == Failed && s.State == SignalBad) || (state == Unverifiable && s.State != SignalOK) {
+			res.Reasons = append(res.Reasons, s.Detail)
+		}
+	}
+	return res
+}
+
+func (k *check) rollout() State {
+	deadline := k.r.Deadline
+	if deadline <= 0 {
+		deadline = DefaultDeadline
+	}
+	overdue := !k.now.Before(k.r.StartedAt.Add(deadline))
+	state, detail := k.applied()
+	if state == SignalOK {
+		state, detail = k.running()
+		if state == SignalBad && k.now.Before(k.r.StartedAt.Add(FailureGrace)) {
+			state = SignalWaiting
+		}
+	}
+	switch {
+	case state == SignalOK:
+		return Verifying
+	case k.r.StartedAt.IsZero():
+		state, detail = SignalUnknown, "the rollout's start time is unknown"
+	case overdue && state == SignalWaiting:
+		state, detail = SignalBad, fmt.Sprintf("not rolled out after %s: %s", deadline, detail)
+	}
+	k.add("rollout", state, detail)
+	switch {
+	case state == SignalBad:
+		return Failed
+	case state == SignalUnknown && overdue:
+		return Unverifiable
+	}
+	return RollingOut
+}
+
+func (k *check) applied() (SignalState, string) {
+	if !onK3s(k.r.App) {
+		return SignalOK, ""
+	}
+	a := k.r.Argo
+	if a == nil {
+		return SignalUnknown, "Argo CD gave no answer"
+	}
+	if a.Sync != "Synced" {
+		return SignalWaiting, fmt.Sprintf("Argo CD %s is %s, not Synced", a.Application, orUnknown(a.Sync))
+	}
+	if a.Revision == k.r.Revision && a.Revision != "" {
+		return SignalOK, ""
+	}
+	unsure := fmt.Sprintf("could not tell whether Argo CD %s at %s contains %s", a.Application, short(a.Revision), short(k.r.Revision))
+	if k.Commits == nil {
+		return SignalUnknown, unsure
+	}
+	in, err := k.Commits.Contains(k.ctx, k.r.Revision, a.Revision)
+	if err != nil {
+		k.errs = append(k.errs, fmt.Errorf("rollout: %w", err))
+		return SignalUnknown, unsure
+	}
+	if !in {
+		return SignalWaiting, fmt.Sprintf("Argo CD %s is at %s, which does not contain %s", a.Application, short(a.Revision), short(k.r.Revision))
+	}
+	return SignalOK, ""
+}
+
+func (k *check) running() (SignalState, string) {
+	if !onK3s(k.r.App) && len(k.r.Workloads) == 0 {
+		return SignalUnknown, "no containers reported"
+	}
+	var failed, unfinished []string
+	for _, w := range k.r.Workloads {
+		switch w.Phase {
+		case PhaseComplete:
+		case PhaseFailed:
+			failed = append(failed, strings.TrimSuffix(w.Name+" failed: "+strings.Join(w.Problems, ", "), ": "))
+		default:
+			unfinished = append(unfinished, fmt.Sprintf("%s is %s", w.Name, orUnknown(string(w.Phase))))
+		}
+	}
+	if len(failed) > 0 {
+		return SignalBad, strings.Join(failed, "; ")
+	}
+	if a := k.r.Argo; a != nil && a.Health != "Healthy" {
+		detail := fmt.Sprintf("Argo CD %s is %s, not Healthy", a.Application, orUnknown(a.Health))
+		if a.Health == "Degraded" || a.Health == "Missing" {
+			return SignalBad, detail
+		}
+		unfinished = append(unfinished, detail)
+	}
+	if len(unfinished) > 0 {
+		return SignalWaiting, strings.Join(unfinished, "; ")
+	}
+	return SignalOK, "rolled out and healthy"
+}
+
+func (k *check) soak() State {
+	window := k.r.Soak
+	if window <= 0 {
+		window = DefaultSoakTesting
+		if k.r.Env == "production" {
+			window = DefaultSoakProduction
+		}
+	}
+	k.soakEnd = k.r.RolledOutAt.Add(window)
+	giveUpAt := k.soakEnd.Add(AnswerGrace)
+
+	contract, ok := k.contract()
+	if ok && contract.RunProof != "" {
+		if proofEnd := k.r.RolledOutAt.Add(ProofWindow); proofEnd.After(giveUpAt) {
+			giveUpAt = proofEnd
+		}
+	}
+	giveUp := !k.now.Before(giveUpAt)
+	k.stillRunning(giveUp)
+	if ok {
+		k.signalsFor(contract, giveUpAt)
+	}
+
+	switch {
+	case k.any(SignalBad):
+		return Failed
+	case k.now.Before(k.soakEnd.Add(IngestLag)):
+		return Verifying
+	case !k.any(SignalUnknown) && !k.any(SignalWaiting):
+		return Good
+	case giveUp:
+		return Unverifiable
+	}
+	return Verifying
+}
+
+func (k *check) contract() (Contract, bool) {
+	if k.Policies == nil {
+		k.add("contract", SignalUnknown, "no source for policy.json is configured")
+		return Contract{}, false
+	}
+	policy, err := k.Policies.Policy(k.ctx)
+	if err != nil {
+		k.noAnswer("contract", "policy.json could not be read", err)
+		return Contract{}, false
+	}
+	contract := policy.For(k.r.App)
+	if why := contract.Unverifiable(); why != "" {
+		k.add("contract", SignalUnknown, why)
+		return contract, false
+	}
+	return contract, true
+}
+
+func (k *check) stillRunning(giveUp bool) {
+	if onK3s(k.r.App) && k.r.Argo == nil {
+		k.add("rollout", SignalUnknown, "Argo CD gave no answer")
+		return
+	}
+	state, detail := k.running()
+	if state == SignalWaiting && giveUp {
+		state = SignalBad
+	}
+	if a := k.r.Argo; state == SignalOK && a != nil && a.Sync != "Synced" {
+		state, detail = SignalUnknown, fmt.Sprintf("Argo CD %s is %s, not Synced", a.Application, orUnknown(a.Sync))
+	}
+	k.add("rollout", state, detail)
+}
+
+func (k *check) signalsFor(contract Contract, giveUpAt time.Time) {
+	if k.Health == nil {
+		k.add("errors", SignalUnknown, "SigNoz is not configured")
+		return
+	}
+	scope := fmt.Sprintf("service.name = %s AND deployment.environment = %s", metrics.Quote(contract.Slug), metrics.Quote(k.r.Env))
+	until := k.soakEnd
+	if contract.RunProof != "" {
+		until = giveUpAt
+	}
+	until = earliest(k.now, until)
+	if k.r.RolledOutAt.Before(until) {
+		k.errorLines(contract, scope, until)
+		if contract.RunProof != "" {
+			k.runProof(contract, scope, until)
+		}
+	} else {
+		k.add("errors", SignalWaiting, "the soak has just started")
+		if contract.RunProof != "" {
+			k.add("run", SignalWaiting, "the soak has just started")
+		}
+	}
+	k.monitor(contract)
+}
+
+func (k *check) errorLines(contract Contract, scope string, until time.Time) {
+	filter := contract.ErrorFilter
+	if filter == "" {
+		filter = DefaultErrorFilter
+	}
+	noAnswer := "SigNoz gave no answer about error lines of " + contract.Slug
+	n, err := k.Health.CountLogs(k.ctx, scope+" AND ("+filter+")", k.r.RolledOutAt, until)
+	if err != nil {
+		k.noAnswer("errors", noAnswer, err)
+		return
+	}
+	detail := fmt.Sprintf("%d error log lines from %s since the rollout", n, contract.Slug)
+	if n == 1 {
+		detail = fmt.Sprintf("1 error log line from %s since the rollout", contract.Slug)
+	}
+	if n > k.MaxErrorLines {
+		k.add("errors", SignalBad, detail)
+		return
+	}
+	if contract.RunProof == "" {
+		total, err := k.Health.CountLogs(k.ctx, scope, k.r.RolledOutAt, until)
+		if err != nil {
+			k.noAnswer("errors", noAnswer, err)
+			return
+		}
+		if total == 0 {
+			k.add("errors", SignalUnknown, fmt.Sprintf("no log lines at all from %s since the rollout, so zero errors proves nothing", contract.Slug))
+			return
+		}
+	}
+	k.add("errors", SignalOK, detail)
+}
+
+var podUID = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
+
+func (k *check) runProof(contract Contract, scope string, until time.Time) {
+	const name = "run"
+	noAnswer := "SigNoz gave no answer about runs of " + contract.Slug
+	since := k.r.RolledOutAt
+	pods, err := k.Health.CountLogsByPod(k.ctx, scope+" AND ("+contract.RunProof+")", since, until)
+	if err != nil {
+		k.noAnswer(name, noAnswer, err)
+		return
+	}
+	ran := false
+	for _, pod := range slices.Sorted(maps.Keys(pods)) {
+		if pods[pod] <= 0 || !podUID.MatchString(pod) {
+			continue
+		}
+		ran = true
+		before, err := k.Health.CountLogs(k.ctx, scope+" AND k8s.pod.uid = "+metrics.Quote(pod), since.Add(-ProofLookback), since)
+		if err != nil {
+			k.noAnswer(name, noAnswer, err)
+			return
+		}
+		if before == 0 {
+			k.add(name, SignalOK, "a successful run on a pod started after the rollout")
+			return
+		}
+	}
+	if ran {
+		k.add(name, SignalWaiting, fmt.Sprintf("every successful run of %s came from a pod started before the rollout", contract.Slug))
+		return
+	}
+	k.add(name, SignalWaiting, fmt.Sprintf("no successful run of %s since the rollout", contract.Slug))
+}
+
+func (k *check) monitor(contract Contract) {
+	const name = "monitor"
+	monitor, err := contract.MonitorName(k.r.Env)
+	if err != nil {
+		k.add(name, SignalUnknown, "the Uptime Kuma monitor cannot be named: "+err.Error())
+		return
+	}
+	if monitor == "" {
+		return
+	}
+	// Kuma's status is a gauge, so the last beat of the rollout lingers after it.
+	from, until := k.r.RolledOutAt.Add(MonitorSettle), earliest(k.now, k.soakEnd)
+	if !from.Before(until) {
+		k.add(name, SignalWaiting, fmt.Sprintf("waiting for the first Uptime Kuma samples of %s", monitor))
+		return
+	}
+	all, err := k.Health.MonitorSteps(k.ctx, monitor, from, until)
+	if err != nil {
+		k.noAnswer(name, "Uptime Kuma gave no answer for "+monitor, err)
+		return
+	}
+	down := 0
+	var last *metrics.MonitorStep
+	for i, s := range all {
+		if s.Start.Before(from) {
+			continue
+		}
+		last = &all[i]
+		if s.Status == metrics.MonitorDown || s.Status == metrics.MonitorPending {
+			down++
+		}
+	}
+	over := !k.now.Before(k.soakEnd.Add(IngestLag))
+	switch {
+	case last == nil:
+		k.add(name, SignalWaiting, "no Uptime Kuma samples yet for "+monitor)
+	case down > k.MaxDownSteps:
+		k.add(name, SignalBad, fmt.Sprintf("Uptime Kuma %s was down for %d step(s) of the soak", monitor, down))
+	case over && until.Sub(last.End) > 2*last.End.Sub(last.Start):
+		k.add(name, SignalUnknown, fmt.Sprintf("Uptime Kuma samples for %s stopped before the soak ended", monitor))
+	case over && last.Status == metrics.MonitorMaintenance:
+		k.add(name, SignalUnknown, fmt.Sprintf("Uptime Kuma %s was in maintenance at the end of the soak", monitor))
+	case over && last.Status != metrics.MonitorUp:
+		k.add(name, SignalBad, fmt.Sprintf("Uptime Kuma %s was down at the end of the soak", monitor))
+	default:
+		k.add(name, SignalOK, "Uptime Kuma "+monitor+" up")
+	}
+}
+
+func earliest(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+	return b
+}
+
+func orUnknown(s string) string {
+	if s == "" {
+		return "unknown"
+	}
+	return s
+}

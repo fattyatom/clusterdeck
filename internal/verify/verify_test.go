@@ -1,0 +1,470 @@
+package verify
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/fattyatom/clusterdeck/internal/metrics"
+)
+
+const (
+	k3sApp    = "infrastructure/argocd/manifests/demo"
+	dockerApp = "dokploy/cloud/demo"
+	newPod    = "11111111-2222-3333-4444-555555555555"
+	oldPod    = "66666666-7777-8888-9999-000000000000"
+	proof     = "body CONTAINS 'run completed'"
+)
+
+var (
+	sha      = strings.Repeat("a", 40)
+	later    = strings.Repeat("b", 40)
+	older    = strings.Repeat("c", 40)
+	started  = time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	rolled   = started.Add(time.Minute)
+	soakEnd  = rolled.Add(15 * time.Minute)
+	judgedAt = soakEnd.Add(IngestLag)
+	overdue  = soakEnd.Add(AnswerGrace)
+	errDown  = errors.New("Post https://internal.example: connection refused")
+)
+
+type window struct{ start, end time.Time }
+
+type fakeHealth struct {
+	total, errors int64
+	totalErr      error
+	errorsErr     error
+	steps         []metrics.MonitorStep
+	stepsErr      error
+	proofs        map[string]int64
+	proofsErr     error
+	before        map[string]int64
+	beforeErr     error
+	asked         map[string]window
+	monitors      []string
+}
+
+func (f *fakeHealth) note(filter string, start, end time.Time) {
+	if f.asked == nil {
+		f.asked = map[string]window{}
+	}
+	f.asked[filter] = window{start, end}
+}
+
+func (f *fakeHealth) CountLogs(_ context.Context, filter string, start, end time.Time) (int64, error) {
+	f.note(filter, start, end)
+	switch {
+	case strings.Contains(filter, "k8s.pod.uid"):
+		for pod, n := range f.before {
+			if strings.Contains(filter, pod) {
+				return n, f.beforeErr
+			}
+		}
+		return 0, f.beforeErr
+	case strings.Contains(filter, " AND ("):
+		return f.errors, f.errorsErr
+	}
+	return f.total, f.totalErr
+}
+
+func (f *fakeHealth) CountLogsByPod(_ context.Context, filter string, start, end time.Time) (map[string]int64, error) {
+	f.note(filter, start, end)
+	return f.proofs, f.proofsErr
+}
+
+func (f *fakeHealth) MonitorSteps(_ context.Context, monitor string, start, end time.Time) ([]metrics.MonitorStep, error) {
+	f.monitors = append(f.monitors, monitor)
+	f.note(monitor, start, end)
+	return f.steps, f.stepsErr
+}
+
+func steps(from, to time.Time, changes map[int]metrics.MonitorStatus) []metrics.MonitorStep {
+	var out []metrics.MonitorStep
+	for i, at := 0, from; at.Before(to); i, at = i+1, at.Add(time.Minute) {
+		status, ok := changes[i]
+		if !ok {
+			status = metrics.MonitorUp
+		}
+		out = append(out, metrics.MonitorStep{Start: at, End: at.Add(time.Minute), Status: status})
+	}
+	return out
+}
+
+func healthy() *fakeHealth {
+	return &fakeHealth{total: 50, steps: steps(rolled, soakEnd, nil), proofs: map[string]int64{newPod: 1}, before: map[string]int64{oldPod: 40}}
+}
+
+type fakePolicies struct {
+	contract Contract
+	err      error
+}
+
+func (f fakePolicies) Policy(context.Context) (Policy, error) {
+	return Policy{Apps: map[string]Contract{k3sApp: f.contract, dockerApp: f.contract}}, f.err
+}
+
+type fakeCommits struct {
+	in  bool
+	err error
+}
+
+func (f fakeCommits) Contains(_ context.Context, commit, revision string) (bool, error) {
+	return commit == revision || f.in, f.err
+}
+
+var mapped = Contract{Slug: "demo", Monitor: "{app}-{env}"}
+
+func checker(h metrics.Health, c Contract) *Checker {
+	return &Checker{Health: h, Policies: fakePolicies{contract: c}, Commits: fakeCommits{}}
+}
+
+func argo(sync, health, revision string) *Argo {
+	return &Argo{Application: "demo-testing", Sync: sync, Health: health, Revision: revision}
+}
+
+func release() Release {
+	return Release{App: k3sApp, Env: "testing", Revision: sha, StartedAt: started,
+		Argo: argo("Synced", "Healthy", sha), Workloads: []Workload{{Name: "demo", Phase: PhaseComplete}}}
+}
+
+func soaking() Release {
+	r := release()
+	r.RolledOutAt = rolled
+	return r
+}
+
+func workload(p Phase, problems ...string) []Workload {
+	return []Workload{{Name: "ok", Phase: PhaseComplete}, {Name: "demo", Phase: p, Problems: problems}}
+}
+
+func expect(t *testing.T, got Result, want State, reason string) {
+	t.Helper()
+	if got.State != want || !strings.Contains(strings.Join(got.Reasons, "; "), reason) {
+		t.Fatalf("state = %q, reasons = %q, want %q with %q\nsignals = %+v", got.State, got.Reasons, want, reason, got.Signals)
+	}
+	if (want == Failed || want == Unverifiable) != (len(got.Reasons) > 0) {
+		t.Fatalf("%s with reasons %q: exactly the failed and unverifiable verdicts carry reasons", got.State, got.Reasons)
+	}
+}
+
+func signal(t *testing.T, r Result, name string) Signal {
+	t.Helper()
+	for _, s := range r.Signals {
+		if s.Name == name {
+			return s
+		}
+	}
+	t.Fatalf("no %q signal in %+v", name, r.Signals)
+	return Signal{}
+}
+
+func TestRollout(t *testing.T) {
+	early, late := started.Add(time.Minute), started.Add(DefaultDeadline)
+	for _, tc := range []struct {
+		name    string
+		edit    func(*Release)
+		commits fakeCommits
+		now     time.Time
+		want    State
+		reason  string
+	}{
+		{name: "complete starts the soak", edit: func(r *Release) {}, now: early, want: Verifying},
+		{name: "a later commit that contains the release counts", edit: func(r *Release) { r.Argo.Revision = later }, commits: fakeCommits{in: true}, now: early, want: Verifying},
+		{name: "complete is still accepted after the deadline", edit: func(r *Release) {}, now: late.Add(time.Hour), want: Verifying},
+
+		{name: "not synced yet", edit: func(r *Release) { r.Argo.Sync = "OutOfSync" }, now: early, want: RollingOut},
+		{name: "still on the old commit", edit: func(r *Release) { r.Argo.Revision = older }, now: early, want: RollingOut},
+		{name: "not healthy yet", edit: func(r *Release) { r.Argo.Health = "Progressing" }, now: early, want: RollingOut},
+		{name: "workload progressing", edit: func(r *Release) { r.Workloads = workload(PhaseProgressing) }, now: early, want: RollingOut},
+		{name: "unknown workload phase is not complete", edit: func(r *Release) { r.Workloads = workload("paused") }, now: early, want: RollingOut},
+
+		{name: "not synced at the deadline", edit: func(r *Release) { r.Argo.Sync = "OutOfSync" }, now: late, want: Failed, reason: "OutOfSync"},
+		{name: "old commit at the deadline", edit: func(r *Release) { r.Argo.Revision = older }, now: late, want: Failed, reason: "does not contain aaaaaaa"},
+		{name: "not healthy at the deadline", edit: func(r *Release) { r.Argo.Health = "Progressing" }, now: late, want: Failed, reason: "Progressing"},
+		{name: "workload progressing at the deadline", edit: func(r *Release) { r.Workloads = workload(PhaseProgressing) }, now: late, want: Failed, reason: "demo is progressing"},
+		{name: "just before the deadline", edit: func(r *Release) { r.Workloads = workload(PhaseProgressing) }, now: late.Add(-time.Second), want: RollingOut},
+		{name: "the release's own deadline wins", edit: func(r *Release) {
+			r.Workloads, r.Deadline = workload(PhaseProgressing), 20*time.Minute
+		}, now: late, want: RollingOut},
+
+		{name: "a crash in the first minutes may recover", edit: func(r *Release) { r.Workloads = workload(PhaseFailed, "CrashLoopBackOff") }, now: early, want: RollingOut},
+		{name: "a crash that lasts fails before the deadline", edit: func(r *Release) { r.Workloads = workload(PhaseFailed, "CrashLoopBackOff") }, now: started.Add(FailureGrace), want: Failed, reason: "CrashLoopBackOff"},
+		{name: "a failure left by the previous release does not count", edit: func(r *Release) {
+			r.Argo.Revision, r.Argo.Health, r.Workloads = older, "Degraded", workload(PhaseFailed, "ImagePullBackOff")
+		}, now: started.Add(FailureGrace), want: RollingOut},
+
+		{name: "no answer from Argo CD keeps waiting", edit: func(r *Release) { r.Argo = nil }, now: early, want: RollingOut},
+		{name: "no answer from Argo CD at the deadline", edit: func(r *Release) { r.Argo = nil }, now: late, want: Unverifiable, reason: "Argo CD gave no answer"},
+		{name: "commit comparison fails at the deadline", edit: func(r *Release) { r.Argo.Revision = later }, commits: fakeCommits{err: errDown}, now: late, want: Unverifiable, reason: "could not tell"},
+		{name: "a missing start time is never a failure", edit: func(r *Release) { r.StartedAt, r.Workloads = time.Time{}, workload(PhaseFailed) }, now: late, want: Unverifiable, reason: "start time"},
+
+		{name: "docker needs no Argo CD", edit: func(r *Release) { r.App, r.Argo = dockerApp, nil }, now: early, want: Verifying},
+		{name: "docker without containers at the deadline", edit: func(r *Release) { r.App, r.Argo, r.Workloads = dockerApp, nil, nil }, now: late, want: Unverifiable, reason: "no containers"},
+		{name: "a k3s app may have only CronJobs", edit: func(r *Release) { r.Workloads = nil }, now: early, want: Verifying},
+		{name: "unknown environment", edit: func(r *Release) { r.Env = "staging' OR 'a'='a" }, now: early, want: Unverifiable, reason: "environment"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := release()
+			tc.edit(&r)
+			c := checker(healthy(), mapped)
+			c.Commits = tc.commits
+			got := c.Check(context.Background(), r, tc.now)
+			expect(t, got, tc.want, tc.reason)
+			if tc.want == Verifying {
+				if !got.RolledOutAt.Equal(tc.now) || !got.SoakEndsAt.Equal(tc.now.Add(15*time.Minute)) {
+					t.Fatalf("rolled out %v, soak ends %v, want the soak to start at %v", got.RolledOutAt, got.SoakEndsAt, tc.now)
+				}
+			} else if !got.RolledOutAt.IsZero() {
+				t.Fatalf("rolled out at %v before the rollout finished", got.RolledOutAt)
+			}
+		})
+	}
+}
+
+func TestSoak(t *testing.T) {
+	mid := rolled.Add(5 * time.Minute)
+	for _, tc := range []struct {
+		name     string
+		health   func(*fakeHealth)
+		release  func(*Release)
+		contract *Contract
+		now      time.Time
+		want     State
+		reason   string
+	}{
+		{name: "clean but not over", now: mid, want: Verifying},
+		{name: "over but the last samples may still arrive", now: judgedAt.Add(-time.Second), want: Verifying},
+		{name: "clean", now: judgedAt, want: Good},
+		{name: "clean, checked hours later", now: judgedAt.Add(5 * time.Hour), want: Good},
+
+		{name: "error lines fail at once", health: func(h *fakeHealth) { h.errors = 3 }, now: mid, want: Failed, reason: "3 error log lines"},
+		{name: "monitor down fails at once", health: func(h *fakeHealth) {
+			h.steps = steps(rolled, mid, map[int]metrics.MonitorStatus{3: metrics.MonitorDown})
+		}, now: mid, want: Failed, reason: "demo-testing"},
+		{name: "pending counts as down", health: func(h *fakeHealth) {
+			h.steps = steps(rolled, soakEnd, map[int]metrics.MonitorStatus{9: metrics.MonitorPending})
+		}, now: judgedAt, want: Failed, reason: "1 step"},
+		{name: "a down state left over from the rollout does not count", health: func(h *fakeHealth) {
+			h.steps = steps(rolled, soakEnd, map[int]metrics.MonitorStatus{0: metrics.MonitorDown, 1: metrics.MonitorPending})
+		}, now: judgedAt, want: Good},
+		{name: "maintenance inside the soak is not a fault", health: func(h *fakeHealth) {
+			h.steps = steps(rolled, soakEnd, map[int]metrics.MonitorStatus{7: metrics.MonitorMaintenance})
+		}, now: judgedAt, want: Good},
+		{name: "ending in maintenance is not up", health: func(h *fakeHealth) {
+			h.steps = steps(rolled, soakEnd, map[int]metrics.MonitorStatus{14: metrics.MonitorMaintenance})
+		}, now: overdue, want: Unverifiable, reason: "maintenance"},
+		{name: "samples that stop early prove nothing", health: func(h *fakeHealth) { h.steps = steps(rolled, mid, nil) }, now: overdue, want: Unverifiable, reason: "stopped"},
+
+		{name: "workload crashes in the soak", release: func(r *Release) { r.Workloads = workload(PhaseFailed, "CrashLoopBackOff") }, now: mid, want: Failed, reason: "CrashLoopBackOff"},
+		{name: "Argo CD degraded in the soak", release: func(r *Release) { r.Argo.Health = "Degraded" }, now: mid, want: Failed, reason: "Degraded"},
+		{name: "Argo CD missing in the soak", release: func(r *Release) { r.Argo.Health = "Missing" }, now: mid, want: Failed, reason: "Missing"},
+		{name: "a pod moving node may finish", release: func(r *Release) { r.Workloads = workload(PhaseProgressing) }, now: judgedAt, want: Verifying},
+		{name: "still not ready long after the soak", release: func(r *Release) { r.Workloads = workload(PhaseProgressing) }, now: overdue, want: Failed, reason: "demo is progressing"},
+		{name: "still not healthy long after the soak", release: func(r *Release) { r.Argo.Health = "Progressing" }, now: overdue, want: Failed, reason: "Progressing"},
+		{name: "a newer commit waiting to sync is not this release's fault", release: func(r *Release) { r.Argo.Sync = "OutOfSync" }, now: overdue, want: Unverifiable, reason: "OutOfSync"},
+		{name: "Argo CD silent after the soak", release: func(r *Release) { r.Argo = nil }, now: overdue, want: Unverifiable, reason: "no answer"},
+
+		{name: "no log lines at all is no answer", health: func(h *fakeHealth) { h.total = 0 }, now: overdue, want: Unverifiable, reason: "no log lines"},
+		{name: "log total unavailable", health: func(h *fakeHealth) { h.totalErr = errDown }, now: overdue, want: Unverifiable, reason: "SigNoz gave no answer"},
+		{name: "error count unavailable", health: func(h *fakeHealth) { h.errorsErr = errDown }, now: overdue, want: Unverifiable, reason: "SigNoz gave no answer"},
+		{name: "monitor unavailable", health: func(h *fakeHealth) { h.stepsErr = errDown }, now: overdue, want: Unverifiable, reason: "Uptime Kuma gave no answer"},
+		{name: "an outage at the end of the soak gets time to clear", health: func(h *fakeHealth) { h.stepsErr = errDown }, now: overdue.Add(-time.Second), want: Verifying},
+		{name: "a fault outweighs a missing answer", health: func(h *fakeHealth) { h.stepsErr, h.errors = errDown, 1 }, now: overdue, want: Failed, reason: "1 error log line"},
+
+		{name: "unmapped app", contract: &Contract{}, now: overdue, want: Unverifiable, reason: "no health mapping"},
+		{name: "manual app", contract: &Contract{Manual: "routes only"}, now: overdue, want: Unverifiable, reason: "routes only"},
+		{name: "unmapped app that crashes", contract: &Contract{}, release: func(r *Release) { r.Workloads = workload(PhaseFailed, "OOM") }, now: mid, want: Failed, reason: "OOM"},
+		{name: "broken monitor template", contract: &Contract{Slug: "demo", Monitor: "fixed"}, now: overdue, want: Unverifiable, reason: "monitor"},
+		{name: "no monitor mapped", contract: &Contract{Slug: "demo"}, health: func(h *fakeHealth) { h.stepsErr = errDown }, now: judgedAt, want: Good},
+
+		{name: "own soak window", release: func(r *Release) { r.Soak = time.Hour }, now: judgedAt, want: Verifying},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, r, c := healthy(), soaking(), mapped
+			if tc.health != nil {
+				tc.health(h)
+			}
+			if tc.release != nil {
+				tc.release(&r)
+			}
+			if tc.contract != nil {
+				c = *tc.contract
+			}
+			got := checker(h, c).Check(context.Background(), r, tc.now)
+			expect(t, got, tc.want, tc.reason)
+			if !got.RolledOutAt.Equal(rolled) {
+				t.Fatalf("rolled out at %v, want the recorded %v", got.RolledOutAt, rolled)
+			}
+		})
+	}
+}
+
+func TestProductionSoaksTwiceAsLongUnderItsOwnNames(t *testing.T) {
+	r := soaking()
+	r.Env = "production"
+	h := healthy()
+	h.steps = steps(rolled, rolled.Add(30*time.Minute), nil)
+	c := checker(h, mapped)
+	expect(t, c.Check(context.Background(), r, judgedAt), Verifying, "")
+	expect(t, c.Check(context.Background(), r, rolled.Add(31*time.Minute)), Good, "")
+	if h.monitors[0] != "demo" {
+		t.Fatalf("monitor = %q, want the production name", h.monitors[0])
+	}
+	if _, ok := h.asked["service.name = 'demo' AND deployment.environment = 'production'"]; !ok {
+		t.Fatalf("asked %v", h.asked)
+	}
+}
+
+func TestSoakLooksOnlyAtTheSoakWindow(t *testing.T) {
+	h := healthy()
+	c := mapped
+	c.Slug = `de'mo`
+	checker(h, c).Check(context.Background(), soaking(), judgedAt.Add(time.Hour))
+	scope := `service.name = 'de\'mo' AND deployment.environment = 'testing'`
+	for filter, want := range map[string]window{
+		scope: {rolled, soakEnd},
+		scope + " AND (" + DefaultErrorFilter + ")": {rolled, soakEnd},
+		"demo-testing": {rolled.Add(MonitorSettle), soakEnd},
+	} {
+		if got, ok := h.asked[filter]; !ok || got != want {
+			t.Errorf("%s: asked %v (%v), want %v", filter, got, ok, want)
+		}
+	}
+
+	c.ErrorFilter = "body CONTAINS 'boom'"
+	checker(h, c).Check(context.Background(), soaking(), judgedAt)
+	if _, ok := h.asked[scope+" AND (body CONTAINS 'boom')"]; !ok {
+		t.Errorf("the app's own error filter was not used: %v", h.asked)
+	}
+}
+
+func TestTolerancesAreHonoured(t *testing.T) {
+	h := healthy()
+	h.errors = 2
+	h.steps = steps(rolled, soakEnd, map[int]metrics.MonitorStatus{5: metrics.MonitorDown})
+	c := checker(h, mapped)
+	c.MaxErrorLines, c.MaxDownSteps = 2, 1
+	expect(t, c.Check(context.Background(), soaking(), judgedAt), Good, "")
+
+	h.steps = steps(rolled, soakEnd, map[int]metrics.MonitorStatus{14: metrics.MonitorDown})
+	expect(t, c.Check(context.Background(), soaking(), judgedAt), Failed, "down at the end")
+}
+
+func TestMissingBackendsAreNeverGood(t *testing.T) {
+	for name, tc := range map[string]struct {
+		edit   func(*Checker)
+		reason string
+	}{
+		"no metrics backend": {func(c *Checker) { c.Health = nil }, "SigNoz is not configured"},
+		"no policy source":   {func(c *Checker) { c.Policies = nil }, "policy.json"},
+		"policy unreadable":  {func(c *Checker) { c.Policies = fakePolicies{err: errDown} }, "policy.json"},
+	} {
+		c := checker(healthy(), mapped)
+		tc.edit(c)
+		t.Run(name, func(t *testing.T) {
+			expect(t, c.Check(context.Background(), soaking(), overdue), Unverifiable, tc.reason)
+		})
+	}
+	r := release()
+	r.Argo.Revision = later
+	c := checker(healthy(), mapped)
+	c.Commits = nil
+	expect(t, c.Check(context.Background(), r, started.Add(DefaultDeadline)), Unverifiable, "could not tell")
+}
+
+func TestRunProof(t *testing.T) {
+	jobs := Contract{Slug: "demo", ErrorFilter: "body CONTAINS 'FAILED'", RunProof: proof}
+	nextRun, gaveUp := rolled.Add(20*time.Hour), rolled.Add(ProofWindow)
+	for _, tc := range []struct {
+		name   string
+		health func(*fakeHealth)
+		now    time.Time
+		want   State
+		reason string
+	}{
+		{name: "a run on a new pod, still soaking", now: rolled.Add(5 * time.Minute), want: Verifying},
+		{name: "a run on a new pod", now: judgedAt, want: Good},
+		{name: "quiet logs do not matter", health: func(h *fakeHealth) { h.total = 0 }, now: judgedAt, want: Good},
+		{name: "a new pod among old ones", health: func(h *fakeHealth) { h.proofs = map[string]int64{oldPod: 1, newPod: 1} }, now: judgedAt, want: Good},
+		{name: "waits past the soak for the next run", health: func(h *fakeHealth) { h.proofs = nil }, now: nextRun, want: Verifying},
+		{name: "no run in time", health: func(h *fakeHealth) { h.proofs = nil }, now: gaveUp, want: Unverifiable, reason: "no successful run"},
+		{name: "a zero count is not a run", health: func(h *fakeHealth) { h.proofs = map[string]int64{newPod: 0} }, now: gaveUp, want: Unverifiable, reason: "no successful run"},
+		{name: "only the old version ran", health: func(h *fakeHealth) { h.proofs = map[string]int64{oldPod: 1} }, now: gaveUp, want: Unverifiable, reason: "before the rollout"},
+		{name: "a failed run", health: func(h *fakeHealth) { h.errors = 1 }, now: nextRun, want: Failed, reason: "1 error log line"},
+		{name: "runs unavailable for a while", health: func(h *fakeHealth) { h.proofsErr = errDown }, now: nextRun, want: Verifying},
+		{name: "runs unavailable", health: func(h *fakeHealth) { h.proofsErr = errDown }, now: gaveUp, want: Unverifiable, reason: "SigNoz gave no answer"},
+		{name: "pod history unavailable", health: func(h *fakeHealth) { h.beforeErr = errDown }, now: gaveUp, want: Unverifiable, reason: "SigNoz gave no answer"},
+		{name: "errors unavailable", health: func(h *fakeHealth) { h.errorsErr = errDown }, now: gaveUp, want: Unverifiable, reason: "SigNoz gave no answer"},
+		{name: "not a pod id", health: func(h *fakeHealth) { h.proofs = map[string]int64{"x' OR '1'='1": 5} }, now: gaveUp, want: Unverifiable, reason: "no successful run"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := healthy()
+			if tc.health != nil {
+				tc.health(h)
+			}
+			expect(t, checker(h, jobs).Check(context.Background(), soaking(), tc.now), tc.want, tc.reason)
+			for filter := range h.asked {
+				if strings.Contains(filter, "'1'='1") {
+					t.Fatalf("an unchecked pod id reached the query %q", filter)
+				}
+			}
+		})
+	}
+
+	h := healthy()
+	checker(h, jobs).Check(context.Background(), soaking(), nextRun)
+	scope := "service.name = 'demo' AND deployment.environment = 'testing' AND "
+	for filter, want := range map[string]window{
+		scope + "(body CONTAINS 'FAILED')":       {rolled, nextRun},
+		scope + "(" + proof + ")":                {rolled, nextRun},
+		scope + "k8s.pod.uid = '" + newPod + "'": {rolled.Add(-ProofLookback), rolled},
+	} {
+		if got, ok := h.asked[filter]; !ok || got != want {
+			t.Errorf("%s: asked %v (%v), want %v", filter, got, ok, want)
+		}
+	}
+}
+
+func TestResultShowsEachSignalAndHidesBackendErrors(t *testing.T) {
+	h := healthy()
+	h.stepsErr = fmt.Errorf("%w: %w", metrics.ErrNoAnswer, errDown)
+	got := checker(h, mapped).Check(context.Background(), soaking(), rolled.Add(5*time.Minute))
+	expect(t, got, Verifying, "")
+	for name, want := range map[string]SignalState{"rollout": SignalOK, "errors": SignalOK, "monitor": SignalUnknown} {
+		if s := signal(t, got, name); s.State != want || s.Detail == "" {
+			t.Errorf("%s = %+v, want %s", name, s, want)
+		}
+	}
+	if !errors.Is(got.Err, errDown) {
+		t.Errorf("Err = %v, want the backend error for the log", got.Err)
+	}
+	raw, err := json.Marshal(got)
+	if err != nil || strings.Contains(string(raw), "internal.example") {
+		t.Errorf("json = %s, %v: internal hostnames must stay out of the UI", raw, err)
+	}
+
+	got = checker(healthy(), mapped).Check(context.Background(), soaking(), rolled.Add(time.Minute))
+	if s := signal(t, got, "monitor"); s.State != SignalWaiting {
+		t.Errorf("monitor just after the rollout = %+v, want waiting", s)
+	}
+}
+
+func TestTheFirstCheckOfASoakAsksForNoEmptyWindow(t *testing.T) {
+	h := healthy()
+	c := mapped
+	c.RunProof = proof
+	got := checker(h, c).Check(context.Background(), release(), rolled)
+	expect(t, got, Verifying, "")
+	if len(h.asked) != 0 {
+		t.Fatalf("asked %v for a window that has not started", h.asked)
+	}
+	for _, name := range []string{"errors", "monitor", "run"} {
+		if s := signal(t, got, name); s.State != SignalWaiting {
+			t.Errorf("%s = %+v, want waiting", name, s)
+		}
+	}
+}
