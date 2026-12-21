@@ -292,7 +292,7 @@ func TestAppNeverCarriesCommandsOrUnknownLabels(t *testing.T) {
 
 func TestAStackNameThatIsNotOneIsNeverSent(t *testing.T) {
 	f, c := newFake(t)
-	for _, stack := range []string{"", ".", "..", "../runs?x=1", "a/b", "a b", "a%2Fb", "a\n"} {
+	for _, stack := range []string{"", ".", "..", "../runs?x=1", "a/b", "a b", "a%2Fb", "a.b", "a\n"} {
 		if _, err := c.App(context.Background(), stack); !errors.Is(err, ErrNotFound) {
 			t.Errorf("App(%q) = %v, want ErrNotFound", stack, err)
 		}

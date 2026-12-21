@@ -39,7 +39,7 @@ func reason(status, message string) string {
 
 var (
 	namePattern     = regexp.MustCompile(`^(?:scheduled:)?[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*$`)
-	stackPattern    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+	stackPattern    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
 	revisionPattern = regexp.MustCompile(`^(?:sha256:)?[0-9a-f]{7,64}$`)
 )
 
