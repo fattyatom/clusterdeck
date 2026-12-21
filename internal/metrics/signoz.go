@@ -57,14 +57,24 @@ func (s *SigNoz) Query(ctx context.Context, panelID string, start, end time.Time
 	if s.Filter != "" {
 		spec["filter"] = map[string]any{"expression": s.Filter}
 	}
+	raw, err := s.queryRange(ctx, "time_series", start, end, spec)
+	if err != nil {
+		return nil, err
+	}
+	return parseSigNoz(raw)
+}
+
+func (s *SigNoz) queryRange(ctx context.Context, requestType string, start, end time.Time, specs ...map[string]any) ([]byte, error) {
+	queries := make([]any, 0, len(specs))
+	for _, spec := range specs {
+		queries = append(queries, map[string]any{"type": "builder_query", "spec": spec})
+	}
 	body, _ := json.Marshal(map[string]any{
-		"schemaVersion": "v1",
-		"start":         start.UnixMilli(),
-		"end":           end.UnixMilli(),
-		"requestType":   "time_series",
-		"compositeQuery": map[string]any{
-			"queries": []any{map[string]any{"type": "builder_query", "spec": spec}},
-		},
+		"schemaVersion":  "v1",
+		"start":          start.UnixMilli(),
+		"end":            end.UnixMilli(),
+		"requestType":    requestType,
+		"compositeQuery": map[string]any{"queries": queries},
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(s.URL, "/")+"/api/v5/query_range", bytes.NewReader(body))
 	if err != nil {
@@ -88,7 +98,7 @@ func (s *SigNoz) Query(ctx context.Context, panelID string, start, end time.Time
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("signoz: HTTP %d: %s", resp.StatusCode, truncate(string(raw), 300))
 	}
-	return parseSigNoz(raw)
+	return raw, nil
 }
 
 type signozResponse struct {

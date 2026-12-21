@@ -1,0 +1,20 @@
+{
+  "cases": [
+    {"name": "clean", "total": 50, "errors": 0, "low": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], "high": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], "promoter": "pass", "clusterdeck": "good"},
+    {"name": "one error line", "total": 50, "errors": 1, "low": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], "high": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], "promoter": "fail", "clusterdeck": "failed"},
+    {"name": "no log lines at all", "total": 0, "errors": 0, "low": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], "high": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], "promoter": "fail", "clusterdeck": "unverifiable"},
+    {"name": "down inside a step", "total": 50, "errors": 0, "low": [1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1], "high": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], "promoter": "fail", "clusterdeck": "failed"},
+    {"name": "pending inside a step", "total": 50, "errors": 0, "low": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], "high": [1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1], "promoter": "fail", "clusterdeck": "failed"},
+    {"name": "down at the end", "total": 50, "errors": 0, "low": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0], "high": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], "promoter": "fail", "clusterdeck": "failed"},
+    {"name": "maintenance inside the window", "total": 50, "errors": 0, "low": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], "high": [1, 1, 1, 1, 3, 1, 1, 1, 1, 1, 1, 1, 1], "promoter": "pass", "clusterdeck": "good"},
+    {"name": "maintenance at the end", "total": 50, "errors": 0, "low": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], "high": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3], "promoter": "fail", "clusterdeck": "unverifiable"},
+    {"name": "unknown status value", "total": 50, "errors": 0, "low": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], "high": [1, 1, 1, 1, 7, 1, 1, 1, 1, 1, 1, 1, 1], "promoter": "fail", "clusterdeck": "failed"},
+    {"name": "no monitor samples", "total": 50, "errors": 0, "low": [], "high": [], "promoter": "fail", "clusterdeck": "unverifiable"}
+  ],
+  "names": [
+    {"app": "webfinger", "monitor": "{app}-{env}", "argo": "", "testing": ["webfinger-testing", "webfinger-testing"], "production": ["webfinger", "webfinger"]},
+    {"app": "sure", "monitor": "finance-{env}-internal", "argo": "", "testing": ["finance-testing-internal", "sure-testing"], "production": ["finance-internal", "sure"]},
+    {"app": "nextexplorer", "monitor": "file-{env}", "argo": "", "testing": ["file-testing", "nextexplorer-testing"], "production": ["file", "nextexplorer"]},
+    {"app": "x", "monitor": "{env}-{app}", "argo": "{env}-custom", "testing": ["testing-x", "testing-custom"], "production": ["x", "custom"]}
+  ]
+}
