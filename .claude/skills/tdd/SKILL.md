@@ -59,7 +59,7 @@ Commands:
 
 - Pure logic (formatting, parsing, deciding a state) → unit test only.
 - An HTTP endpoint → a handler test in `internal/server` with the fake
-  `Cluster` (status, body, auth, read-only, audit log line) **and** a unit test
+  `Provider` (status, body, auth, read-only, audit log line) **and** a unit test
   of the domain function in its package.
 - A view change, a new button, a dialog, navigation → e2e spec, with the
   logic behind it moved to `frontend/src/lib/` and unit-tested there.
