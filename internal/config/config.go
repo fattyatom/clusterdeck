@@ -12,49 +12,51 @@ import (
 )
 
 type Config struct {
-	ListenAddr              string
-	ClusterName             string
-	Kubeconfig              string
-	AuthHeader              string
-	AllowedUsers            []string
-	ViewOnlyUsers           []string
-	ActionsEnabled          bool
-	ActionsNamespaces       []string
-	AutoRollback            bool
-	AutoRollbackInterval    time.Duration
-	HideNamespaces          []string
-	BackupSelector          string
-	RestoreCheckSelector    string
-	RestoreTemplateSelector string
-	MetricsProvider         string
-	SigNozURL               string
-	SigNozAPIKey            string
-	SigNozFilter            string
-	SigNozHeaders           map[string]string
-	PrometheusURL           string
-	GitHubToken             string
-	GitHubAPIURL            string
-	GitHubAppID             string
-	GitHubAppPrivateKey     string
-	DocoCDURL               string
-	DocoCDAPIKey            string
-	ReleasesRepo            string
-	ReleasesBranch          string
-	HealthPolicyPath        string
-	SoakSeconds             int64
-	WatchSeconds            int64
-	ReleasesEnv             string
-	ReleasesNamespace       string
-	ReleasesPeerNamespace   string
-	OIDCIssuerURL           string
-	OIDCClientID            string
-	OIDCClientSecret        string
-	OIDCRedirectURL         string
-	OIDCUserClaim           string
-	OIDCScopes              []string
-	SessionSecret           string
-	SessionTTL              time.Duration
-	SessionMaxAge           time.Duration
+	ListenAddr               string
+	ClusterName              string
+	Kubeconfig               string
+	AuthHeader               string
+	AllowedUsers             []string
+	ViewOnlyUsers            []string
+	ActionsEnabled           bool
+	ActionsNamespaces        []string
+	AutoRollback             bool
+	AutoRollbackInterval     time.Duration
+	HideNamespaces           []string
+	BackupSelector           string
+	RestoreCheckSelector     string
+	RestoreTemplateSelector  string
+	MetricsProvider          string
+	SigNozURL                string
+	SigNozAPIKey             string
+	SigNozFilter             string
+	SigNozHeaders            map[string]string
+	PrometheusURL            string
+	GitHubToken              string
+	GitHubAPIURL             string
+	GitHubAppID              string
+	GitHubAppPrivateKey      string
+	RollbackServiceURL       string
+	RollbackServiceTokenFile string
+	DocoCDURL                string
+	DocoCDAPIKey             string
+	ReleasesRepo             string
+	ReleasesBranch           string
+	HealthPolicyPath         string
+	SoakSeconds              int64
+	WatchSeconds             int64
+	ReleasesEnv              string
+	ReleasesNamespace        string
+	ReleasesPeerNamespace    string
+	OIDCIssuerURL            string
+	OIDCClientID             string
+	OIDCClientSecret         string
+	OIDCRedirectURL          string
+	OIDCUserClaim            string
+	OIDCScopes               []string
+	SessionSecret            string
+	SessionTTL               time.Duration
+	SessionMaxAge            time.Duration
 	// Warnings are settings that work but need attention, to log at the start.
 	Warnings []string
 }
@@ -80,41 +82,43 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 		return get(key, get(old, def))
 	}
 	c := &Config{
-		ListenAddr:              get("LISTEN_ADDR", ":8080"),
-		ClusterName:             get("CLUSTER_NAME", "cluster"),
-		Kubeconfig:              get("KUBECONFIG", ""),
-		AuthHeader:              get("AUTH_HEADER", ""),
-		AllowedUsers:            list(get("AUTH_ALLOWED_USERS", "")),
-		ViewOnlyUsers:           list(get("AUTH_VIEW_ONLY_USERS", "")),
-		ActionsNamespaces:       list(get("ACTIONS_NAMESPACES", "")),
-		HideNamespaces:          list(get("HIDE_NAMESPACES", "kube-system,kube-public,kube-node-lease")),
-		BackupSelector:          get("BACKUP_SELECTOR", "clusterdeck.io/role=backup"),
-		RestoreCheckSelector:    get("RESTORE_CHECK_SELECTOR", "clusterdeck.io/role=restore-check"),
-		RestoreTemplateSelector: get("RESTORE_TEMPLATE_SELECTOR", "clusterdeck.io/role=restore-template"),
-		MetricsProvider:         get("METRICS_PROVIDER", "none"),
-		SigNozURL:               get("SIGNOZ_URL", ""),
-		SigNozAPIKey:            get("SIGNOZ_API_KEY", ""),
-		SigNozFilter:            get("SIGNOZ_FILTER", ""),
-		PrometheusURL:           get("PROMETHEUS_URL", ""),
-		GitHubToken:             get("GITHUB_TOKEN", ""),
-		GitHubAPIURL:            get("GITHUB_API_URL", "https://api.github.com"),
-		GitHubAppID:             get("GITHUB_APP_ID", ""),
-		GitHubAppPrivateKey:     get("GITHUB_APP_PRIVATE_KEY", ""),
-		DocoCDURL:               get("DOCO_CD_URL", ""),
-		DocoCDAPIKey:            get("DOCO_CD_API_KEY", ""),
-		ReleasesRepo:            renamed("RELEASES_REPO", "INFLIGHT_REPO", ""),
-		ReleasesBranch:          renamed("RELEASES_BRANCH", "INFLIGHT_BRANCH", "main"),
-		HealthPolicyPath:        get("HEALTH_POLICY_PATH", ""),
-		ReleasesEnv:             get("RELEASES_ENV", ""),
-		ReleasesNamespace:       get("RELEASES_NAMESPACE", ""),
-		ReleasesPeerNamespace:   get("RELEASES_PEER_NAMESPACE", ""),
-		OIDCIssuerURL:           get("OIDC_ISSUER_URL", ""),
-		OIDCClientID:            get("OIDC_CLIENT_ID", ""),
-		OIDCClientSecret:        get("OIDC_CLIENT_SECRET", ""),
-		OIDCRedirectURL:         get("OIDC_REDIRECT_URL", ""),
-		OIDCUserClaim:           get("OIDC_USER_CLAIM", "email"),
-		OIDCScopes:              list(get("OIDC_SCOPES", "openid,email,profile")),
-		SessionSecret:           get("SESSION_SECRET", ""),
+		ListenAddr:               get("LISTEN_ADDR", ":8080"),
+		ClusterName:              get("CLUSTER_NAME", "cluster"),
+		Kubeconfig:               get("KUBECONFIG", ""),
+		AuthHeader:               get("AUTH_HEADER", ""),
+		AllowedUsers:             list(get("AUTH_ALLOWED_USERS", "")),
+		ViewOnlyUsers:            list(get("AUTH_VIEW_ONLY_USERS", "")),
+		ActionsNamespaces:        list(get("ACTIONS_NAMESPACES", "")),
+		HideNamespaces:           list(get("HIDE_NAMESPACES", "kube-system,kube-public,kube-node-lease")),
+		BackupSelector:           get("BACKUP_SELECTOR", "clusterdeck.io/role=backup"),
+		RestoreCheckSelector:     get("RESTORE_CHECK_SELECTOR", "clusterdeck.io/role=restore-check"),
+		RestoreTemplateSelector:  get("RESTORE_TEMPLATE_SELECTOR", "clusterdeck.io/role=restore-template"),
+		MetricsProvider:          get("METRICS_PROVIDER", "none"),
+		SigNozURL:                get("SIGNOZ_URL", ""),
+		SigNozAPIKey:             get("SIGNOZ_API_KEY", ""),
+		SigNozFilter:             get("SIGNOZ_FILTER", ""),
+		PrometheusURL:            get("PROMETHEUS_URL", ""),
+		GitHubToken:              get("GITHUB_TOKEN", ""),
+		GitHubAPIURL:             get("GITHUB_API_URL", "https://api.github.com"),
+		GitHubAppID:              get("GITHUB_APP_ID", ""),
+		GitHubAppPrivateKey:      get("GITHUB_APP_PRIVATE_KEY", ""),
+		RollbackServiceURL:       get("ROLLBACK_SERVICE_URL", ""),
+		RollbackServiceTokenFile: get("ROLLBACK_SERVICE_TOKEN_FILE", "/var/run/secrets/rollback-service/token"),
+		DocoCDURL:                get("DOCO_CD_URL", ""),
+		DocoCDAPIKey:             get("DOCO_CD_API_KEY", ""),
+		ReleasesRepo:             renamed("RELEASES_REPO", "INFLIGHT_REPO", ""),
+		ReleasesBranch:           renamed("RELEASES_BRANCH", "INFLIGHT_BRANCH", "main"),
+		HealthPolicyPath:         get("HEALTH_POLICY_PATH", ""),
+		ReleasesEnv:              get("RELEASES_ENV", ""),
+		ReleasesNamespace:        get("RELEASES_NAMESPACE", ""),
+		ReleasesPeerNamespace:    get("RELEASES_PEER_NAMESPACE", ""),
+		OIDCIssuerURL:            get("OIDC_ISSUER_URL", ""),
+		OIDCClientID:             get("OIDC_CLIENT_ID", ""),
+		OIDCClientSecret:         get("OIDC_CLIENT_SECRET", ""),
+		OIDCRedirectURL:          get("OIDC_REDIRECT_URL", ""),
+		OIDCUserClaim:            get("OIDC_USER_CLAIM", "email"),
+		OIDCScopes:               list(get("OIDC_SCOPES", "openid,email,profile")),
+		SessionSecret:            get("SESSION_SECRET", ""),
 	}
 	var err error
 	if c.ActionsEnabled, err = strconv.ParseBool(get("ACTIONS_ENABLED", "false")); err != nil {
@@ -141,8 +145,7 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 		}
 	}
 	if c.DocoCDURL != "" {
-		u, err := url.Parse(c.DocoCDURL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+		if !serverAddress(c.DocoCDURL) {
 			return nil, fmt.Errorf("DOCO_CD_URL must be the http(s) address of doco-cd, without a query")
 		}
 	}
@@ -173,6 +176,14 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 	}
 	if (c.GitHubAppID == "") != (c.GitHubAppPrivateKey == "") {
 		return nil, fmt.Errorf("GitHub App auth needs both GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY")
+	}
+	if c.RollbackServiceURL != "" {
+		if !serverAddress(c.RollbackServiceURL) {
+			return nil, fmt.Errorf("ROLLBACK_SERVICE_URL must be the http(s) address of the rollback service, without a query")
+		}
+		if c.GitHubAppID == "" && c.GitHubToken == "" {
+			return nil, fmt.Errorf("ROLLBACK_SERVICE_URL needs a GitHub App or GITHUB_TOKEN too, with read access: clusterdeck still reads the repository itself")
+		}
 	}
 	oidcSet := c.OIDCIssuerURL != "" || c.OIDCClientID != "" || c.OIDCClientSecret != "" || c.OIDCRedirectURL != ""
 	if oidcSet && (c.OIDCIssuerURL == "" || c.OIDCClientID == "" || c.OIDCClientSecret == "" || c.OIDCRedirectURL == "") {
@@ -206,6 +217,11 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 		return nil, fmt.Errorf("METRICS_PROVIDER must be none, signoz or prometheus, got %q", c.MetricsProvider)
 	}
 	return c, nil
+}
+
+func serverAddress(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" && u.RawQuery == "" && u.Fragment == ""
 }
 
 func FromOS() (*Config, error) { return FromEnv(os.Getenv) }

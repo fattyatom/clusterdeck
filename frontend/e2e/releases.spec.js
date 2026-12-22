@@ -91,6 +91,7 @@ test("a rollback with its data says what is lost, and is merged once confirmed",
   await d.getByRole("textbox").fill(plan.confirm);
   await go.click();
   await expect(dialog(page, "Roll back")).toContainText("Merged pull request #");
+  await expect(dialog(page, "Roll back")).toContainText(/https:\/\/\S+\/pull\/\d+/);
   expect(posts).toEqual([{ path: `/api/releases/${subject.r.id}/rollback`, body: { to: plan.to.id, data: true, snapshot: plan.snapshot.file, confirm: plan.confirm } }]);
   await dialog(page, "Roll back").getByRole("button", { name: "Close" }).last().click();
   await expect(async () => {
@@ -166,6 +167,23 @@ test("the dialog stays open and says it is working until the answer arrives", as
   await expect(dialog(page, "Roll back")).toContainText("Merged pull request #");
   await expect(page.locator("#rollback-form")).toBeHidden();
   expect(posts).toHaveLength(1);
+});
+
+test("a rollback further back than Argo CD remembers is refused by the rollback service", async ({ page, world, allowApiErrors }) => {
+  allowApiErrors();
+  const { offered } = await world.offers();
+  const synced = Object.fromEntries((await world.allRollouts()).map(({ r }) => [r.manager.application, r.manager.history.map((h) => h.revision)]));
+  const subject = need(
+    offered,
+    ({ r, offer }) => offer.kind === "rollback" && world.allowed(offer.namespace) && synced[r.application]?.length && !synced[r.application].includes(offer.to),
+    "a release whose earlier one is no longer in the Argo CD history",
+  );
+  const { d, plan, title, go } = await open(page, world, subject);
+  await d.getByRole("textbox").fill(plan.confirm);
+  await go.click();
+  const refused = dialog(page, `${title} failed`);
+  await expect(refused).toContainText("is not among the last versions Argo CD deployed");
+  await expect(refused).toContainText("roll back further with a pull request of your own");
 });
 
 test("a rollback the server refuses says why", async ({ page, world, allowApiErrors }) => {

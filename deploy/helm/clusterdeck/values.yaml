@@ -47,6 +47,11 @@ gitops:
       existingSecret: ""
       appIDKey: app-id
       privateKeyKey: private-key
+  # Lets clusterdeck-rollback write rollbacks, so the access above can be
+  # read-only. See examples/rollback-service.yaml.
+  rollbackService:
+    url: "" # empty: clusterdeck writes them itself
+    audience: clusterdeck-rollback
 
 # Records every release of one environment in ConfigMaps of this namespace.
 releases:

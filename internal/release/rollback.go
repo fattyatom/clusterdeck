@@ -2,7 +2,6 @@ package release
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -23,9 +22,7 @@ const (
 )
 
 type Git interface {
-	OpenRollback(ctx context.Context, req gitops.Request) (*gitops.PullRequest, error)
-	OpenRestoreRollback(ctx context.Context, req gitops.RestoreRequest) (*gitops.PullRequest, error)
-	MergeRollback(ctx context.Context, src gitops.Source, pr *gitops.PullRequest) error
+	RollBack(ctx context.Context, req gitops.RestoreRequest) (*gitops.PullRequest, error)
 }
 
 // Plan is what a rollback of a release would do, for a person to confirm.
@@ -270,23 +267,18 @@ func (r *Recorder) Rollback(ctx context.Context, id string, req RollbackRequest,
 		return "", err
 	}
 
-	git := gitops.Request{App: a.Name, Source: *a.Source, FromRevision: p.from, ToRevision: p.To.Revision, User: user}
-	var pr *gitops.PullRequest
+	git := gitops.RestoreRequest{Request: gitops.Request{App: a.Name, Source: *a.Source, FromRevision: p.from, ToRevision: p.To.Revision, User: user}}
 	if req.Data {
-		restore := gitops.RestoreRequest{Request: git, ReleaseID: p.Release, Snapshot: p.Snapshot.File, DataOnly: p.Kind == PlanRestore}
-		if restore.DataOnly {
-			restore.ToRevision = ""
-		}
-		pr, err = r.Git.OpenRestoreRollback(ctx, restore)
-	} else {
-		pr, err = r.Git.OpenRollback(ctx, git)
+		git.ReleaseID, git.Snapshot, git.DataOnly = p.Release, p.Snapshot.File, p.Kind == PlanRestore
+	}
+	if git.DataOnly {
+		git.ToRevision = ""
+	}
+	pr, err := r.Git.RollBack(ctx, git)
+	if gitops.Refused(err) {
+		return "", refuse("%v", err)
 	}
 	if err != nil {
-		for _, known := range []error{gitops.ErrUnsupported, gitops.ErrNoChange, gitops.ErrExists, gitops.ErrInvalid} {
-			if errors.Is(err, known) {
-				return "", refuse("%v", err)
-			}
-		}
 		return "", err
 	}
 
@@ -300,10 +292,10 @@ func (r *Recorder) Rollback(ctx context.Context, id string, req RollbackRequest,
 	if pr.Existing {
 		return fmt.Sprintf("Pull request #%d already asks for this, so nothing was merged. Check it and merge it there: %s", pr.Number, pr.URL), nil
 	}
-	if err := r.Git.MergeRollback(ctx, *a.Source, pr); err != nil {
+	if pr.Unmerged != "" {
 		r.note(id, Event{At: r.now(), State: EventRollbackAsked, Actor: user, Detail: fmt.Sprintf("#%d opened, not merged: %s", pr.Number, what)})
-		r.warn("rollback pull request not merged", "release", id, "pull_request", pr.URL, "error", err.Error())
-		return fmt.Sprintf("Opened pull request #%d, but it is not merged: %v. Nothing changes until you merge it: %s", pr.Number, err, pr.URL), nil
+		r.warn("rollback pull request not merged", "release", id, "pull_request", pr.URL, "error", pr.Unmerged)
+		return fmt.Sprintf("Opened pull request #%d, but it is not merged: %s. Nothing changes until you merge it: %s", pr.Number, pr.Unmerged, pr.URL), nil
 	}
 	r.note(id, Event{At: r.now(), State: EventRollbackAsked, Actor: user, Detail: fmt.Sprintf("#%d merged: %s", pr.Number, what)})
 	return fmt.Sprintf("Merged pull request #%d. Argo CD applies it at its next sync, within a few minutes: %s", pr.Number, pr.URL), nil

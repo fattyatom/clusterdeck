@@ -170,3 +170,37 @@ func TestParsePrivateKeyAcceptsEveryShape(t *testing.T) {
 		}
 	}
 }
+
+func TestNewUsesTheAppBeforeTheToken(t *testing.T) {
+	auth, _, _ := newApp(t)
+	key := string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(auth.Key)}))
+	for _, tc := range []struct {
+		name, token, id, key string
+		none, app, fails     bool
+	}{
+		{name: "neither", none: true},
+		{name: "a token", token: "tok"},
+		{name: "an App", id: "1234", key: key, app: true},
+		{name: "both", token: "tok", id: "1234", key: key, app: true},
+		{name: "a broken key", token: "tok", id: "1234", key: "nonsense", fails: true},
+	} {
+		g, err := New("https://git.example.com", tc.token, tc.id, tc.key)
+		if (err != nil) != tc.fails || (g == nil) != (tc.none || tc.fails) {
+			t.Errorf("%s: %+v, %v", tc.name, g, err)
+			continue
+		}
+		if err != nil && strings.Contains(err.Error(), "nonsense") {
+			t.Errorf("%s: quotes the key: %v", tc.name, err)
+		}
+		if g == nil {
+			continue
+		}
+		app, ok := g.Auth.(*AppAuth)
+		if ok != tc.app || g.API != "https://git.example.com" || !tc.app && g.Token != "tok" {
+			t.Errorf("%s: %+v", tc.name, g)
+		}
+		if ok && (app.AppID != "1234" || app.API != g.API || !app.Key.Equal(auth.Key)) {
+			t.Errorf("%s: app = %+v", tc.name, app)
+		}
+	}
+}

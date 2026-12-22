@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -24,6 +23,7 @@ import (
 	"github.com/fattyatom/clusterdeck/internal/kube"
 	"github.com/fattyatom/clusterdeck/internal/metrics"
 	"github.com/fattyatom/clusterdeck/internal/release"
+	"github.com/fattyatom/clusterdeck/internal/rollback"
 	"github.com/fattyatom/clusterdeck/internal/server"
 	"github.com/fattyatom/clusterdeck/internal/verify"
 	"github.com/fattyatom/clusterdeck/web"
@@ -68,21 +68,21 @@ func run(logger *slog.Logger) error {
 	}
 
 	cluster.ActionNamespaces = cfg.ActionsNamespaces
-	var github *gitops.GitHub
+	github, err := gitops.New(cfg.GitHubAPIURL, cfg.GitHubToken, cfg.GitHubAppID, cfg.GitHubAppPrivateKey)
+	if err != nil {
+		return err
+	}
+	// Without a rollback service, clusterdeck writes rollbacks itself.
+	var rollbacks release.Git
 	switch {
-	case cfg.GitHubAppID != "":
-		key, err := gitops.ParsePrivateKey(cfg.GitHubAppPrivateKey)
-		if err != nil {
-			return fmt.Errorf("GITHUB_APP_PRIVATE_KEY: %w", err)
-		}
-		auth := &gitops.AppAuth{API: cfg.GitHubAPIURL, AppID: cfg.GitHubAppID, Key: key}
-		github = &gitops.GitHub{API: cfg.GitHubAPIURL, Auth: auth}
-		cluster.Git = github
-		logger.Info("GitHub auth via GitHub App", "app_id", cfg.GitHubAppID)
-	case cfg.GitHubToken != "":
-		github = &gitops.GitHub{API: cfg.GitHubAPIURL, Token: cfg.GitHubToken}
-		cluster.Git = github
-		logger.Info("GitHub auth via GITHUB_TOKEN")
+	case cfg.RollbackServiceURL != "":
+		service := &rollback.Client{Reader: github, URL: cfg.RollbackServiceURL, TokenFile: cfg.RollbackServiceTokenFile, Logger: logger}
+		cluster.Git, rollbacks = service, service
+	case github != nil:
+		cluster.Git, rollbacks = github, github
+	}
+	if github != nil {
+		logger.Info("GitHub access", "app_id", cfg.GitHubAppID, "rollback_service", cfg.RollbackServiceURL)
 	}
 
 	var provider metrics.Provider = metrics.None{}
@@ -138,7 +138,7 @@ func run(logger *slog.Logger) error {
 			}
 			recorder.Checker = checker
 			recorder.Workloads, recorder.Statuses, recorder.PublicURL = cluster, github, cfg.PublicURL()
-			recorder.Cluster, recorder.Git = cluster, github
+			recorder.Cluster, recorder.Git = cluster, rollbacks
 		}
 		opts.Releases = recorder
 	}

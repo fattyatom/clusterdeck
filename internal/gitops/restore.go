@@ -317,7 +317,7 @@ func (g *GitHub) OpenRestoreRollback(ctx context.Context, req RestoreRequest) (*
 	}
 	target := headDir
 	if !req.DataOnly {
-		if target, err = g.targetDir(ctx, repo, req.Request, dir, base.branch, headDir); err != nil {
+		if target, err = g.targetDir(ctx, repo, req.Request, dir, base, headDir); err != nil {
 			return nil, err
 		}
 	}
@@ -347,6 +347,9 @@ func (g *GitHub) OpenRestoreRollback(ctx context.Context, req RestoreRequest) (*
 		return nil, err
 	}
 	if edited, err = addListItem(edited, "resources", RequestFile); err != nil {
+		return nil, err
+	}
+	if err := g.mayWrite(req.App); err != nil {
 		return nil, err
 	}
 	if edited != text {

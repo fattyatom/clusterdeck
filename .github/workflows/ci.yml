@@ -48,6 +48,7 @@ jobs:
       - run: helm lint deploy/helm/clusterdeck
       - run: helm template t deploy/helm/clusterdeck --set actions.enabled=true --set auth.header=X-Forwarded-Email > /dev/null
       - run: helm template t deploy/helm/clusterdeck --set actions.enabled=true --set auth.oidc.issuerURL=https://id.example.com --set auth.oidc.clientID=c --set auth.oidc.redirectURL=https://d.example.com/auth/callback --set auth.oidc.existingSecret=s > /dev/null
+      - run: helm template t deploy/helm/clusterdeck --set gitops.github.existingSecret=s --set gitops.rollbackService.url=http://rollback.example.com > /dev/null
 
   release-number:
     needs: test

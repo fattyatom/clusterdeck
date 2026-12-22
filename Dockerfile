@@ -14,10 +14,10 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 COPY --from=ui /src/web/dist ./web/dist
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w" -o /out/clusterdeck ./cmd/clusterdeck
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w" -o /out/ ./cmd/clusterdeck ./cmd/clusterdeck-rollback
 
 FROM gcr.io/distroless/static-debian12:nonroot
-COPY --from=build /out/clusterdeck /clusterdeck
+COPY --from=build /out/clusterdeck /out/clusterdeck-rollback /
 USER 65532:65532
 EXPOSE 8080
 ENTRYPOINT ["/clusterdeck"]

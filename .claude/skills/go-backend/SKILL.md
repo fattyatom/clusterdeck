@@ -18,8 +18,10 @@ Read `tdd` first; this skill is the Go half of its inner loop.
 | `internal/release` | the release model and state rules, records in ConfigMaps, the recorder, and reading pin-promoter's pull requests | pure functions over `[]Release` with a fixed `now`; `Store`, `GitHub` and `ArgoLister` fakes |
 | `internal/doco` | reading apps, runs and jobs from doco-cd, without quoting its messages | `doco/fake`, pinned to recorded v0.143.0 answers |
 | `internal/netfail` | wording a failed request for the browser without its address | pure functions over errors |
+| `internal/rollback` | the rollback service that holds the write access to git, and clusterdeck's client of it | `fakeApps`, `fakeGit`; a `tokenreviews` reactor; client and server over `httptest` |
 | `internal/auth`, `internal/config` | OIDC and env config | `httptest`, `t.Setenv` |
 | `cmd/clusterdeck` | wiring only, no logic | `main_test.go` and `scenarios_test.go` run the whole program from its environment against a stand-in Kubernetes API and identity provider: a new setting is asserted in the first, a backend that refuses or goes away in the second |
+| `cmd/clusterdeck-rollback` | wiring only, no logic | `main_test.go` runs the whole program the same way |
 | `hack/demo` | the fake cluster the UI and e2e run against | e2e specs |
 
 New logic goes in an `internal/` package behind a small interface, never

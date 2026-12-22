@@ -98,6 +98,10 @@ spec:
                   name: {{ . }}
                   key: {{ $.Values.gitops.github.app.privateKeyKey }}
             {{- end }}
+            {{- with .Values.gitops.rollbackService.url }}
+            - {name: ROLLBACK_SERVICE_URL, value: {{ . | quote }}}
+            - {name: ROLLBACK_SERVICE_TOKEN_FILE, value: /var/run/secrets/rollback-service/token}
+            {{- end }}
             {{- with .Values.releases.repo }}
             - {name: RELEASES_REPO, value: {{ . | quote }}}
             - {name: RELEASES_BRANCH, value: {{ $.Values.releases.branch | quote }}}
@@ -141,6 +145,18 @@ spec:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: {drop: [ALL]}
+          {{- if .Values.gitops.rollbackService.url }}
+          volumeMounts:
+            - {name: rollback-service-token, mountPath: /var/run/secrets/rollback-service, readOnly: true}
+      volumes:
+        - name: rollback-service-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  audience: {{ required "gitops.rollbackService.audience is required" .Values.gitops.rollbackService.audience | quote }}
+                  expirationSeconds: 3600
+          {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector: {{- toYaml . | nindent 8 }}
       {{- end }}

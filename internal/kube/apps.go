@@ -332,6 +332,18 @@ type ArgoOperation struct {
 	BackingUp  bool       `json:"backingUp,omitempty"`
 }
 
+// ArgoApplication reads one application.
+func (c *Client) ArgoApplication(ctx context.Context, namespace, name string) (ArgoApplication, error) {
+	if c.Dynamic == nil {
+		return ArgoApplication{}, fmt.Errorf("%w: Argo CD is not reachable", ErrInvalid)
+	}
+	item, err := c.Dynamic.Resource(argoAppGVR).Namespace(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return ArgoApplication{}, err
+	}
+	return describeApplication(*item), nil
+}
+
 func (c *Client) ArgoApplications(ctx context.Context) ([]ArgoApplication, error) {
 	if c.Dynamic == nil {
 		return nil, nil
@@ -342,28 +354,32 @@ func (c *Client) ArgoApplications(ctx context.Context) ([]ArgoApplication, error
 	}
 	out := make([]ArgoApplication, 0, len(list.Items))
 	for _, item := range list.Items {
-		a := ArgoApplication{Name: item.GetName(), Namespace: item.GetNamespace()}
-		a.Destination, _, _ = unstructured.NestedString(item.Object, "spec", "destination", "namespace")
-		a.Sync, _, _ = unstructured.NestedString(item.Object, "status", "sync", "status")
-		a.Health, _, _ = unstructured.NestedString(item.Object, "status", "health", "status")
-		a.Revision, _, _ = unstructured.NestedString(item.Object, "status", "sync", "revision")
-		a.OperationPhase, _, _ = unstructured.NestedString(item.Object, "status", "operationState", "phase")
-		for _, f := range [][]string{
-			{"status", "operationState", "finishedAt"},
-			{"status", "operationState", "startedAt"},
-			{"status", "reconciledAt"},
-		} {
-			if s, _, _ := unstructured.NestedString(item.Object, f...); s != "" {
-				if t, err := time.Parse(time.RFC3339, s); err == nil {
-					a.Changed = &t
-					break
-				}
-			}
-		}
-		describeSync(&a, item.Object)
-		out = append(out, a)
+		out = append(out, describeApplication(item))
 	}
 	return out, nil
+}
+
+func describeApplication(item unstructured.Unstructured) ArgoApplication {
+	a := ArgoApplication{Name: item.GetName(), Namespace: item.GetNamespace()}
+	a.Destination, _, _ = unstructured.NestedString(item.Object, "spec", "destination", "namespace")
+	a.Sync, _, _ = unstructured.NestedString(item.Object, "status", "sync", "status")
+	a.Health, _, _ = unstructured.NestedString(item.Object, "status", "health", "status")
+	a.Revision, _, _ = unstructured.NestedString(item.Object, "status", "sync", "revision")
+	a.OperationPhase, _, _ = unstructured.NestedString(item.Object, "status", "operationState", "phase")
+	for _, f := range [][]string{
+		{"status", "operationState", "finishedAt"},
+		{"status", "operationState", "startedAt"},
+		{"status", "reconciledAt"},
+	} {
+		if s, _, _ := unstructured.NestedString(item.Object, f...); s != "" {
+			if t, err := time.Parse(time.RFC3339, s); err == nil {
+				a.Changed = &t
+				break
+			}
+		}
+	}
+	describeSync(&a, item.Object)
+	return a
 }
 
 // describeSync reads what Argo CD applies from, and its past and current syncs.

@@ -3,9 +3,13 @@ package kube
 import (
 	"context"
 	"errors"
+	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
 	"github.com/fattyatom/clusterdeck/internal/gitops"
 )
@@ -119,6 +123,39 @@ func TestRollbackPR(t *testing.T) {
 	if _, err := c.RollbackPR(ctx, "argocd", "shop", "1111111", "me"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("no change: %v", err)
 	}
+	git.openErr = gitops.ErrInvalid
+	if _, err := c.RollbackPR(ctx, "argocd", "shop", "1111111", "me"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a commit git refuses: %v", err)
+	}
+	git.openErr = errors.New("boom")
+	if _, err := c.RollbackPR(ctx, "argocd", "shop", "1111111", "me"); err == nil || errors.Is(err, ErrInvalid) {
+		t.Fatalf("GitHub failing is not the request's fault: %v", err)
+	}
+}
+
+func TestOneArgoApplicationReadsLikeTheList(t *testing.T) {
+	ctx := context.Background()
+	c, _ := newClient(t, argoDyn(t, gitApp(gitSource, nil)))
+	list, err := c.ArgoApplications(ctx)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("list = %+v, %v", list, err)
+	}
+	one, err := c.ArgoApplication(ctx, "argocd", "shop")
+	if err != nil || !reflect.DeepEqual(one, list[0]) {
+		t.Fatalf("one = %+v, %v, want %+v", one, err, list[0])
+	}
+	if one.Source == nil || one.Source.Path != "apps/shop" || one.Destination != "shop" || len(one.History) == 0 {
+		t.Fatalf("one = %+v", one)
+	}
+	for _, at := range [][2]string{{"argocd", "ghost"}, {"elsewhere", "shop"}} {
+		if _, err := c.ArgoApplication(ctx, at[0], at[1]); !apierrors.IsNotFound(err) {
+			t.Errorf("%v: %v, want not found", at, err)
+		}
+	}
+	c.Dynamic = nil
+	if _, err := c.ArgoApplication(ctx, "argocd", "shop"); !errors.Is(err, ErrInvalid) {
+		t.Errorf("without Argo CD: %v", err)
+	}
 }
 
 func TestRollbackPRRespectsActionNamespaces(t *testing.T) {
@@ -174,5 +211,26 @@ func TestAutoRollbackByPR(t *testing.T) {
 	}
 	if g := (&fakeGit{landed: true}); len(func() []gitops.Request { setup(g).AutoRollback(ctx, nil); return g.opened }()) != 0 {
 		t.Fatal("no pull request may be opened after a rollback landed")
+	}
+}
+
+func TestARefusedAutoRollbackDoesNotStopTheOthers(t *testing.T) {
+	opted := map[string]string{AnnAutoRollback: "true"}
+	first, second := rolloutDeployment(2, opted), rolloutDeployment(2, opted)
+	second.Name = "worker"
+	before, after := rs(1, "web:1", time.Hour), rs(2, "web:2", 10*time.Minute)
+	before.Name, after.Name = "worker-h1", "worker-h2"
+	before.OwnerReferences[0].Name, after.OwnerReferences[0].Name = "worker", "worker"
+	git := &fakeGit{openErr: fmt.Errorf("%w: shop had a rollback a moment ago", gitops.ErrInvalid)}
+	c, _ := newClient(t, argoDyn(t, gitApp(gitSource, nil)), first, second, before, after, rs(1, "web:1", time.Hour), rs(2, "web:2", 10*time.Minute), crashingPod(2))
+	c.Git = git
+	_, err := c.AutoRollback(context.Background(), nil)
+	if len(git.opened) != 2 {
+		t.Fatalf("asked for %d rollbacks, want 2", len(git.opened))
+	}
+	for _, want := range []string{"shop/web: ", "shop/worker: ", "a moment ago"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %v, want it to name %q", err, want)
+		}
 	}
 }

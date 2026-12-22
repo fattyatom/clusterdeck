@@ -226,7 +226,10 @@ Its description lists, each cut at 30 entries with "… and N more":
 |---|---|
 | One git source on github.com, with a `path`, tracking a branch | Several sources, Helm charts from a chart repository, other git hosts, a `targetRevision` that is a tag or commit |
 
-clusterdeck authenticates in one of two ways. Either needs, on the
+The chosen commit has to be on that branch: a commit that was never merged is refused.
+
+clusterdeck authenticates in one of two ways. Unless a [separate
+service](#a-separate-rollback-service) does the writing, either needs, on the
 repositories your Applications use, **Contents: read and write** and **Pull
 requests: read and write**. clusterdeck only creates branches named
 `clusterdeck/rollback-*`, and merges only a pull request a person just confirmed on
@@ -388,6 +391,61 @@ the app's Releases page when `OIDC_REDIRECT_URL` says where that is. When one
 commit releases several apps the status is the worst of them. This needs the
 GitHub App permission **Commit statuses: write**; without it the pages say so.
 
+### A separate rollback service
+
+A key that can open and merge a rollback can write anything to the repository. To
+keep it away from clusterdeck, run `clusterdeck-rollback`, a second program in the
+same image, and give clusterdeck itself read-only access. The buttons work as before.
+[`examples/rollback-service.yaml`](examples/rollback-service.yaml) has the manifests.
+
+```yaml
+gitops:
+  github:
+    app: {existingSecret: clusterdeck-github-app} # Contents and Pull requests: read-only
+  rollbackService:
+    url: http://clusterdeck-rollback.clusterdeck-rollback.svc:8080
+```
+
+clusterdeck then sends only the application's name, the versions, the snapshot and
+who asked, and proves who it is with a Kubernetes token made for this service. The
+service reads the rest from Argo CD and refuses a request unless:
+
+- the application is in its Argo CD namespace, deploys to one of `ROLLBACK_NAMESPACES`,
+  and comes from `ROLLBACK_REPO` and `ROLLBACK_BRANCH`;
+- the version is in the application's Argo CD sync history, its last 10 syncs by
+  default, and is a commit of the branch;
+- the snapshot is in the application's own backup folder;
+- the application had no rollback within 10 minutes, and all of them had fewer than
+  6 within an hour.
+
+So an older version than Argo CD lists needs a pull request of your own. Whoever takes
+clusterdeck over can still ask for a rollback within these rules, in anyone's name.
+
+To set it up:
+
+1. Create a second GitHub App with **Contents** and **Pull requests: read and write**,
+   installed only on that repository, and put its key in the service's namespace. An
+   App's key can mint every permission the App has, so the two cannot share one.
+2. Deploy the service. Keep its namespace out of `actions.namespaces`, and its Argo CD
+   Application out of what clusterdeck may sync. With `actions.argoSync`, keep the
+   example's admission policy: without it clusterdeck could rewrite an Application's
+   source and history, which the service trusts.
+3. Set `gitops.rollbackService.url` and try a rollback in testing.
+4. Take the write access to Contents and Pull requests from clusterdeck's own App.
+   Only this step removes the risk. Keep **Commit statuses: read and write** if it
+   publishes [health checks](#health-checks).
+
+| Variable of the service | Default |
+|---|---|
+| `ROLLBACK_REPO`, `ROLLBACK_BRANCH` | required, as owner/name; `main` |
+| `ROLLBACK_NAMESPACES` | required: the destination namespaces it may roll back |
+| `ROLLBACK_CALLER` | required: clusterdeck's account, `system:serviceaccount:<namespace>:<name>` |
+| `ROLLBACK_AUDIENCE` | `clusterdeck-rollback`, as in `gitops.rollbackService.audience` |
+| `ROLLBACK_APP_INTERVAL`, `ROLLBACK_HOURLY_LIMIT` | `10m`, `6`; counted in memory, so run one replica |
+| `ARGOCD_NAMESPACE` | `argocd` |
+| `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_TOKEN`, `GITHUB_API_URL` | as for clusterdeck; the App or the token is required |
+| `LISTEN_ADDR`, `KUBECONFIG` | `:8080`, in-cluster config |
+
 ### Rolling back a release
 
 The latest release has a **Roll back to …** button when an earlier one ran well:
@@ -481,6 +539,7 @@ The binary reads environment variables; the chart sets them from values.
 | `AUTO_ROLLBACK_ENABLED`, `AUTO_ROLLBACK_INTERVAL` | `false`, `30s`; needs `ACTIONS_ENABLED` |
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` | empty; both or neither; the App wins over `GITHUB_TOKEN` |
 | `GITHUB_TOKEN`, `GITHUB_API_URL` | empty (no rollback by pull request), `https://api.github.com` |
+| `ROLLBACK_SERVICE_URL`, `ROLLBACK_SERVICE_TOKEN_FILE` | empty: clusterdeck writes rollbacks itself; `/var/run/secrets/rollback-service/token`. Needs a GitHub token or App too, to read. See [A separate rollback service](#a-separate-rollback-service) |
 | `RELEASES_REPO`, `RELEASES_BRANCH` | empty: no pull requests, merges, health checks or release rollbacks; `main`. Needs `RELEASES_ENV` and a GitHub token or App. The old names `INFLIGHT_REPO` and `INFLIGHT_BRANCH` work for one more release and log a warning |
 | `DOCO_CD_URL`, `DOCO_CD_API_KEY` | empty: no Docker tab. The address without `/v1/api`, and a key ([permissions](#docker-apps)). With only one of them the tab stays off and a warning is logged |
 | `RELEASES_ENV` | empty: releases are not recorded; `testing` or `production` |
