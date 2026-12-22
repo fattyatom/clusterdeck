@@ -13,6 +13,7 @@ async function hold(page, path) {
   let answer;
   const answered = new Promise((resolve) => (answer = resolve));
   await page.route(`**${path}`, async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
     count++;
     await route.fulfill(await answered);
   });
@@ -23,8 +24,9 @@ async function askRunNow(page, world) {
   const j = backupJob(world);
   const held = await hold(page, `/api/cronjobs/${j.namespace}/${j.name}/run`);
   await page.goto("/#backups");
-  await rowOf(page, j).getByRole("button", { name: "Run now" }).click();
-  return { held, d: dialog(page, "Run now"), go: "Run now" };
+  const opener = rowOf(page, j).getByRole("button", { name: "Run now" });
+  await opener.click();
+  return { held, d: dialog(page, "Run now"), go: "Run now", working: "Working…", opener };
 }
 
 async function askRestore(page, world) {
@@ -32,18 +34,33 @@ async function askRestore(page, world) {
   const target = `${t.namespace}/${t.name}`;
   const held = await hold(page, `/api/restores/${target}/run`);
   await page.goto("/#backups");
-  await rowOf(page, t).getByRole("button", { name: "Restore…" }).click();
+  const opener = rowOf(page, t).getByRole("button", { name: "Restore…" });
+  await opener.click();
   const d = dialog(page, "Restore");
   await d.getByLabel(`Type ${target} to confirm`).fill(target);
-  return { held, d, go: "Run restore" };
+  return { held, d, go: "Run restore", working: "Working…", opener };
 }
 
-for (const [name, ask] of [["a confirmation", askRunNow], ["a form", askRestore]]) {
+async function askRollback(page, world) {
+  const { offered } = await world.offers();
+  const { r } = need(offered, ({ offer }) => offer.kind === "rollback" && world.allowed(offer.namespace), "a rollback");
+  const path = `/api/releases/${r.id}/rollback`;
+  const plan = await world.get(path);
+  const held = await hold(page, path);
+  await page.goto(`/#releases/${r.application}`);
+  const opener = page.getByRole("listitem", { name: r.id, exact: true }).getByRole("button", { name: /^Roll back to / });
+  await opener.click();
+  const d = dialog(page, "Roll back");
+  await d.getByRole("textbox").fill(plan.confirm);
+  return { held, d, go: "Roll back", working: "Rolling back…", opener };
+}
+
+for (const [name, ask] of [["a confirmation", askRunNow], ["a form", askRestore], ["a release rollback", askRollback]]) {
   test(`${name} stays open and locked while it works, then shows the answer in place`, async ({ page, world }) => {
-    const { held, d, go } = await ask(page, world);
+    const { held, d, go, working } = await ask(page, world);
     await d.getByRole("button", { name: go, exact: true }).click();
     await expect(d.getByRole("status")).toContainText("Working");
-    await expect(d.getByRole("button", { name: "Working…" })).toBeDisabled();
+    await expect(d.getByRole("button", { name: working })).toBeDisabled();
     await expect(d.getByRole("button", { name: "Cancel" })).toBeDisabled();
     await expect(d.getByRole("button", { name: "Close" })).toBeDisabled();
     await d.evaluate((el) => el.addEventListener("close", () => (el.dataset.closed = "yes"), { once: true }));
@@ -68,7 +85,7 @@ for (const [name, ask] of [["a confirmation", askRunNow], ["a form", askRestore]
 
   test(`${name} that fails says why, and asks again when opened again`, async ({ page, world, allowApiErrors }) => {
     allowApiErrors();
-    const { held, d, go } = await ask(page, world);
+    const { held, d, go, opener } = await ask(page, world);
     const title = await d.getByRole("heading").innerText();
     await d.getByRole("button", { name: go, exact: true }).click();
     held.answer({ status: 500, json: { error: "held-failure-e2e" } });
@@ -76,7 +93,7 @@ for (const [name, ask] of [["a confirmation", askRunNow], ["a form", askRestore]
     await expect(failed.getByRole("alert")).toContainText("held-failure-e2e");
     await page.keyboard.press("Escape");
     await expect(page.locator("dialog[open]")).toHaveCount(0);
-    await page.getByRole("button", { name: title === "Restore" ? "Restore…" : "Run now" }).first().click();
+    await opener.click();
     await expect(d.getByRole("button", { name: go, exact: true })).toBeVisible();
     await expect(page.getByText("held-failure-e2e")).toHaveCount(0);
   });

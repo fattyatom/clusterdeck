@@ -14,6 +14,8 @@
     size = "md",
     label, // the button that starts the action
     done = title, // what the answer is titled
+    working = "Working…", // the button while the action runs
+    note = "Working, waiting for the answer",
     ready = true,
     run,
     onsettled,
@@ -62,9 +64,9 @@
     {#if outcome}
       <button class="primary" bind:this={closeButton} onclick={() => (open = false)}>Close</button>
     {:else}
-      {#if running}<span class="muted small working" role="status"><span class="spinner" aria-hidden="true"></span>Working, waiting for the answer</span>{/if}
+      {#if running}<span class="muted small working" role="status"><span class="spinner" aria-hidden="true"></span>{note}</span>{/if}
       <button type="button" disabled={running} onclick={() => (open = false)}>Cancel</button>
-      <button type="submit" form="{id}-form" class="danger solid" disabled={running || !ready}>{running ? "Working…" : label}</button>
+      <button type="submit" form="{id}-form" class="danger solid" disabled={running || !ready}>{running ? working : label}</button>
     {/if}
   {/snippet}
 </Modal>

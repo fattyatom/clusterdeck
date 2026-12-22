@@ -1,5 +1,3 @@
-import { settled } from "./action.js";
-
 export const notice = $state({ open: false, title: "", text: "", tone: "" });
 
 export function show(title, text, tone = "") {
@@ -7,12 +5,6 @@ export function show(title, text, tone = "") {
   notice.text = text || "(empty)";
   notice.tone = tone;
   notice.open = true;
-}
-
-export async function act(label, fn) {
-  const out = await settled(label, fn);
-  show(out.title, out.text, out.tone);
-  return out.ok;
 }
 
 const NOTHING = { title: "", text: "", label: "Confirm", done: "", run: null };
