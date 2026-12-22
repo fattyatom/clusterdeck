@@ -11,11 +11,12 @@ Read `tdd` first; this skill is the Go half of its inner loop.
 
 | Package | Owns | Test seam |
 |---|---|---|
-| `internal/server` | HTTP routes, auth, CSRF header, action audit log, JSON errors | `Provider` (every backend), `KubeExtras` (optional, Kubernetes only; 501 without it), `InFlight`, `Releases` and `metrics.Provider` interfaces; `newServer()` and `do()` helpers in `server_test.go` with `fakeCluster` |
+| `internal/server` | HTTP routes, auth, CSRF header, action audit log, JSON errors | `Provider` (every backend), `KubeExtras` (optional, Kubernetes only; 501 without it), `InFlight`, `Releases`, `Docker` and `metrics.Provider` interfaces; `newServer()` and `do()` helpers in `server_test.go` with `fakeCluster` |
 | `internal/kube` | reading the cluster, rollouts, rollback, backups, restore, logs | `k8s.io/client-go/kubernetes/fake` and `dynamic/fake` clientsets |
 | `internal/gitops` | GitHub App auth, rollback pull requests | `httptest.NewServer` standing in for the GitHub API |
 | `internal/metrics` | SigNoz and Prometheus queries | `httptest.NewServer` |
 | `internal/release` | the release model and state rules, records in ConfigMaps, the recorder, and reading pin-promoter's pull requests | pure functions over `[]Release` with a fixed `now`; `Store`, `GitHub` and `ArgoLister` fakes |
+| `internal/doco` | reading apps, runs and jobs from doco-cd, without quoting its messages | `doco/fake`, pinned to recorded v0.143.0 answers |
 | `internal/inflight` | promotions, soak and watch windows | fakes of its GitHub and Argo readers |
 | `internal/auth`, `internal/config` | OIDC and env config | `httptest`, `t.Setenv` |
 | `cmd/clusterdeck` | wiring only, no logic | covered through the packages it wires |

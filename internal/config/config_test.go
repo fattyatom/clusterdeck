@@ -36,6 +36,9 @@ func TestValidation(t *testing.T) {
 		"inflight repo not owner/name": {"INFLIGHT_REPO": "homelab", "GITHUB_TOKEN": "t"},
 		"bad soak":                     {"SOAK_SECONDS": "1h"},
 		"negative watch":               {"WATCH_SECONDS": "-1"},
+		"doco-cd url without scheme":   {"DOCO_CD_URL": "doco:8080", "DOCO_CD_API_KEY": "k"},
+		"doco-cd url without host":     {"DOCO_CD_URL": "http://", "DOCO_CD_API_KEY": "k"},
+		"doco-cd url with a query":     {"DOCO_CD_URL": "http://doco?a=b", "DOCO_CD_API_KEY": "k"},
 	}
 	for name, e := range cases {
 		if _, err := FromEnv(env(e)); err == nil {
@@ -207,5 +210,38 @@ func TestPublicURLComesFromTheLoginCallback(t *testing.T) {
 		if got := (&Config{OIDCRedirectURL: in}).PublicURL(); got != want {
 			t.Errorf("PublicURL(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestDocoCD(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		env  map[string]string
+		want bool
+	}{
+		{"neither", nil, false},
+		{"url only", map[string]string{"DOCO_CD_URL": "http://doco:8080"}, false},
+		{"key only", map[string]string{"DOCO_CD_API_KEY": "k"}, false},
+		{"both", map[string]string{"DOCO_CD_URL": " http://doco:8080/ ", "DOCO_CD_API_KEY": " k "}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := FromEnv(env(tc.env))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.DocoCD() != tc.want {
+				t.Fatalf("DocoCD() = %v, want %v", c.DocoCD(), tc.want)
+			}
+			if tc.want && (c.DocoCDURL != "http://doco:8080/" || c.DocoCDAPIKey != "k") {
+				t.Fatalf("url %q key %q", c.DocoCDURL, c.DocoCDAPIKey)
+			}
+		})
+	}
+}
+
+func TestBadDocoCDURLIsNotQuoted(t *testing.T) {
+	_, err := FromEnv(env(map[string]string{"DOCO_CD_URL": "ftp://user:hunter2@doco", "DOCO_CD_API_KEY": "k"}))
+	if err == nil || strings.Contains(err.Error(), "hunter2") {
+		t.Fatalf("err = %v, want one without the URL", err)
 	}
 }

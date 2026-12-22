@@ -51,6 +51,13 @@ test("Backups offers neither Run now nor Restore", async ({ page, world }) => {
   await expect(page.locator("main").getByRole("button", { name: ACTION_BUTTONS })).toHaveCount(0);
 });
 
+test("Docker shows its apps and offers no action", async ({ page, world }) => {
+  const a = need((await world.docker()).apps, () => true, "a Docker app");
+  await page.goto("/#docker");
+  await expect(page.getByRole("row", { name: a.stack, exact: true })).toBeVisible();
+  await expect(page.locator("main").getByRole("button")).toHaveCount(0);
+});
+
 test("the API refuses every kind of action", async ({ request, world }) => {
   const app = need(world.apps, (a) => a.workloads.some((w) => w.pods.length), "an app with a pod");
   const w = app.workloads.find((w) => w.pods.length);

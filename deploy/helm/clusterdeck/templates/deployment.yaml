@@ -108,6 +108,14 @@ spec:
             - {name: RELEASES_NAMESPACE, value: {{ $.Release.Namespace | quote }}}
             - {name: RELEASES_PEER_NAMESPACE, value: {{ $.Values.releases.peerNamespace | quote }}}
             {{- end }}
+            {{- with .Values.docker.url }}
+            - {name: DOCO_CD_URL, value: {{ . | quote }}}
+            - name: DOCO_CD_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "docker.existingSecret is required" $.Values.docker.existingSecret }}
+                  key: {{ $.Values.docker.secretKey }}
+            {{- end }}
             {{- if eq .Values.metrics.provider "prometheus" }}
             - {name: PROMETHEUS_URL, value: {{ required "metrics.prometheus.url is required" .Values.metrics.prometheus.url | quote }}}
             {{- end }}

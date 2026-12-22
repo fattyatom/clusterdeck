@@ -43,6 +43,7 @@ export async function loadWorld(request) {
       await expect.poll(async () => (data = await get("/api/activity")).refreshing, { message: "pull requests are read" }).toBe(false);
       return data;
     },
+    docker: () => get("/api/docker"),
     releases: (applications) => get(`/api/releases?${new URLSearchParams(applications.map((a) => ["application", a]))}`),
     // Every release of the last day's applications, and those with a rollback on offer.
     async offers() {

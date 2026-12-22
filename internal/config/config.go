@@ -34,6 +34,8 @@ type Config struct {
 	GitHubAPIURL            string
 	GitHubAppID             string
 	GitHubAppPrivateKey     string
+	DocoCDURL               string
+	DocoCDAPIKey            string
 	InFlightRepo            string
 	InFlightBranch          string
 	SoakSeconds             int64
@@ -53,6 +55,9 @@ type Config struct {
 }
 
 func (c *Config) OIDC() bool { return c.OIDCIssuerURL != "" }
+
+// DocoCD says whether clusterdeck can read a doco-cd.
+func (c *Config) DocoCD() bool { return c.DocoCDURL != "" && c.DocoCDAPIKey != "" }
 
 func FromEnv(getenv func(string) string) (*Config, error) {
 	get := func(key, def string) string {
@@ -81,6 +86,8 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 		GitHubAPIURL:            get("GITHUB_API_URL", "https://api.github.com"),
 		GitHubAppID:             get("GITHUB_APP_ID", ""),
 		GitHubAppPrivateKey:     get("GITHUB_APP_PRIVATE_KEY", ""),
+		DocoCDURL:               get("DOCO_CD_URL", ""),
+		DocoCDAPIKey:            get("DOCO_CD_API_KEY", ""),
 		InFlightRepo:            get("INFLIGHT_REPO", ""),
 		InFlightBranch:          get("INFLIGHT_BRANCH", "main"),
 		ReleasesEnv:             get("RELEASES_ENV", ""),
@@ -116,6 +123,12 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 	for key, dst := range map[string]*int64{"SOAK_SECONDS": &c.SoakSeconds, "WATCH_SECONDS": &c.WatchSeconds} {
 		if *dst, err = strconv.ParseInt(get(key, "3600"), 10, 64); err != nil || *dst < 0 {
 			return nil, fmt.Errorf("%s must be a whole number of seconds", key)
+		}
+	}
+	if c.DocoCDURL != "" {
+		u, err := url.Parse(c.DocoCDURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+			return nil, fmt.Errorf("DOCO_CD_URL must be the http(s) address of doco-cd, without a query")
 		}
 	}
 	if c.InFlightRepo != "" {

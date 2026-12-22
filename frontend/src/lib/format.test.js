@@ -43,6 +43,9 @@ test("tone maps backup, node, Argo and rollout states", () => {
   assert.equal(tone("failed"), "bad");
   assert.equal(tone("NotReady"), "bad");
   assert.equal(tone("progressing"), "info");
+  assert.equal(tone("healthy"), "good");
+  assert.equal(tone("degraded"), "bad");
+  assert.equal(tone("accepted"), "info");
   assert.equal(tone("whatever"), "muted");
 });
 
@@ -56,6 +59,7 @@ test("bounds and linePath scale points into the box", () => {
 
 test("parseRoute opens Activity and an application's releases", () => {
   assert.deepEqual(parseRoute("#activity"), { view: "activity" });
+  assert.deepEqual(parseRoute("#docker"), { view: "docker" });
   assert.deepEqual(parseRoute(releasesHref("shop testing")), { view: "releases", application: "shop testing" });
   assert.deepEqual(parseRoute("#releases"), { view: "overview" });
 });

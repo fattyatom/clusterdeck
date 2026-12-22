@@ -18,7 +18,7 @@ clusterdeck is that page and nothing else. Three rules keep it small:
    ran. It refuses a rollback the GitOps controller would undo. In git it only
    writes rollbacks, and merges one only when a person confirmed it.
 2. **It stores release records and nothing else.** No database, no PVC. State
-   comes from the Kubernetes API and an optional metrics backend. The one
+   comes from the Kubernetes API, and optionally a metrics backend and doco-cd. The one
    exception is a ConfigMap per release in its own namespace, because Argo CD
    keeps only its last few syncs and not how they went. Losing them loses
    history, never the ability to run: git stays the audit trail.
