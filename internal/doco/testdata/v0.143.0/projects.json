@@ -1,0 +1,19 @@
+{
+  "content": [
+    {
+      "ID": "testing-web",
+      "Name": "testing-web",
+      "Status": "created(2), exited(1), running(1)",
+      "ConfigFiles": "/tmp/work/data/fixtures/main/artifacts/3e52624860c465247251b7801b8fd4b886c99a0f/web/docker-compose.yml,/tmp/work/data/fixtures/main/artifacts/a77dd99b2c7541959e1a74af2503999d0dc1cd35/web/docker-compose.yml",
+      "Reason": ""
+    },
+    {
+      "ID": "testing-worker",
+      "Name": "testing-worker",
+      "Status": "running(1)",
+      "ConfigFiles": "/tmp/work/data/fixtures/main/artifacts/a77dd99b2c7541959e1a74af2503999d0dc1cd35/worker/docker-compose.yml",
+      "Reason": ""
+    }
+  ],
+  "job_id": "01a29aa1-c38a-70eb-b04b-9ff215436110"
+}
