@@ -25,6 +25,7 @@ func TestReasonRebuildsOnlyKnownMessages(t *testing.T) {
 		{"skipped", "deployment paused: `testing-web`", "deployment paused"},
 		{"skipped", "deployment of web deferred by sync window night until 2026-12-22T06:00:00Z", "waiting for a sync window"},
 		{"skipped", "deployment retry suppressed for web (default): delay", "waiting to retry a failed deployment"},
+		{"skipped", "self-update handover in progress", "doco-cd was updating itself"},
 		{"failed", "failed to clone repository: hunter2", unknown},
 		{"skipped", "hunter2", unknown},
 		{"failed", `service "hunter2 x" didn't complete successfully: exit 1`, unknown},

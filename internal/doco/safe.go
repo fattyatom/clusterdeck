@@ -23,7 +23,12 @@ var reasons = []struct {
 	{regexp.MustCompile(`^deployment retry suppressed`), "waiting to retry a failed deployment"},
 	{regexp.MustCompile(`deferred by sync window`), "waiting for a sync window"},
 	{regexp.MustCompile(`^deployment paused`), "deployment paused"},
+	{selfUpdate, "doco-cd was updating itself"},
 }
+
+// selfUpdate matches the whole message: doco-cd adds other text only when
+// something failed too.
+var selfUpdate = regexp.MustCompile(`^self-update handover in progress$`)
 
 func reason(status, message string) string {
 	if status != "failed" && status != "skipped" {

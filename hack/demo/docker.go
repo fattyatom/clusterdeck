@@ -49,6 +49,7 @@ func demoDocker(now time.Time) *doco.Client {
 	s.AddRun(run("run-1", "webhook", "succeeded", "deployment completed", 3*time.Hour, stacks...))
 	s.AddRun(run("run-2", "webhook", "failed", "deployment failed: failed to deploy stack production-status: failed to pull images: demo", 40*time.Minute, stacks...))
 	s.AddRun(run("run-3", "poll", "skipped", "deployment retry suppressed", 5*time.Minute, stacks...))
+	s.AddRun(run("run-4", "poll", "failed", "self-update handover in progress", 2*time.Minute, stacks...))
 	cleanup := run("job-1", "scheduled_job", "failed", "container testing-status/cleanup exited with status 3", 7*time.Hour, fake.Target{Stack: "testing-status"})
 	s.AddRun(cleanup)
 	s.SetJobs(

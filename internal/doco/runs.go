@@ -79,6 +79,11 @@ type apiRun struct {
 }
 
 func (r apiRun) run() Run {
+	// doco-cd reports a webhook run that meets its own self-update as skipped, but
+	// a poll as failed.
+	if r.Status == "failed" && selfUpdate.MatchString(r.Message) {
+		r.Status = "skipped"
+	}
 	out := Run{
 		ID: r.JobID, Trigger: r.Trigger, Status: r.Status, Repository: name(r.Repository), Ref: name(r.Revision),
 		Stacks: []string{}, FailedStacks: []string{}, Reason: reason(r.Status, r.Message),
