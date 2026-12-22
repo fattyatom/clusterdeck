@@ -32,7 +32,7 @@ cd frontend && npx playwright test -g "Run now"        # by title
 ## Writing a spec
 
 - One file per view or flow: `navigation`, `overview`, `apps`, `logs`,
-  `app-detail`, `releases`, `activity`, `backups`, `inflight`, `docker`, `load`, `dialogs`, `readonly`.
+  `app-detail`, `releases`, `activity`, `backups`, `docker`, `load`, `dialogs`, `readonly`.
 - **Always import from `./fixtures.js`**, never `@playwright/test`:
   ```js
   import { test, expect, answer, dialog } from "./fixtures.js";
@@ -60,7 +60,7 @@ cd frontend && npx playwright test -g "Run now"        # by title
 - **No environment hard-codes.** Specs never name the demo's namespaces,
   apps, pods, PR numbers, versions, cluster name or user. Use the `world`
   fixture (`e2e/world.js`): it reads `/api/config`, `/api/apps`,
-  `/api/backups`, `/api/restores`, `/api/overview`, `/api/inflight` (and
+  `/api/backups`, `/api/restores`, `/api/overview` (and
   rollouts, logs, metrics on demand) fresh for each test. Pick the subject by
   what it must be, and compute what the page must show from the API data:
   ```js
@@ -89,9 +89,8 @@ cd frontend && npx playwright test -g "Run now"        # by title
 | logs | opens with lines; severity filter is sent to the server; search highlights; close |
 | app-detail | Argo pipeline; cluster rollback sends the chosen revision; self-heal app opens a PR; no rollback outside action namespaces; empty app |
 | backups | list; actions offered only in action namespaces; Run now confirm; restore disabled until the confirm text is typed; restore sends params; cancel |
-| activity | a line per release with state, merge and message; pull requests not in the cluster yet; link to the app's releases; empty day and notices |
+| activity | a line per release with state, merge and message; pull requests not in the cluster yet, with their checks, notes and shortened digests; apps Argo CD has not settled; link to the app's releases; empty day and notices |
 | releases | both environments side by side; current release; timeline; no actions in the other environment; rollback with and without data, refused, cancelled; data restore alone; an application without workloads; a deploy shows in the timeline |
-| inflight | notices; PR links open in a new tab; waiting-on and change; digests shortened |
 | docker | apps with health, commit and services; failed deployment of a running app; jobs; runs; a refused section is a notice; no apps; no tab when not configured |
 | dialogs | a confirmation and a form stay open and locked while the request runs; answer and failure in the same dialog; the answer survives leaving the page; Escape and backdrop cancel |
 | load | charts; range toggles refetch; hover readout; Details table links to apps |
@@ -101,7 +100,7 @@ A new view or flow adds a row here and a spec for it.
 
 ## Demo data
 
-Needed data goes in `hack/demo/main.go` (fake clientset objects, `demoInFlight`, `demoDocker`,
+Needed data goes in `hack/demo/main.go` (fake clientset objects, `demoDocker`,
 `wave` metrics, `demoGit`). Keep it deterministic: relative times are fine,
 random values are not. It must keep every kind of subject the specs `need()`
 (e.g. an app outside `cluster.ActionNamespaces`, a self-healing Argo CD app);

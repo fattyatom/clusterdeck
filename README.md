@@ -15,8 +15,7 @@ undo it. Where it would, the rollback is a pull request.
 | Overview | Node readiness, CPU and memory now, pod phases, recent warning events | Kubernetes API, metrics-server |
 | Apps | A sidebar per environment (Testing, Production, Platform) listing each application by name. An application's page has its Argo CD sync and health with **Deploy**, every workload and pod with state, restarts, age, node and logs, **Restart** per pod, **Rolling restart** per workload and **Restart all**, and its namespace's backups with **Run now** and **Restore** | Kubernetes API, Argo CD `Application`s (optional), backup CronJobs |
 | App → Releases | Every release of the application in testing and production, side by side: what was merged, by whom, and a timeline of what Argo CD did with it. Below it, per Deployment: a Synced → Rolled out → Available → Healthy pipeline, the last 10 revisions with their images, Argo CD sync history, **Roll back** to any revision, and opt-in **auto-rollback** | Release records (below), Deployments, ReplicaSets, pods, Argo CD `Application`s |
-| Activity | Releases under way or in trouble, promotion and rollback pull requests that have not reached the cluster, and everything released in the last day, for both environments | Release records (below), GitHub (optional) |
-| In flight | Every promotion and rollback pull request still open, merged promotions still inside their watch window, and Argo CD applications not yet synced or healthy, newest first, with what each is waiting on | GitHub (pull requests, commit statuses, Actions), Argo CD `Application`s (optional) |
+| Activity | Releases under way or in trouble, Argo CD applications not synced or not healthy, promotion and rollback pull requests that have not reached the cluster with what each waits on, and everything released in the last day, for both environments | Release records (below), GitHub (optional) |
 | Docker | Every Compose app [doco-cd](https://github.com/kimdre/doco-cd) deploys, with its health, commit and services, its scheduled jobs, and the runs that failed. Read-only | doco-cd (optional) |
 | Backups | Every backup and restore-check CronJob: health, last success, next run, last 5 runs, **Run now** | CronJobs and Jobs you label |
 | Restore | Restore templates with typed parameters and a typed confirmation | ConfigMaps you label |
@@ -291,31 +290,6 @@ DaemonSets are not.
 | pending | New, has not had the chance to run yet |
 | suspended | `spec.suspend: true` |
 
-## In flight
-
-`GET /api/inflight` lists every deployment still under way in one repository
-(`INFLIGHT_REPO`, `owner/name`), using the GitHub token or App above. It is
-read-only and cached for 60 seconds so the page does not spend the rate limit.
-
-| Row | From | Waiting on |
-|---|---|---|
-| Open pull request labelled `pin-promotion`, `pin-rollback` or `folder-promotion` | the `<!-- pin-promoter:{json} -->` footer (`old_tag` → `new_tag`, `path`, `source`, or `mode: folder` with `source_commit`) | `soak` while the bump in the testing file is younger than `SOAK_SECONDS`, then `health` until the `pin-promoter/testing-health` status is green, `CI` until `ci-ok` (or `ci-ok-fallback`) and every other check is green, `human` with the `needs-human` label, else `merge` |
-| Merged promotion, not labelled `watch-ok` or `rolled-back` | merged within `WATCH_SECONDS` (plus 15 minutes of grace) | `watch` |
-| Merged rollback | until its Argo CD application is `Synced` and `Healthy` | `sync` |
-| Argo CD `Application` | not `Synced`, an operation running, or not `Healthy` | `sync` or `health` |
-
-The soak is the age of the newest commit on `INFLIGHT_BRANCH` whose diff of the
-testing file adds or removes `repo:new_tag` (only `new_tag` in a
-`kustomization.yaml`), the same rule as pin-promoter's `bump_age_seconds`.
-Applications are matched by name: `<app>` for production, `<app>-<env>`
-otherwise, where `<app>` is the folder above `production/` or `testing/` in the
-footer's path.
-
-The GitHub App needs **Pull requests: read** and **Contents: read**, and for
-the health and CI columns also **Commit statuses: read** and **Actions: read**.
-Without the last two the rows stay, the column shows `unknown`, and the page
-names the missing permission.
-
 ## Releases and Activity
 
 With `RELEASES_ENV` set, clusterdeck follows every Argo CD `Application` of that
@@ -337,10 +311,12 @@ Argo CD's sync history.
 - **Environment:** from the folder the Application applies (`<app>/testing`,
   `<app>/production`), else from a `-testing` suffix on its name or namespace,
   else production.
-- **Who merged it:** with `INFLIGHT_REPO` and GitHub credentials, clusterdeck
+- **Who merged it:** with `RELEASES_REPO` and GitHub credentials, clusterdeck
   looks up the newest commit that touched the app's folder or the `base` folder
   beside it, and that commit's pull request. It asks for at most five releases
   per pass, so names fill in over a few minutes after the first start.
+- **Argo CD applications:** Activity also lists each one that is not `Synced`, has a
+  sync running or is not `Healthy`, unless its newest release already says so.
 - **Pull requests:** Activity answers from memory. When its pull requests are over
   60 seconds old it shows the last ones and reads new ones from GitHub in the
   background, so nothing is read while nobody has the page open.
@@ -348,9 +324,32 @@ Argo CD's sync history.
   app's newest commit is the same, it is noted on the existing release. A change
   that lives only in a folder shared by several apps is noted this way too.
 
+### Pull requests in Activity
+
+With `RELEASES_REPO` (`owner/name`) and the GitHub token or App above, Activity
+lists the promotion and rollback pull requests of that repository:
+
+| Row | From | Waiting on |
+|---|---|---|
+| Open pull request labelled `pin-promotion`, `pin-rollback` or `folder-promotion` | the `<!-- pin-promoter:{json} -->` footer (`old_tag` → `new_tag`, `path`, `source`, or `mode: folder` with `source_commit`) | `soak` while the bump in the testing file is younger than `SOAK_SECONDS`, then `health` until the `pin-promoter/testing-health` status is green, `CI` until `ci-ok` (or `ci-ok-fallback`) and every other check is green, `human` with the `needs-human` label, else `merge` |
+| Merged promotion, not labelled `watch-ok` or `rolled-back` | merged within `WATCH_SECONDS` (plus 15 minutes of grace) | `watch` |
+| Merged rollback | until its Argo CD application is `Synced` and `Healthy` | Argo CD |
+
+The soak is the age of the newest commit on `RELEASES_BRANCH` whose diff of the
+testing file adds or removes `repo:new_tag` (only `new_tag` in a
+`kustomization.yaml`), the same rule as pin-promoter's `bump_age_seconds`.
+Applications are matched by name: `<app>` for production, `<app>-<env>`
+otherwise, where `<app>` is the folder above `production/` or `testing/` in the
+footer's path.
+
+The GitHub App needs **Pull requests: read** and **Contents: read**, and for
+the health and CI badges also **Commit statuses: read** and **Actions: read**.
+Without the last two the rows stay, the badge shows `?`, and the page
+names the missing permission.
+
 ### Health checks
 
-With `INFLIGHT_REPO`, GitHub credentials and `HEALTH_POLICY_PATH`, an applied
+With `RELEASES_REPO`, GitHub credentials and `HEALTH_POLICY_PATH`, an applied
 release of that repository is watched for 15 minutes in testing or 30 in
 production, using the per-app rules in the `policy.json` at that path: error
 lines in SigNoz, the Uptime Kuma monitor, a successful run for scheduled jobs,
@@ -401,7 +400,7 @@ snapshot is lost, and the dialog says how long ago that was. A release rolled ba
 data gets **Restore data…**, until the next release. When it is not known whether a
 release changed data without a snapshot, the data is not offered, and the dialog says why.
 
-This needs `INFLIGHT_REPO`, GitHub credentials that may merge, `ACTIONS_ENABLED`, and read
+This needs `RELEASES_REPO`, GitHub credentials that may merge, `ACTIONS_ENABLED`, and read
 access to Jobs and pod logs.
 
 ### Records
@@ -463,11 +462,11 @@ The binary reads environment variables; the chart sets them from values.
 | `AUTO_ROLLBACK_ENABLED`, `AUTO_ROLLBACK_INTERVAL` | `false`, `30s`; needs `ACTIONS_ENABLED` |
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` | empty; both or neither; the App wins over `GITHUB_TOKEN` |
 | `GITHUB_TOKEN`, `GITHUB_API_URL` | empty (no rollback by pull request), `https://api.github.com` |
-| `INFLIGHT_REPO`, `INFLIGHT_BRANCH` | empty: no In flight view; `main`. Without a GitHub token or App the view stays off and a warning is logged |
+| `RELEASES_REPO`, `RELEASES_BRANCH` | empty: no pull requests, merges, health checks or release rollbacks; `main`. Needs `RELEASES_ENV` and a GitHub token or App. The old names `INFLIGHT_REPO` and `INFLIGHT_BRANCH` work for one more release and log a warning |
 | `DOCO_CD_URL`, `DOCO_CD_API_KEY` | empty: no Docker tab. The address without `/v1/api`, and a key ([permissions](#docker-apps)). With only one of them the tab stays off and a warning is logged |
 | `RELEASES_ENV` | empty: releases are not recorded; `testing` or `production` |
 | `RELEASES_NAMESPACE`, `RELEASES_PEER_NAMESPACE` | empty; where records are kept (needed with `RELEASES_ENV`), and where the other environment's clusterdeck keeps its own |
-| `HEALTH_POLICY_PATH` | empty: releases can't be verified; the path of the `policy.json` with the [health rules](#health-checks) in `INFLIGHT_REPO`, e.g. `health/policy.json` |
+| `HEALTH_POLICY_PATH` | empty: releases can't be verified; the path of the `policy.json` with the [health rules](#health-checks) in `RELEASES_REPO`, e.g. `health/policy.json` |
 | `SOAK_SECONDS`, `WATCH_SECONDS` | `3600`, `3600`; match the promoter's |
 | `HIDE_NAMESPACES` | `kube-system,kube-public,kube-node-lease` (Apps tab only) |
 | `BACKUP_SELECTOR`, `RESTORE_CHECK_SELECTOR`, `RESTORE_TEMPLATE_SELECTOR` | `clusterdeck.io/role=...` |

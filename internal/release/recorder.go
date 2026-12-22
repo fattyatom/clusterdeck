@@ -62,6 +62,7 @@ type Recorder struct {
 	notices []string
 	at      time.Time
 	apps    map[string]kube.ArgoApplication
+	stuck   []Row
 	notes   map[string][]Event
 }
 
@@ -79,6 +80,9 @@ type Activity struct {
 	List
 	Queued []Row `json:"queued"`
 	Merged []Row `json:"merged"`
+	// Unsettled are the applications Argo CD reports as not synced or not
+	// healthy, except those whose newest release already says so.
+	Unsettled []Row `json:"unsettled"`
 	// PullsAt is when Queued and Merged were read, if they were yet.
 	PullsAt *time.Time `json:"pullsAt,omitempty"`
 	// Refreshing says newer ones are on their way: ask again shortly.
@@ -181,7 +185,7 @@ func (r *Recorder) Pass(ctx context.Context) {
 	}
 	sort.SliceStable(view, func(i, j int) bool { return view[i].StartedAt.After(view[j].StartedAt) })
 	r.mu.Lock()
-	r.apps = owned
+	r.apps, r.stuck = owned, unsettledRows(apps, view)
 	r.mu.Unlock()
 	r.publish(view, n.list, now)
 
@@ -316,6 +320,9 @@ func (r *Recorder) Activity(context.Context) Activity {
 		}
 		return true
 	})}
+	r.mu.Lock()
+	out.Unsettled = append([]Row{}, r.stuck...)
+	r.mu.Unlock()
 	if !r.Promotions.Configured() {
 		return out
 	}

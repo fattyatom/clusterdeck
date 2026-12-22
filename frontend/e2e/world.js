@@ -18,8 +18,8 @@ export async function loadWorld(request) {
     if (!res.ok()) throw new Error(`GET ${path} -> ${res.status()}`);
     return res.json();
   };
-  const [config, apps, jobs, templates, overview, inflight] = await Promise.all(
-    ["/api/config", "/api/apps", "/api/backups", "/api/restores", "/api/overview", "/api/inflight"].map(get),
+  const [config, apps, jobs, templates, overview] = await Promise.all(
+    ["/api/config", "/api/apps", "/api/backups", "/api/restores", "/api/overview"].map(get),
   );
   const catalog = buildCatalog(apps, jobs, templates);
   const groups = catalog.flatMap((env) => env.groups.map((group) => ({ env, group })));
@@ -31,7 +31,6 @@ export async function loadWorld(request) {
     jobs,
     templates,
     overview,
-    inflight,
     catalog,
     groups,
     allowed,

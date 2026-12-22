@@ -26,10 +26,8 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/fattyatom/clusterdeck/internal/gitops"
-	"github.com/fattyatom/clusterdeck/internal/inflight"
 	"github.com/fattyatom/clusterdeck/internal/kube"
 	"github.com/fattyatom/clusterdeck/internal/metrics"
-	"github.com/fattyatom/clusterdeck/internal/release"
 	"github.com/fattyatom/clusterdeck/internal/server"
 	"github.com/fattyatom/clusterdeck/web"
 )
@@ -245,9 +243,9 @@ func main() {
 				"metadata": map[string]any{"name": name}, "usage": map[string]any{"cpu": use[0], "memory": use[1]}}}, "")
 	}
 	revisions := map[string][2]string{"shop": {"8d0e4b2aa1c30b7e", "3f2a9c1e5b7d44aa"}, "shop-testing": {"8d0e4b2aa1c30b7e", "5c1d7e9f0a2b63cc"}, "photos": {"8d0e4b2aa1c30b7e", "3f2a9c1e5b7d44aa"},
-		"forum-testing": {"1b9e5d70c3a2f864", "a6f0c2d4e8b19375"}, "docs-testing": {"9c4d1e2f3a5b6c7d", demoDocsRollback}}
+		"forum-testing": {"1b9e5d70c3a2f864", "a6f0c2d4e8b19375"}, "docs-testing": {"9c4d1e2f3a5b6c7d", demoDocsRollback}, "notes": {"8d0e4b2aa1c30b7e", "3f2a9c1e5b7d44aa"}}
 	for ns, st := range map[string][3]string{"shop": {"Synced", "Healthy", "auto"}, "shop-testing": {"OutOfSync", "Healthy", "auto"}, "photos": {"Synced", "Degraded", "heal"},
-		"forum-testing": {"Synced", "Healthy", "auto"}, "docs-testing": {"Synced", "Healthy", "auto"}} {
+		"forum-testing": {"Synced", "Healthy", "auto"}, "docs-testing": {"Synced", "Healthy", "auto"}, "notes": {"Synced", "Degraded", "auto"}} {
 		automated := map[string]any{"prune": true}
 		if st[2] == "heal" {
 			automated["selfHeal"] = true
@@ -283,7 +281,7 @@ func main() {
 	handler := func(actions bool) http.Handler {
 		h := server.New(demoLogs{cluster}, wave{}, server.Options{
 			ClusterName: "demo-cluster", AuthHeader: "X-Forwarded-Email", ActionsEnabled: actions, ActionNamespaces: cluster.ActionNamespaces, AutoRollback: true, GitRollback: true,
-			Static: web.FS(), Logger: slog.New(slog.NewTextHandler(os.Stderr, nil)), InFlight: demoInFlight{}, Releases: recorder, Docker: docker,
+			Static: web.FS(), Logger: slog.New(slog.NewTextHandler(os.Stderr, nil)), Releases: recorder, Docker: docker,
 		})
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			r.Header.Set("X-Forwarded-Email", "demo@example.com")
@@ -329,26 +327,6 @@ func (d demoLogs) PodLogs(_ context.Context, _, _ string, q kube.LogQuery) (*kub
 		fmt.Fprintf(&b, "%s %s\n", at.Format(time.RFC3339Nano), demoMessages[(i*7+i/3)%len(demoMessages)])
 	}
 	return kube.FilterLogs([]byte(b.String()), q), nil
-}
-
-type demoInFlight struct{}
-
-func (demoInFlight) Report(context.Context) (*inflight.Report, error) {
-	now := time.Now()
-	ago := func(d time.Duration) *time.Time { t := now.Add(-d); return &t }
-	secs := func(d time.Duration) *int64 { v := int64(d / time.Second); return &v }
-	return &inflight.Report{
-		GeneratedAt: now, SoakSeconds: 3600, WatchSeconds: 3600,
-		Notices: []string{release.MissingActions + ": grant it to the GitHub App and accept the new permissions on the installation."},
-		Rows: []release.Row{
-			{App: "shop", Env: "testing", Kind: release.KindSync, To: "3f2a9c1", Health: "Progressing", Argo: &release.Argo{Application: "shop-testing", Sync: "OutOfSync", Health: "Progressing", Revision: "3f2a9c1e5b7d"}, WaitingOn: release.WaitSync, Since: ago(time.Minute)},
-			{App: "photos", Env: "production", Kind: release.KindPromotion, PR: 412, URL: "https://github.com/example/infra/pull/412", Title: "promote(pin): photos 2.4.0 → 2.4.1", From: "2.4.0", To: "2.4.1", Health: "success", CI: "unknown", SoakRemainingS: secs(0), WaitingOn: release.WaitCI, Since: ago(12 * time.Minute), Notes: []string{release.MissingActions}},
-			{App: "shop", Env: "production", Kind: release.KindPromotion, PR: 409, URL: "https://github.com/example/infra/pull/409", Title: "promote(pin): shop 1.8.2 → 1.9.0", From: "1.8.2", To: "1.9.0", Health: "merged", CI: "merged", WatchRemainingS: secs(38 * time.Minute), Argo: &release.Argo{Application: "shop", Sync: "Synced", Health: "Healthy", Revision: "8d0e4b2aa1c3"}, WaitingOn: release.WaitWatch, Since: ago(22 * time.Minute)},
-			{App: "storefront-gateway", Env: "production", Kind: release.KindPromotion, PR: 418, URL: "https://github.com/example/infra/pull/418", Title: "chore(pin): promote nginx sha256:f736285a1c0e9b4d7e3f2a6c8b5d1e0f9a7c3b2e4d6f8a0c1b3e5d7f9a2c4e6b8 → sha256:944d9fa0b2c4e6f8a1c3e5d7f9b2d4f6a8c0e2b4d6f8a1c3e5d7f9b2d4f6a8c0e (storefront-gateway-production)", From: "sha256:f736285a1c0e9b4d7e3f2a6c8b5d1e0f9a7c3b2e4d6f8a0c1b3e5d7f9a2c4e6b8", To: "sha256:944d9fa0b2c4e6f8a1c3e5d7f9b2d4f6a8c0e2b4d6f8a1c3e5d7f9b2d4f6a8c0e", Health: "pending", HealthDetail: "waiting for testing to settle", CI: "success", SoakRemainingS: secs(34 * time.Minute), WaitingOn: release.WaitSoak, Since: ago(26 * time.Minute)},
-			{App: "nginx", Env: "production", Kind: release.KindPromotion, PR: 417, URL: "https://github.com/example/infra/pull/417", Title: "chore(pin): promote nginx 1.31.9-alpine → 1.31.10-alpine (storefront-gateway-production) and refresh the long-form release notes for the edge proxies", From: "1.31.9-alpine", To: "1.31.10-alpine", Health: "success", CI: "pending", SoakRemainingS: secs(0), WaitingOn: release.WaitCI, Since: ago(41 * time.Minute)},
-			{App: "blog", Env: "production", Kind: release.KindPromotion, PR: 405, URL: "https://github.com/example/infra/pull/405", Title: "promote(pin): blog 0.9 → 1.0", From: "0.9", To: "1.0", Health: "failure", HealthDetail: "3 error lines in testing", CI: "success", SoakRemainingS: secs(0), WaitingOn: release.WaitHealth, Since: ago(3 * time.Hour)},
-		},
-	}, nil
 }
 
 // emulateControllers stands in for the controllers a real cluster runs, so

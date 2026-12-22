@@ -114,7 +114,7 @@ export function parseRoute(hash) {
   if (view === "rollouts" && parts.length === 3) return { view: "app", namespace: parts[1], app: parts[2] };
   if (view === "releases" && parts.length === 2) return { view, application: parts[1] };
   if (view === "apps") return { view, env: parts[1] ?? "", group: parts[2] ?? "" };
-  if (["overview", "activity", "inflight", "docker", "backups", "load"].includes(view)) return { view };
+  if (["overview", "activity", "docker", "backups", "load"].includes(view)) return { view };
   return { view: "overview" };
 }
 
@@ -218,4 +218,21 @@ export function fmtTime(t, spanMs) {
 // panelTarget says what a load panel's series labels name: "node" or "namespace".
 export function panelTarget(panelId) {
   return String(panelId ?? "").split("_")[0];
+}
+
+export function fmtDuration(seconds) {
+  if (seconds == null || !Number.isFinite(seconds)) return "–";
+  const s = Math.max(0, Math.round(seconds));
+  if (s === 0) return "done";
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return m ? `${h}h ${m}m` : `${h}h`;
+}
+
+const DIGEST = /sha256:([0-9a-f]{7})[0-9a-f]{5,}/gi;
+
+export function shortTag(text) {
+  return text ? String(text).replace(DIGEST, "$1") : text;
 }

@@ -14,7 +14,7 @@ skill) and unit tests for the logic behind it (here).
   `#apps/<env>/<app>`, `#releases/<application>`, `#rollouts/<ns>/<app>`, `#overview`, …), the shared
   result and confirm dialogs.
 - `src/views/*.svelte`: one per tab (`Overview`, `Apps` with its env sidebar,
-  `InFlight`, `Backups`, `Load`), plus `AppPage` (one app: deploy, containers,
+  `Docker`, `Backups`, `Load`), plus `AppPage` (one app: deploy, containers,
   backups), `AppReleases` (releases, rollout history and rollback) and `Activity`.
 - `src/components/*.svelte`: `Modal` (native `<dialog>`),
   `ActionDialog` (every dialog that changes something), `DataTable`, `Chart`,
@@ -28,7 +28,7 @@ skill) and unit tests for the logic behind it (here).
   - `catalog.js`: groups apps into environments and app pages, and decides
     `canAct(config, namespace)`. Gate every action button on it, not on
     `config.actionsEnabled` alone.
-  - `format.js`, `inflight.js`, `logs.js`: pure formatting and decisions.
+  - `format.js`, `releases.js`, `logs.js`: pure formatting and decisions.
 
 ## Keep `.svelte` files thin
 
@@ -42,7 +42,7 @@ fast unit tests and leaves the e2e suite for flows.
 ```js
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { waitText } from "./inflight.js";
+import { waitText } from "./releases.js";
 
 test("waitText names the remaining window", () => {
   assert.equal(waitText({ waiting_on: "soak", soak_remaining_s: 600 }), "soak · 10m left");
