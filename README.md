@@ -504,6 +504,14 @@ Every pull request must carry the tests that cover its code
 PR template. The workflow is described in `.claude/skills/` (`tdd`,
 `go-backend`, `svelte-frontend`, `e2e`, `pr-governance`).
 
+### Updates of GitHub Actions
+
+Workflows pin every action to a commit. `.github/renovate.json` lets
+[Renovate](https://docs.renovatebot.com) propose updates of those pins, and nothing
+else, on Mondays before 06:00 UTC, once a release is 7 days old. It never merges.
+The release-number and image jobs run only after a merge, so check the `ci` run on
+`main` after updating `actions/checkout` or a `docker/*` action.
+
 ### Release numbers
 
 Every push to `main` that passes CI becomes a release numbered
