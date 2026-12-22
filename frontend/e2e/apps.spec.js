@@ -190,4 +190,33 @@ test.describe("app actions", () => {
     expect(res.status()).toBe(200);
     await expect(dialog(page, "Run now")).toContainText((await res.json()).result);
   });
+
+  test("Restart all carries on past a workload that fails and names it", async ({ page, world, allowApiErrors }) => {
+    allowApiErrors();
+    const [bad, ...rest] = workloads(actionable(world).group);
+    await page.route(`**/api/workloads/${bad.ns}/${bad.w.kind.toLowerCase()}/${bad.w.name}/restart`, (route) => route.fulfill({ status: 500, json: { error: "restart-refused-e2e" } }));
+    await page.getByRole("button", { name: "Restart all" }).click();
+    await answer(page, { title: "Restart app", button: "Restart all" });
+    const d = dialog(page, "Restart app: some workloads failed");
+    await expect(d).toContainText(`${bad.label} failed: restart-refused-e2e`);
+    for (const { label } of rest) await expect(d).toContainText(`restarted ${label}`);
+  });
+
+  test("a deploy that is still running cannot be asked for again", async ({ page, world }) => {
+    const { group: g } = actionable(world);
+    const [s] = g.argo;
+    const running = world.apps.map((a) => ({ ...a, argo: a.argo?.map((x) => (x.application === s.application ? { ...x, operationPhase: "Running" } : x)) }));
+    await page.route("**/api/apps", (route) => route.fulfill({ json: running }));
+    await page.getByRole("button", { name: "Refresh" }).click();
+    await expect(page.getByRole("button", { name: "Deploying…" }).first()).toBeDisabled();
+  });
+
+  test("a restore template with an error shows it and cannot be run", async ({ page, world }) => {
+    const { group: g } = actionable(world);
+    const t = need(world.templates, (t) => g.namespaces.includes(t.namespace), "a restore template of that app");
+    await page.route("**/api/restores", (route) => route.fulfill({ json: [{ ...t, error: "template-broken-e2e" }] }));
+    await page.getByRole("button", { name: "Refresh" }).click();
+    await expect(page.getByText("template-broken-e2e")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Restore…" })).toHaveCount(0);
+  });
 });

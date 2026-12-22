@@ -109,7 +109,12 @@ export function linePath(points, b, width, height) {
 }
 
 export function parseRoute(hash) {
-  const parts = (hash || "").replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
+  let parts;
+  try {
+    parts = (hash || "").replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
+  } catch {
+    return { view: "overview" };
+  }
   const view = parts[0] || "overview";
   if (view === "rollouts" && parts.length === 3) return { view: "app", namespace: parts[1], app: parts[2] };
   if (view === "releases" && parts.length === 2) return { view, application: parts[1] };

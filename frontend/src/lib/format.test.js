@@ -74,6 +74,12 @@ test("parseRoute round-trips rollouts and apps links", () => {
   assert.deepEqual(parseRoute(appsHref("production", "my app")), { view: "apps", env: "production", group: "my app" });
 });
 
+test("parseRoute falls back to Overview for a link that is not valid percent-encoding", () => {
+  for (const hash of ["#apps/%", "#releases/%zz", "#rollouts/%E0%A4%A/x"]) {
+    assert.deepEqual(parseRoute(hash), { view: "overview" }, hash);
+  }
+});
+
 test("fmtAge drops the ago and tolerates missing times", () => {
   assert.equal(fmtAge("2026-01-01T00:00:00Z", Date.parse("2026-01-01T02:30:00Z")), "2h");
   assert.equal(fmtAge(undefined), "–");
