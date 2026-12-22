@@ -626,7 +626,7 @@ func TestARollbackOutlivesItsRequest(t *testing.T) {
 		}
 	}}
 	s, _, _, _ := newServer(Options{Releases: fr, AuthHeader: "X-Forwarded-Email", ActionsEnabled: true})
-	req := httptest.NewRequest("POST", "/api/releases/testing-sure-abc1234/rollback", strings.NewReader(`{}`)).WithContext(leave)
+	req := httptest.NewRequest("POST", "/api/releases/testing-shop-abc1234/rollback", strings.NewReader(`{}`)).WithContext(leave)
 	for k, v := range authed {
 		req.Header.Set(k, v)
 	}
