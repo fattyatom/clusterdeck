@@ -65,13 +65,13 @@ type checked struct {
 	clock    time.Time
 }
 
-// checkedRecorder follows sure-testing, synced a minute ago by the merge sha1.
+// checkedRecorder follows shop-testing, synced a minute ago by the merge sha1.
 func checkedRecorder(t *testing.T) *checked {
 	t.Helper()
-	a := sureTesting(ended("Succeeded", rev1, time.Minute), "Healthy")
+	a := shopTesting(ended("Succeeded", rev1, time.Minute), "Healthy")
 	a.Sync, a.Revision = "Synced", rev1
 	c := &checked{argo: &fakeArgo{apps: []kube.ArgoApplication{a}}, checker: &fakeChecker{result: verify.Result{State: verify.Verifying}}, statuses: &fakeStatuses{}, clock: now}
-	c.Recorder, _ = recorder(c.argo, &commitsAPI{byPath: map[string]any{sureDir + "/testing": gitCommit(sha1, 5*time.Minute, "me")}})
+	c.Recorder, _ = recorder(c.argo, &commitsAPI{byPath: map[string]any{shopDir + "/testing": gitCommit(sha1, 5*time.Minute, "me")}})
 	c.Now = func() time.Time { return c.clock }
 	c.Checker, c.Statuses, c.PublicURL = c.checker, c.statuses, "https://deck.example.com"
 	return c
@@ -79,7 +79,7 @@ func checkedRecorder(t *testing.T) *checked {
 
 func (c *checked) latest(t *testing.T) Release {
 	t.Helper()
-	list := c.Releases([]string{"sure-testing"}).Releases
+	list := c.Releases([]string{"shop-testing"}).Releases
 	if len(list) == 0 {
 		t.Fatal("no releases")
 	}
@@ -97,10 +97,10 @@ func TestAnAppliedReleaseIsCheckedUntilAVerdict(t *testing.T) {
 		t.Fatalf("release = %+v, check = %+v", r, r.Check)
 	}
 	got := c.checker.asked[0]
-	if got.App != "infrastructure/argocd/manifests/sure" || got.Env != EnvTesting || got.Revision != rev1 || !got.StartedAt.Equal(r.LastSyncAt) || !got.RolledOutAt.IsZero() {
+	if got.App != "apps/shop" || got.Env != EnvTesting || got.Revision != rev1 || !got.StartedAt.Equal(r.LastSyncAt) || !got.RolledOutAt.IsZero() {
 		t.Fatalf("asked about %+v", got)
 	}
-	if got.Argo == nil || *got.Argo != (verify.Argo{Application: "sure-testing", Sync: "Synced", Health: "Healthy", Revision: rev1}) {
+	if got.Argo == nil || *got.Argo != (verify.Argo{Application: "shop-testing", Sync: "Synced", Health: "Healthy", Revision: rev1}) {
 		t.Fatalf("argo = %+v", got.Argo)
 	}
 	if len(got.Workloads) != 2 || got.Workloads[0].Phase != verify.PhaseComplete || got.Workloads[1].Phase != "paused" || got.Workloads[1].Problems[0] != "p" {
@@ -219,12 +219,12 @@ func TestLongChecksSlowDown(t *testing.T) {
 func TestAReplacedReleaseIsNoLongerChecked(t *testing.T) {
 	c := checkedRecorder(t)
 	c.Pass(ctx)
-	c.Promotions = withAPI(&commitsAPI{byPath: map[string]any{sureDir + "/testing": gitCommit(sha2, time.Minute, "me")}})
+	c.Promotions = withAPI(&commitsAPI{byPath: map[string]any{shopDir + "/testing": gitCommit(sha2, time.Minute, "me")}})
 	c.clock = now.Add(5 * time.Minute)
 	started := now.Add(4 * time.Minute)
 	c.argo.apps[0].Operation = &kube.ArgoOperation{Phase: "Running", Revision: rev2, StartedAt: &started}
 	c.Pass(ctx)
-	list := c.Releases([]string{"sure-testing"}).Releases
+	list := c.Releases([]string{"shop-testing"}).Releases
 	if len(list) != 2 || list[1].Check.State != CheckReplaced || len(c.checker.asked) != 1 {
 		t.Fatalf("releases = %+v", list)
 	}
@@ -253,7 +253,7 @@ func TestFoldKeepsTheCheckThatIsStillGoing(t *testing.T) {
 func TestAnOldReleaseAppliedAgainIsCheckedAfresh(t *testing.T) {
 	old, newer := rel(rev1, StateApplied, 5*time.Hour, nil), rel(rev2, StateApplied, 2*time.Hour, nil)
 	old.Check = &Check{State: verify.Good}
-	list := Observe(sureTesting(ended("Succeeded", rev1, time.Minute), "Healthy"), []Release{old, newer}, now)
+	list := Observe(shopTesting(ended("Succeeded", rev1, time.Minute), "Healthy"), []Release{old, newer}, now)
 	if last := list[len(list)-1]; last.Revision != rev1 || last.Check != nil {
 		t.Fatalf("last = %+v", last)
 	}
@@ -261,15 +261,15 @@ func TestAnOldReleaseAppliedAgainIsCheckedAfresh(t *testing.T) {
 
 func TestAHangingBackendCannotFakeAVerdictOrStallThePass(t *testing.T) {
 	c := checkedRecorder(t)
-	b := sureTesting(ended("Succeeded", rev2, time.Minute), "Healthy")
+	b := shopTesting(ended("Succeeded", rev2, time.Minute), "Healthy")
 	b.Name = "web-testing"
-	b.Source = &gitops.Source{RepoURL: b.Source.RepoURL, Path: "infrastructure/argocd/manifests/web/testing"}
+	b.Source = &gitops.Source{RepoURL: b.Source.RepoURL, Path: "apps/web/testing"}
 	c.argo.apps = append(c.argo.apps, b)
 	c.checker.hang, c.checker.result = true, verify.Result{State: verify.Unverifiable}
 	short, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
 	defer cancel()
-	c.runChecks(short, now, map[string]kube.ArgoApplication{"sure-testing": c.argo.apps[0], "web-testing": b}, map[string][]Release{
-		"sure-testing": {rel(rev1, StateApplied, time.Minute, nil)}, "web-testing": {rel(rev2, StateApplied, time.Minute, nil)},
+	c.runChecks(short, now, map[string]kube.ArgoApplication{"shop-testing": c.argo.apps[0], "web-testing": b}, map[string][]Release{
+		"shop-testing": {rel(rev1, StateApplied, time.Minute, nil)}, "web-testing": {rel(rev2, StateApplied, time.Minute, nil)},
 	})
 	if len(c.checker.asked) != 1 {
 		t.Fatalf("asked %d times after the budget was gone", len(c.checker.asked))
@@ -281,7 +281,7 @@ func TestAPassChecksOnlyAFewLongestWaitingFirst(t *testing.T) {
 	owned, lists := map[string]kube.ArgoApplication{}, map[string][]Release{}
 	for i := range checksPerPass + 2 {
 		name := fmt.Sprintf("app%d-testing", i)
-		owned[name] = kube.ArgoApplication{Name: name, Source: &gitops.Source{RepoURL: "https://github.com/fattyatom/homelab", Path: fmt.Sprintf("m/app%d/testing", i)}}
+		owned[name] = kube.ArgoApplication{Name: name, Source: &gitops.Source{RepoURL: "https://github.com/acme/infra", Path: fmt.Sprintf("m/app%d/testing", i)}}
 		r := rel(rev1, StateApplied, time.Minute, nil)
 		r.Application = name
 		r.Check = &Check{State: verify.Verifying, CheckedAt: now.Add(-time.Duration(i+1) * time.Hour)}
@@ -305,7 +305,7 @@ func TestAWorkloadReadFailureLeavesItToArgoCD(t *testing.T) {
 func TestStatusFollowsTheRelease(t *testing.T) {
 	c := checkedRecorder(t)
 	c.Pass(ctx)
-	want := published{sha1, gitops.ReleaseStatus{Env: EnvTesting, State: "pending", Description: "sure: applied, checking its health", TargetURL: "https://deck.example.com/#releases/sure-testing"}}
+	want := published{sha1, gitops.ReleaseStatus{Env: EnvTesting, State: "pending", Description: "shop: applied, checking its health", TargetURL: "https://deck.example.com/#releases/shop-testing"}}
 	if len(c.statuses.sent) != 1 || c.statuses.sent[0] != want {
 		t.Fatalf("sent %+v, want %+v", c.statuses.sent, want)
 	}
@@ -360,11 +360,11 @@ func TestOneCommitOneStatusWithTheWorstFirst(t *testing.T) {
 	good, bad := rel(rev1, StateApplied, time.Minute, m), rel(rev1, StateBlocked, time.Minute, m)
 	good.Check = &Check{State: verify.Good}
 	bad.ID, bad.App, bad.Application = "testing-web-1111111", "web", "web-testing"
-	src := gitops.Source{RepoURL: "https://github.com/fattyatom/homelab"}
-	owned := map[string]kube.ArgoApplication{"sure-testing": {Source: &src}, "web-testing": {Source: &src}}
+	src := gitops.Source{RepoURL: "https://github.com/acme/infra"}
+	owned := map[string]kube.ArgoApplication{"shop-testing": {Source: &src}, "web-testing": {Source: &src}}
 	list := []Release{good, bad}
 	c.publishStatuses(ctx, now, owned, list, &notices{})
-	if len(c.statuses.sent) != 1 || c.statuses.sent[0].State != "failure" || c.statuses.sent[0].Description != "web: the sync failed; sure: checks passed" || !strings.HasSuffix(c.statuses.sent[0].TargetURL, "web-testing") {
+	if len(c.statuses.sent) != 1 || c.statuses.sent[0].State != "failure" || c.statuses.sent[0].Description != "web: the sync failed; shop: checks passed" || !strings.HasSuffix(c.statuses.sent[0].TargetURL, "web-testing") {
 		t.Fatalf("sent %+v", c.statuses.sent)
 	}
 	if list[0].Published == "" || list[0].Published != list[1].Published {
@@ -373,7 +373,7 @@ func TestOneCommitOneStatusWithTheWorstFirst(t *testing.T) {
 }
 
 func TestStatusesNotSent(t *testing.T) {
-	src := gitops.Source{RepoURL: "https://github.com/fattyatom/homelab"}
+	src := gitops.Source{RepoURL: "https://github.com/acme/infra"}
 	for name, change := range map[string]func(*Release){
 		"no merge known":               func(r *Release) { r.Merged = nil },
 		"read from history":            func(r *Release) { r.State, r.StartedAt = StateBlocked, now.Add(-2*time.Hour) },
@@ -383,7 +383,7 @@ func TestStatusesNotSent(t *testing.T) {
 		c := checkedRecorder(t)
 		r := rel(rev1, StateBlocked, time.Minute, &Merge{SHA: sha1})
 		change(&r)
-		c.publishStatuses(ctx, now, map[string]kube.ArgoApplication{"sure-testing": {Source: &src}}, []Release{r}, &notices{})
+		c.publishStatuses(ctx, now, map[string]kube.ArgoApplication{"shop-testing": {Source: &src}}, []Release{r}, &notices{})
 		if len(c.statuses.sent) != 0 {
 			t.Errorf("%s: sent %+v", name, c.statuses.sent)
 		}
@@ -394,19 +394,19 @@ func TestARefusedStatusIsANoticeAndIsRetriedLater(t *testing.T) {
 	c := checkedRecorder(t)
 	c.statuses.err = errors.New("needs Commit statuses: write")
 	c.Pass(ctx)
-	notes := c.Releases([]string{"sure-testing"}).Notices
+	notes := c.Releases([]string{"shop-testing"}).Notices
 	if !slices.ContainsFunc(notes, func(n string) bool { return strings.Contains(n, "Commit statuses: write") }) || c.latest(t).Published != "" {
 		t.Fatalf("notices = %v", notes)
 	}
 	c.clock = now.Add(time.Minute)
 	c.Pass(ctx)
-	if len(c.statuses.sent) != 1 || len(c.Releases([]string{"sure-testing"}).Notices) == 0 {
+	if len(c.statuses.sent) != 1 || len(c.Releases([]string{"shop-testing"}).Notices) == 0 {
 		t.Fatalf("%d tries; want one per %s, with the notice kept meanwhile", len(c.statuses.sent), statusRetry)
 	}
 	c.statuses.err = nil
 	c.clock = now.Add(statusRetry)
 	c.Pass(ctx)
-	if len(c.statuses.sent) != 2 || len(c.Releases([]string{"sure-testing"}).Notices) != 0 {
+	if len(c.statuses.sent) != 2 || len(c.Releases([]string{"shop-testing"}).Notices) != 0 {
 		t.Fatalf("sent %+v", c.statuses.sent)
 	}
 }
@@ -460,12 +460,12 @@ func TestAVerdictIsSaved(t *testing.T) {
 
 func TestOnlyAFewStatusesPerPass(t *testing.T) {
 	c := checkedRecorder(t)
-	src := gitops.Source{RepoURL: "https://github.com/fattyatom/homelab"}
+	src := gitops.Source{RepoURL: "https://github.com/acme/infra"}
 	var list []Release
 	for i := range statusesPerPass + 2 {
 		list = append(list, rel(rev1, StateBlocked, time.Minute, &Merge{SHA: fmt.Sprint(i)}))
 	}
-	owned := map[string]kube.ArgoApplication{"sure-testing": {Source: &src}}
+	owned := map[string]kube.ArgoApplication{"shop-testing": {Source: &src}}
 	c.publishStatuses(ctx, now, owned, list, &notices{})
 	if len(c.statuses.sent) != statusesPerPass {
 		t.Fatalf("sent %d", len(c.statuses.sent))

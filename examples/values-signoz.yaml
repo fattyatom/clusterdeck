@@ -1,4 +1,4 @@
-clusterName: prem-uk-k3s-cluster
+clusterName: my-cluster
 
 auth:
   header: X-Forwarded-Email
@@ -6,7 +6,7 @@ auth:
 
 actions:
   enabled: true
-  namespaces: [sure, sure-testing, nextexplorer, nextexplorer-testing]
+  namespaces: [shop, shop-testing, photos, photos-testing]
 
 selectors:
   backup: clusterdeck.io/role=backup
@@ -17,7 +17,7 @@ metrics:
   provider: signoz
   signoz:
     url: http://signoz.internal.example
-    filter: k8s.cluster.name = 'prem-uk-k3s-cluster'
+    filter: k8s.cluster.name = 'my-cluster'
     existingSecret: clusterdeck-signoz
     secretKey: api-key
 

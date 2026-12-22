@@ -53,10 +53,10 @@ func TestPlanForARollback(t *testing.T) {
 		"its own snapshot":                   {list: []Release{good, bad(saved("c"))}, to: rev1, snapshot: "c", withData: true},
 		"no release needed a backup":         {list: []Release{good, bad(backup(BackupNotNeeded))}, to: rev1, noData: "changed the app's image"},
 		"no hook":                            {list: []Release{good, bad(backup(BackupNoHook))}, to: rev1, noData: "takes no backup"},
-		"a backup nobody read":               {list: []Release{good, bad()}, to: rev1, noData: "no backup is known from before testing-sure-3333333"},
+		"a backup nobody read":               {list: []Release{good, bad()}, to: rev1, noData: "no backup is known from before testing-shop-3333333"},
 		"over a failed release":              {list: []Release{good, mid(StateFailed, saved("b")), bad(saved("c"))}, to: rev1, snapshot: "b", withData: true},
 		"over one whose checks failed":       {list: []Release{good, mid(StateApplied, check(verify.Failed), saved("b")), bad(saved("c"))}, to: rev1, snapshot: "b", withData: true},
-		"over one whose backup is not known": {list: []Release{good, mid(StateSuperseded), bad(saved("c"))}, to: rev1, noData: "testing-sure-2222222"},
+		"over one whose backup is not known": {list: []Release{good, mid(StateSuperseded), bad(saved("c"))}, to: rev1, noData: "testing-shop-2222222"},
 		"over one its backup stopped":        {list: []Release{good, mid(StateSuperseded, backup(BackupFailed)), bad(saved("c"))}, to: rev1, snapshot: "c", withData: true},
 		"over one that changed no data":      {list: []Release{good, mid(StateSuperseded, backup(BackupNotNeeded)), bad(saved("c"))}, to: rev1, snapshot: "c", withData: true},
 		"one that could not be verified ran": {list: []Release{good, mid(StateApplied, check(verify.Unverifiable)), bad(saved("c"))}, to: rev2, snapshot: "c", withData: true},
@@ -82,7 +82,7 @@ func TestPlanForARollback(t *testing.T) {
 			if p.Snapshot != nil {
 				got = p.Snapshot.File
 			}
-			if p.Kind != PlanRollback || p.To.Revision != tc.to || got != tc.snapshot || p.WithData != tc.withData || p.Confirm != "testing/sure" || p.from != rev3 {
+			if p.Kind != PlanRollback || p.To.Revision != tc.to || got != tc.snapshot || p.WithData != tc.withData || p.Confirm != "testing/shop" || p.from != rev3 {
 				t.Fatalf("plan = %+v (snapshot %q)", p, got)
 			}
 			if tc.noData == "" != (p.NoData == "") || !strings.Contains(p.NoData, tc.noData) {
@@ -192,7 +192,7 @@ type rollable struct {
 	api     *commitsAPI
 }
 
-const goodID, currentID = "testing-sure-2222222", "testing-sure-1111111"
+const goodID, currentID = "testing-shop-2222222", "testing-shop-1111111"
 
 // rollableRecorder runs rev1 with a saved snapshot, an hour after rev2 ran well.
 func rollableRecorder(t *testing.T) *rollable {
@@ -210,7 +210,7 @@ func rollableRecorder(t *testing.T) *rollable {
 }
 
 func (x *rollable) request(data bool) RollbackRequest {
-	req := RollbackRequest{To: goodID, Data: data, Confirm: "testing/sure"}
+	req := RollbackRequest{To: goodID, Data: data, Confirm: "testing/shop"}
 	if data {
 		req.Snapshot = dump(now.Add(-110 * time.Second))
 	}
@@ -224,11 +224,11 @@ func TestRollbackMergesWhatWasConfirmed(t *testing.T) {
 		t.Fatalf("%q, %v", msg, err)
 	}
 	want := gitops.RestoreRequest{ReleaseID: currentID, Snapshot: dump(now.Add(-110 * time.Second)),
-		Request: gitops.Request{App: "sure-testing", Source: *x.argo.apps[0].Source, FromRevision: rev1, ToRevision: rev2, User: "me@example.com"}}
+		Request: gitops.Request{App: "shop-testing", Source: *x.argo.apps[0].Source, FromRevision: rev1, ToRevision: rev2, User: "me@example.com"}}
 	if len(x.git.restores) != 1 || x.git.restores[0] != want || len(x.git.rollbacks) != 0 || len(x.git.merged) != 1 || x.git.merged[0].Number != 9 {
 		t.Fatalf("git = %+v", x.git)
 	}
-	if !slices.Contains(x.cluster.asked, "may act in sure-testing") {
+	if !slices.Contains(x.cluster.asked, "may act in shop-testing") {
 		t.Fatalf("asked %v", x.cluster.asked)
 	}
 	x.Pass(ctx)
@@ -249,7 +249,7 @@ func TestRollbackWithoutDataLeavesItAlone(t *testing.T) {
 	if _, err := x.Rollback(ctx, currentID, x.request(false), "me"); err != nil {
 		t.Fatal(err)
 	}
-	want := gitops.Request{App: "sure-testing", Source: *x.argo.apps[0].Source, FromRevision: rev1, ToRevision: rev2, User: "me"}
+	want := gitops.Request{App: "shop-testing", Source: *x.argo.apps[0].Source, FromRevision: rev1, ToRevision: rev2, User: "me"}
 	if len(x.git.rollbacks) != 1 || x.git.rollbacks[0] != want || len(x.git.restores) != 0 {
 		t.Fatalf("git = %+v", x.git)
 	}
@@ -270,21 +270,21 @@ func TestRollbackIsRefused(t *testing.T) {
 		says  string
 	}{
 		"nobody asked":          {user: "-", is: kube.ErrForbidden, says: "person"},
-		"not confirmed":         {setup: func(_ *rollable, q *RollbackRequest) { q.Confirm = "sure" }, says: "type testing/sure"},
-		"another target":        {setup: func(_ *rollable, q *RollbackRequest) { q.To = "testing-sure-0000000" }, says: "changed since"},
+		"not confirmed":         {setup: func(_ *rollable, q *RollbackRequest) { q.Confirm = "shop" }, says: "type testing/shop"},
+		"another target":        {setup: func(_ *rollable, q *RollbackRequest) { q.To = "testing-shop-0000000" }, says: "changed since"},
 		"another snapshot":      {setup: func(_ *rollable, q *RollbackRequest) { q.Snapshot = "/backups/other" }, says: "changed since"},
 		"data without a file":   {setup: func(_ *rollable, q *RollbackRequest) { q.Snapshot = "" }, says: "changed since"},
 		"namespace not allowed": {setup: func(x *rollable, _ *RollbackRequest) { x.cluster.denied = kube.ErrForbidden }, is: kube.ErrForbidden, says: ""},
 		"git moved on": {setup: func(x *rollable, _ *RollbackRequest) {
-			x.api.byPath[sureDir+"/testing"] = gitCommit("newer", 0, "me")
+			x.api.byPath[shopDir+"/testing"] = gitCommit("newer", 0, "me")
 		}, says: "newer change"},
 		"git unreadable":   {setup: func(x *rollable, _ *RollbackRequest) { x.api.fail = "/commits" }, is: errAny, says: "newest change could not be read"},
 		"pulls unreadable": {setup: func(x *rollable, _ *RollbackRequest) { x.api.fail = "/pulls" }, is: errAny, says: "open pull requests could not be read"},
 		"pin-promoter rolls back": {setup: func(x *rollable, _ *RollbackRequest) {
-			x.api.other["/pulls"] = pullFrom(map[string]any{"labels": labels(LabelRollback), "body": footer(map[string]any{"path": sureDir + "/testing/kustomization.yaml"})})
+			x.api.other["/pulls"] = pullFrom(map[string]any{"labels": labels(LabelRollback), "body": footer(map[string]any{"path": shopDir + "/testing/kustomization.yaml"})})
 		}, says: "#12 already"},
 		"clusterdeck has one open": {setup: func(x *rollable, _ *RollbackRequest) {
-			x.api.other["/pulls"] = pullFrom(map[string]any{"head": map[string]any{"ref": gitops.BranchFor("sure-testing", rev1) + "0000000"}})
+			x.api.other["/pulls"] = pullFrom(map[string]any{"head": map[string]any{"ref": gitops.BranchFor("shop-testing", rev1) + "0000000"}})
 		}, says: "#12 already"},
 		"git refuses":  {setup: func(x *rollable, _ *RollbackRequest) { x.git.openErr = fmt.Errorf("%w: same", gitops.ErrNoChange) }, says: "same"},
 		"github fails": {setup: func(x *rollable, _ *RollbackRequest) { x.git.openErr = errors.New("boom") }, is: errAny, says: "boom"},
@@ -317,9 +317,9 @@ var errAny = errors.New("not the user's fault")
 func TestAnotherAppsPullRequestIsNoObstacle(t *testing.T) {
 	x := rollableRecorder(t)
 	x.api.other["/pulls"] = []any{
-		map[string]any{"number": 1, "labels": labels(LabelRollback), "body": footer(map[string]any{"path": sureDir + "/production/kustomization.yaml"})},
-		map[string]any{"number": 2, "labels": labels(LabelPromotion), "body": footer(map[string]any{"path": sureDir + "/testing/kustomization.yaml"})},
-		map[string]any{"number": 3, "head": map[string]any{"ref": gitops.BranchFor("sure-testing-worker", rev1) + "0000000"}},
+		map[string]any{"number": 1, "labels": labels(LabelRollback), "body": footer(map[string]any{"path": shopDir + "/production/kustomization.yaml"})},
+		map[string]any{"number": 2, "labels": labels(LabelPromotion), "body": footer(map[string]any{"path": shopDir + "/testing/kustomization.yaml"})},
+		map[string]any{"number": 3, "head": map[string]any{"ref": gitops.BranchFor("shop-testing-worker", rev1) + "0000000"}},
 	}
 	if _, err := x.Rollback(ctx, currentID, x.request(true), "me"); err != nil {
 		t.Fatal(err)
@@ -376,10 +376,10 @@ func TestRestoringOnlyTheData(t *testing.T) {
 	x := rollableRecorder(t)
 	x.mu.Lock()
 	x.view[0].Merged.Kind = KindRollback
-	saved("/backups/testing/sure/b.gz")(&x.view[1])
+	saved("/backups/testing/shop/b.gz")(&x.view[1])
 	x.view[1].State = StateReverted
 	x.mu.Unlock()
-	q := RollbackRequest{To: currentID, Snapshot: "/backups/testing/sure/b.gz", Confirm: "testing/sure"}
+	q := RollbackRequest{To: currentID, Snapshot: "/backups/testing/shop/b.gz", Confirm: "testing/shop"}
 	if _, err := x.Rollback(ctx, goodID, q, "me"); !errors.Is(err, kube.ErrInvalid) {
 		t.Fatalf("without data: %v", err)
 	}
@@ -395,8 +395,8 @@ func TestRestoringOnlyTheData(t *testing.T) {
 
 func TestOffersNameOnlyWhatCanBeDone(t *testing.T) {
 	x := rollableRecorder(t)
-	offers := func() map[string]Offer { return x.Releases([]string{"sure-testing"}).Offers }
-	if got := offers(); len(got) != 1 || got[currentID] != (Offer{Kind: PlanRollback, To: rev2, Namespace: "sure-testing"}) {
+	offers := func() map[string]Offer { return x.Releases([]string{"shop-testing"}).Offers }
+	if got := offers(); len(got) != 1 || got[currentID] != (Offer{Kind: PlanRollback, To: rev2, Namespace: "shop-testing"}) {
 		t.Fatalf("offers = %+v", got)
 	}
 	if got := x.Releases([]string{"other"}).Offers; got == nil || len(got) != 0 {
@@ -405,17 +405,17 @@ func TestOffersNameOnlyWhatCanBeDone(t *testing.T) {
 	if p, err := x.Plan(currentID); err != nil || p.To.ID != goodID {
 		t.Fatalf("plan = %+v, %v", p, err)
 	}
-	if _, err := x.Plan("testing-sure-nope"); !errors.Is(err, kube.ErrInvalid) {
+	if _, err := x.Plan("testing-shop-nope"); !errors.Is(err, kube.ErrInvalid) {
 		t.Fatalf("unknown release: %v", err)
 	}
-	peer := with(rel(rev1, StateApplied, time.Minute, nil), func(r *Release) { r.Env, r.ID = EnvProduction, "production-sure-1111111" })
+	peer := with(rel(rev1, StateApplied, time.Minute, nil), func(r *Release) { r.Env, r.ID = EnvProduction, "production-shop-1111111" })
 	x.mu.Lock()
 	x.view = append(x.view, peer)
 	x.mu.Unlock()
 	if _, err := x.Plan(peer.ID); !errors.Is(err, kube.ErrInvalid) {
 		t.Fatalf("the other environment's release: %v", err)
 	}
-	x.argo.apps[0].Source = &gitops.Source{RepoURL: "https://github.com/else/where", Path: "sure/testing"}
+	x.argo.apps[0].Source = &gitops.Source{RepoURL: "https://github.com/else/where", Path: "shop/testing"}
 	x.Pass(ctx)
 	if got := offers(); len(got) != 0 {
 		t.Fatalf("a repository clusterdeck does not follow: %+v", got)
@@ -429,17 +429,17 @@ func TestOffersNameOnlyWhatCanBeDone(t *testing.T) {
 func TestADataRestoreDoesNotRevertTheRollback(t *testing.T) {
 	var m Merge
 	var p pull
-	p.Head.Ref = gitops.BranchFor("sure-testing", rev1) + "data"
+	p.Head.Ref = gitops.BranchFor("shop-testing", rev1) + "data"
 	m.classify(p)
 	if m.Kind != KindRestore {
 		t.Fatalf("kind = %q", m.Kind)
 	}
-	p.Head.Ref = gitops.BranchFor("sure-testing", rev1) + "2222222-data"
+	p.Head.Ref = gitops.BranchFor("shop-testing", rev1) + "2222222-data"
 	m.classify(p)
 	if m.Kind != KindRollback || m.BackTo != "2222222" {
 		t.Fatalf("a rollback with data: %+v", m)
 	}
-	p.Head.Ref = gitops.BranchFor("sure-testing", rev1) + "3333333"
+	p.Head.Ref = gitops.BranchFor("shop-testing", rev1) + "3333333"
 	if m.classify(p); m.BackTo != "3333333" {
 		t.Fatalf("a rollback: %+v", m)
 	}

@@ -44,7 +44,7 @@ func gitApp(source map[string]any, sources []any) map[string]any {
 	return obj
 }
 
-var homelabSource = map[string]any{"repoURL": "https://github.com/o/r.git", "path": "apps/shop", "targetRevision": "main"}
+var gitSource = map[string]any{"repoURL": "https://github.com/o/r.git", "path": "apps/shop", "targetRevision": "main"}
 
 func TestRollbackModes(t *testing.T) {
 	cases := []struct {
@@ -55,10 +55,10 @@ func TestRollbackModes(t *testing.T) {
 		allowed bool
 		reason  string
 	}{
-		{"self-heal without git", gitApp(homelabSource, nil), false, ModeNone, false, "Configure a GitHub token"},
-		{"self-heal with git", gitApp(homelabSource, nil), true, ModePullRequest, true, "opens a pull request"},
+		{"self-heal without git", gitApp(gitSource, nil), false, ModeNone, false, "Configure a GitHub token"},
+		{"self-heal with git", gitApp(gitSource, nil), true, ModePullRequest, true, "opens a pull request"},
 		{"helm chart", gitApp(map[string]any{"repoURL": "https://charts.example.com", "chart": "x", "targetRevision": "1.0"}, nil), true, ModeNone, false, "Helm repository"},
-		{"multi-source", gitApp(nil, []any{homelabSource, homelabSource}), true, ModeNone, false, "several sources"},
+		{"multi-source", gitApp(nil, []any{gitSource, gitSource}), true, ModeNone, false, "several sources"},
 		{"gitlab", gitApp(map[string]any{"repoURL": "https://gitlab.com/o/r.git", "path": "apps/shop"}, nil), true, ModeNone, false, "not a github.com repository"},
 		{"no self-heal stays in the cluster", argoAppObj("shop", map[string]any{"prune": true}), true, ModeCluster, true, "OutOfSync"},
 	}
@@ -86,7 +86,7 @@ func TestRollbackModes(t *testing.T) {
 func TestRollbackPR(t *testing.T) {
 	ctx := context.Background()
 	git := &fakeGit{}
-	c, _ := newClient(t, argoDyn(t, gitApp(homelabSource, nil)), rolloutDeployment(2, nil), rs(1, "web:1", time.Hour), rs(2, "web:2", time.Minute))
+	c, _ := newClient(t, argoDyn(t, gitApp(gitSource, nil)), rolloutDeployment(2, nil), rs(1, "web:1", time.Hour), rs(2, "web:2", time.Minute))
 
 	if _, err := c.RollbackPR(ctx, "argocd", "shop", "", "me"); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("without git: %v", err)
@@ -124,7 +124,7 @@ func TestRollbackPR(t *testing.T) {
 func TestRollbackPRRespectsActionNamespaces(t *testing.T) {
 	ctx := context.Background()
 	git := &fakeGit{}
-	c, _ := newClient(t, argoDyn(t, gitApp(homelabSource, nil)), rolloutDeployment(2, nil), rs(1, "web:1", time.Hour), rs(2, "web:2", time.Minute))
+	c, _ := newClient(t, argoDyn(t, gitApp(gitSource, nil)), rolloutDeployment(2, nil), rs(1, "web:1", time.Hour), rs(2, "web:2", time.Minute))
 	c.Git = git
 
 	c.ActionNamespaces = []string{"photos-testing"}
@@ -145,7 +145,7 @@ func TestAutoRollbackByPR(t *testing.T) {
 	ctx := context.Background()
 	opted := map[string]string{AnnAutoRollback: "true"}
 	setup := func(git *fakeGit) *Client {
-		c, _ := newClient(t, argoDyn(t, gitApp(homelabSource, nil)), rolloutDeployment(2, opted), rs(1, "web:1", time.Hour), rs(2, "web:2", 10*time.Minute), crashingPod(2))
+		c, _ := newClient(t, argoDyn(t, gitApp(gitSource, nil)), rolloutDeployment(2, opted), rs(1, "web:1", time.Hour), rs(2, "web:2", 10*time.Minute), crashingPod(2))
 		c.Git = git
 		return c
 	}

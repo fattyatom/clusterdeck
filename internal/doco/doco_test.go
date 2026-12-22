@@ -177,7 +177,7 @@ func TestAppIgnoresRunsOfAJobInContainersOfTheirOwn(t *testing.T) {
 
 func TestAppNames(t *testing.T) {
 	for _, tc := range []struct{ stack, target, env, app string }{
-		{"testing-pocket-id", "testing", "testing", "pocket-id"},
+		{"testing-login", "testing", "testing", "login"},
 		{"production-web", "production", "production", "web"},
 		{"traefik", "production", "production", "traefik"},
 		{"testing-web", "", "", "testing-web"},

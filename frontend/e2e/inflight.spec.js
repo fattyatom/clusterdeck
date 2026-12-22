@@ -31,6 +31,15 @@ test("rows show the change and flag a failing gate", async ({ page, world }) => 
   await expect(rowOf(page, failing).locator(".badge.bad").first()).toBeVisible();
 });
 
+test("every pull request row names its app and environment", async ({ page, world }) => {
+  const prs = world.inflight.rows.filter((r) => r.pr);
+  need(prs, () => true, "an In flight row with a pull request");
+  for (const r of prs) {
+    await expect(rowOf(page, r)).toContainText(r.app);
+    await expect(rowOf(page, r)).toContainText(r.env);
+  }
+});
+
 test("long digests are shortened in the table", async ({ page, world }) => {
   const r = need(world.inflight.rows, (r) => r.pr && /sha256:[0-9a-f]{20,}/.test(r.to), "a promotion to a sha256 digest");
   await expect(rowOf(page, r).locator(".change")).not.toContainText(new RegExp(esc(r.to)));

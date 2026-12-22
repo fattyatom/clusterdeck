@@ -53,7 +53,7 @@ func forbidden() error {
 	return g.Get(context.Background(), "/repos/o/r/commits/x/status", nil)
 }
 
-const repo = "/repos/fattyatom/homelab"
+const repo = "/repos/acme/infra"
 
 func footer(meta map[string]any) string {
 	raw, _ := json.Marshal(meta)
@@ -70,16 +70,16 @@ func labels(names ...string) []map[string]string {
 	return out
 }
 
-const kustPath = "infrastructure/argocd/manifests/webfinger/production/kustomization.yaml"
-const kustSource = "infrastructure/argocd/manifests/webfinger/testing/kustomization.yaml"
+const kustPath = "apps/search/production/kustomization.yaml"
+const kustSource = "apps/search/testing/kustomization.yaml"
 
 func baseAPI() *fakeAPI {
 	open := []map[string]any{
 		{
-			"number": 101, "title": "promote(pin): webfinger 1.2.3 → 1.2.4", "html_url": "https://github.com/fattyatom/homelab/pull/101",
+			"number": 101, "title": "promote(pin): search 1.2.3 → 1.2.4", "html_url": "https://github.com/acme/infra/pull/101",
 			"created_at": ts(now.Add(-30 * time.Minute)), "head": map[string]any{"sha": "head101"},
 			"labels": labels(LabelPromotion),
-			"body": footer(map[string]any{"repo": "ghcr.io/fattyatom/webfinger", "slug": "webfinger", "new_tag": "1.2.4", "old_tag": "1.2.3",
+			"body": footer(map[string]any{"repo": "ghcr.io/acme/search", "slug": "search", "new_tag": "1.2.4", "old_tag": "1.2.3",
 				"path": kustPath, "source": kustSource, "cls": "patch"}),
 		},
 		{
@@ -88,10 +88,10 @@ func baseAPI() *fakeAPI {
 	}
 	closed := []map[string]any{
 		{
-			"number": 90, "title": "promote(pin): sure", "merged_at": ts(now.Add(-20 * time.Minute)),
+			"number": 90, "title": "promote(pin): shop", "merged_at": ts(now.Add(-20 * time.Minute)),
 			"labels": labels(LabelPromotion),
-			"body": footer(map[string]any{"repo": "ghcr.io/we-promise/sure", "new_tag": "0.6.1", "old_tag": "0.6.0",
-				"path": "infrastructure/argocd/manifests/sure/production/kustomization.yaml"}),
+			"body": footer(map[string]any{"repo": "ghcr.io/acme/shop", "new_tag": "0.6.1", "old_tag": "0.6.0",
+				"path": "apps/shop/production/kustomization.yaml"}),
 		},
 		{
 			"number": 89, "title": "settled", "merged_at": ts(now.Add(-10 * time.Minute)),
@@ -150,7 +150,7 @@ func (r routedAPI) Get(ctx context.Context, p string, out any) error {
 
 func promotions(api *fakeAPI) *Promotions {
 	return &Promotions{
-		GitHub: routedAPI{api}, Owner: "fattyatom", Repo: "homelab",
+		GitHub: routedAPI{api}, Owner: "acme", Repo: "infra",
 		Soak: time.Hour, Watch: time.Hour, Now: func() time.Time { return now },
 	}
 }
@@ -158,7 +158,7 @@ func promotions(api *fakeAPI) *Promotions {
 func TestRowsSplitOpenFromMerged(t *testing.T) {
 	api := baseAPI()
 	p := promotions(api)
-	argo := []kube.ArgoApplication{{Name: "webfinger", Sync: "Synced", Health: "Healthy", Revision: "abc"}}
+	argo := []kube.ArgoApplication{{Name: "search", Sync: "Synced", Health: "Healthy", Revision: "abc"}}
 	got := p.Rows(context.Background(), argo)
 	if len(got.Open) != 1 || got.Open[0].PR != 101 || got.Open[0].WaitingOn != WaitMerge || got.Open[0].Argo == nil {
 		t.Fatalf("open = %+v, want #101 waiting to merge with its Argo CD state", got.Open)
@@ -209,7 +209,7 @@ func TestLatestNeverWaitsForGitHub(t *testing.T) {
 	api, at := baseAPI(), now
 	p := promotions(api)
 	p.Now = func() time.Time { return at }
-	argo := &countingArgo{fakeArgo: fakeArgo{apps: []kube.ArgoApplication{{Name: "webfinger", Sync: "Synced", Health: "Healthy"}}}}
+	argo := &countingArgo{fakeArgo: fakeArgo{apps: []kube.ArgoApplication{{Name: "search", Sync: "Synced", Health: "Healthy"}}}}
 	gate := make(chan struct{})
 	p.GitHub = slowAPI{p.GitHub, gate}
 
@@ -296,8 +296,8 @@ func TestParseMeta(t *testing.T) {
 
 func TestAppEnv(t *testing.T) {
 	for p, want := range map[string][2]string{
-		"infrastructure/argocd/manifests/sure/production/kustomization.yaml": {"sure", "production"},
-		"dokploy/cloud/pocket-id/testing/docker-compose.yml":                 {"pocket-id", "testing"},
+		"apps/shop/production/kustomization.yaml":  {"shop", "production"},
+		"compose/login/testing/docker-compose.yml": {"login", "testing"},
 		"README.md": {"", ""},
 	} {
 		app, env := AppEnv(p)
@@ -314,8 +314,8 @@ func TestRowForRollbackAndFolder(t *testing.T) {
 	if r.Kind != KindRollback || r.App != "x" || r.To != "1" {
 		t.Fatalf("rollback row = %+v", r)
 	}
-	r = s.rowFor(p, &Meta{Mode: "folder", App: "sure", SourceCommit: "0123456789abcdef"}, map[string]bool{LabelFolderPromotion: true})
-	if r.Kind != KindPromotion || r.App != "sure" || r.Env != "production" || r.To != "0123456" {
+	r = s.rowFor(p, &Meta{Mode: "folder", App: "shop", SourceCommit: "0123456789abcdef"}, map[string]bool{LabelFolderPromotion: true})
+	if r.Kind != KindPromotion || r.App != "shop" || r.Env != "production" || r.To != "0123456" {
 		t.Fatalf("folder row = %+v", r)
 	}
 }

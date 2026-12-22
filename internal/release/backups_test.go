@@ -32,7 +32,7 @@ func (f *fakeCluster) backup(ago time.Duration, lines ...string) {
 }
 
 func dump(at time.Time) string {
-	return "/backups/testing/sure/pre-release/release-0123456789ab-" + at.UTC().Format(stampLayout) + ".sql.gz"
+	return "/backups/testing/shop/pre-release/release-0123456789ab-" + at.UTC().Format(stampLayout) + ".sql.gz"
 }
 
 func snapshotLine(file, kind string) string {
@@ -60,7 +60,7 @@ func TestABackupIsReadFromTheHook(t *testing.T) {
 		"the last release's dump":  {&kube.HookRun{Lines: []string{snapshotLine(old, "existing")}}, Backup{State: BackupNotNeeded}},
 		"saved, by a clock behind": {&kube.HookRun{Lines: []string{snapshotLine(old, "release")}}, Backup{State: BackupSaved, File: old, TakenAt: now.Add(-time.Hour)}},
 		"nothing to save":          {&kube.HookRun{Lines: []string{"clusterdeck.snapshot none fingerprint=0123456789ab"}}, Backup{State: BackupNotNeeded}},
-		"before a restore":         {&kube.HookRun{Lines: []string{snapshotLine("/backups/testing/sure/pre-release/restore-x.sql.gz", "pre-restore")}}, Backup{State: BackupReplaced, File: "/backups/testing/sure/pre-release/restore-x.sql.gz", TakenAt: now.Add(-115 * time.Second)}},
+		"before a restore":         {&kube.HookRun{Lines: []string{snapshotLine("/backups/testing/shop/pre-release/restore-x.sql.gz", "pre-restore")}}, Backup{State: BackupReplaced, File: "/backups/testing/shop/pre-release/restore-x.sql.gz", TakenAt: now.Add(-115 * time.Second)}},
 		"failed":                   {&kube.HookRun{Failed: true}, Backup{State: BackupFailed}},
 		"said nothing":             {&kube.HookRun{Lines: []string{"clusterdeck.snapshot"}}, Backup{State: BackupUnknown}},
 		"a kind not known":         {&kube.HookRun{Lines: []string{snapshotLine(fresh, "weekly")}}, Backup{State: BackupUnknown}},
@@ -183,7 +183,7 @@ func TestAnUnreadableHookIsANoticeAndIsReadAgain(t *testing.T) {
 	c, f := hookedRecorder(t)
 	f.err[kube.BackupHookJob] = errors.New("no logs")
 	c.Pass(ctx)
-	if l := c.Releases([]string{"sure-testing"}); len(l.Notices) != 1 || !strings.Contains(l.Notices[0], "no logs") || l.Releases[0].Backup != nil {
+	if l := c.Releases([]string{"shop-testing"}); len(l.Notices) != 1 || !strings.Contains(l.Notices[0], "no logs") || l.Releases[0].Backup != nil {
 		t.Fatalf("notices %v, backup %+v", l.Notices, l.Releases[0].Backup)
 	}
 	delete(f.err, kube.BackupHookJob)
@@ -209,17 +209,17 @@ func restoringRecorder(t *testing.T) (*checked, *fakeCluster) {
 	if err := c.Store.Save(ctx, c.Namespace, old, nil); err != nil {
 		t.Fatal(err)
 	}
-	f.backup(115*time.Second, snapshotLine("/backups/testing/sure/pre-release/restore-"+old.ID+".sql.gz", "pre-restore"))
+	f.backup(115*time.Second, snapshotLine("/backups/testing/shop/pre-release/restore-"+old.ID+".sql.gz", "pre-restore"))
 	return c, f
 }
 
 func TestARestoreIsRecordedOnTheReleaseItUndid(t *testing.T) {
 	c, f := restoringRecorder(t)
-	line := "clusterdeck.restored releaseId=testing-sure-2222222 snapshot=/backups/testing/sure/a.gz"
+	line := "clusterdeck.restored releaseId=testing-shop-2222222 snapshot=/backups/testing/shop/a.gz"
 	f.jobs[kube.RestoreHookJob] = &kube.HookRun{Created: now.Add(-100 * time.Second), Done: true, Lines: []string{line}}
 	c.Pass(ctx)
-	list := c.Releases([]string{"sure-testing"}).Releases
-	if r := list[1].Restored; r == nil || r.Snapshot != "/backups/testing/sure/a.gz" || !r.At.Equal(now.Add(-100*time.Second)) {
+	list := c.Releases([]string{"shop-testing"}).Releases
+	if r := list[1].Restored; r == nil || r.Snapshot != "/backups/testing/shop/a.gz" || !r.At.Equal(now.Add(-100*time.Second)) {
 		t.Fatalf("restored = %+v", r)
 	}
 	if list[0].Restored != nil || !strings.Contains(states(list[0]), EventBackedUp+" "+EventRestored) {
@@ -228,26 +228,26 @@ func TestARestoreIsRecordedOnTheReleaseItUndid(t *testing.T) {
 }
 
 func TestARestoreThatDidNotFinishIsNotRecorded(t *testing.T) {
-	line := []string{"clusterdeck.restored releaseId=testing-sure-2222222 snapshot=/a"}
+	line := []string{"clusterdeck.restored releaseId=testing-shop-2222222 snapshot=/a"}
 	for name, run := range map[string]*kube.HookRun{
 		"no job":       nil,
 		"running":      {Created: now, Lines: line},
 		"older sync":   {Created: now.Add(-time.Hour), Done: true, Lines: line},
 		"failed":       {Created: now, Done: true, Failed: true},
-		"another one":  {Created: now, Done: true, Lines: []string{"clusterdeck.restored releaseId=testing-sure-9999999 snapshot=/a"}},
+		"another one":  {Created: now, Done: true, Lines: []string{"clusterdeck.restored releaseId=testing-shop-9999999 snapshot=/a"}},
 		"nothing said": {Created: now, Done: true, Lines: []string{"ok"}},
 	} {
 		c, f := restoringRecorder(t)
 		f.jobs[kube.RestoreHookJob] = run
 		c.Pass(ctx)
-		if r := c.Releases([]string{"sure-testing"}).Releases[1]; r.Restored != nil {
+		if r := c.Releases([]string{"shop-testing"}).Releases[1]; r.Restored != nil {
 			t.Errorf("%s: restored = %+v", name, r.Restored)
 		}
 	}
 	c, f := restoringRecorder(t)
 	f.err[kube.RestoreHookJob] = errors.New("no restore log")
 	c.Pass(ctx)
-	if l := c.Releases([]string{"sure-testing"}); len(l.Notices) != 1 || !strings.Contains(l.Notices[0], "no restore log") || !l.Releases[0].Backup.ReadFor.IsZero() {
+	if l := c.Releases([]string{"shop-testing"}); len(l.Notices) != 1 || !strings.Contains(l.Notices[0], "no restore log") || !l.Releases[0].Backup.ReadFor.IsZero() {
 		t.Fatalf("notices = %v, backup %+v", l.Notices, l.Releases[0].Backup)
 	}
 }
@@ -255,7 +255,7 @@ func TestARestoreThatDidNotFinishIsNotRecorded(t *testing.T) {
 func TestAReleaseAppliedAgainLaterForgetsItsOldBackup(t *testing.T) {
 	first := rel(rev1, StateReverted, 2*time.Hour, nil)
 	first.Backup, first.Restored = &Backup{State: BackupSaved, File: "x"}, &Restored{}
-	list := Observe(sureTesting(ended("Succeeded", rev1, time.Minute), "Healthy"), []Release{first, rel(rev2, StateApplied, time.Hour, nil)}, now)
+	list := Observe(shopTesting(ended("Succeeded", rev1, time.Minute), "Healthy"), []Release{first, rel(rev2, StateApplied, time.Hour, nil)}, now)
 	if r := list[1]; r.Revision != rev1 || r.Backup != nil || r.Restored != nil {
 		t.Fatalf("%+v", r)
 	}

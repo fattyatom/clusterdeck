@@ -49,6 +49,7 @@ gitops:
 inflight:
   repo: ""
   branch: main
+  healthPolicyPath: "" # the policy.json with the health rules in repo; empty verifies nothing
   soakSeconds: 3600
   watchSeconds: 3600
 

@@ -69,16 +69,16 @@ func TestArgoOperationBacksUpWhileItsHookRuns(t *testing.T) {
 }
 
 func TestArgoApplicationWithSeveralSourcesUsesTheGitOne(t *testing.T) {
-	obj := argoAppObj("immich-testing", nil)
+	obj := argoAppObj("blog-testing", nil)
 	obj["spec"].(map[string]any)["sources"] = []any{
-		map[string]any{"repoURL": "oci://ghcr.io/immich-app/immich-charts/immich", "path": "."},
-		map[string]any{"repoURL": "https://github.com/o/r.git", "path": "apps/immich/testing"},
+		map[string]any{"repoURL": "oci://ghcr.io/acme/charts/blog", "path": "."},
+		map[string]any{"repoURL": "https://github.com/o/r.git", "path": "apps/blog/testing"},
 	}
 	st := obj["status"].(map[string]any)
 	st["history"] = []any{map[string]any{"id": int64(1), "revisions": []any{"0.13.4", "gitsha1"}, "deployedAt": "2026-11-20T10:00:00Z"}}
 	st["operationState"] = map[string]any{"phase": "Succeeded", "operation": map[string]any{"sync": map[string]any{"revisions": []any{"0.13.4", "gitsha2"}}}}
 	a := oneApp(t, obj)
-	if a.Source == nil || a.Source.Path != "apps/immich/testing" {
+	if a.Source == nil || a.Source.Path != "apps/blog/testing" {
 		t.Fatalf("source = %+v, want the github.com one", a.Source)
 	}
 	if a.Operation.Revision != "gitsha2" || len(a.History) != 1 || a.History[0].Revision != "gitsha1" {

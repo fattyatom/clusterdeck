@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -38,6 +39,7 @@ type Config struct {
 	DocoCDAPIKey            string
 	InFlightRepo            string
 	InFlightBranch          string
+	HealthPolicyPath        string
 	SoakSeconds             int64
 	WatchSeconds            int64
 	ReleasesEnv             string
@@ -90,6 +92,7 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 		DocoCDAPIKey:            get("DOCO_CD_API_KEY", ""),
 		InFlightRepo:            get("INFLIGHT_REPO", ""),
 		InFlightBranch:          get("INFLIGHT_BRANCH", "main"),
+		HealthPolicyPath:        get("HEALTH_POLICY_PATH", ""),
 		ReleasesEnv:             get("RELEASES_ENV", ""),
 		ReleasesNamespace:       get("RELEASES_NAMESPACE", ""),
 		ReleasesPeerNamespace:   get("RELEASES_PEER_NAMESPACE", ""),
@@ -136,6 +139,9 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 		if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
 			return nil, fmt.Errorf("INFLIGHT_REPO must be owner/name, got %q", c.InFlightRepo)
 		}
+	}
+	if p := c.HealthPolicyPath; p != "" && (p == "." || path.Clean(p) != p || strings.HasPrefix(p, "/") || strings.HasPrefix(p, "../") || strings.ContainsAny(p, "?#%")) {
+		return nil, fmt.Errorf("HEALTH_POLICY_PATH must be a file path inside INFLIGHT_REPO, like health/policy.json, got %q", p)
 	}
 	switch c.ReleasesEnv {
 	case "":

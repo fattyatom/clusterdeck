@@ -33,4 +33,5 @@ None
 - [ ] Every code change carries the test that covers it (`hack/check-tests-changed.sh`)
 - [ ] No skipped, deleted or weakened tests; no lowered coverage floors
 - [ ] User-visible change: e2e spec added or updated, read-only mode covered
+- [ ] Nothing in the diff, commits or this description names a real installation (`CLAUDE.md`, "This repository is public")
 - [ ] New endpoint: handler test covers auth, read-only and CSRF header

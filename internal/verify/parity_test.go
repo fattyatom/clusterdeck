@@ -14,7 +14,7 @@ import (
 	"github.com/fattyatom/clusterdeck/internal/metrics"
 )
 
-// The "promoter" column is what homelab's docker/pin-promoter/promoter.py says
+// The "promoter" column is what pin-promoter says
 // for the same answers. clusterdeck splits its "fail" into failed (a fault was
 // seen) and unverifiable (nothing answered), and never turns either into good.
 type parityFile struct {
@@ -93,7 +93,7 @@ func TestVerdictsAgreeWithPinPromoterThroughRealSigNozQueries(t *testing.T) {
 
 func TestNamesAgreeWithPinPromoter(t *testing.T) {
 	for _, n := range parity(t).Names {
-		c := Contract{App: k3sRoot + n.App, Monitor: n.Monitor, Argo: n.Argo}
+		c := Contract{App: "apps/" + n.App, Monitor: n.Monitor, Argo: n.Argo}
 		for env, want := range map[string][2]string{"testing": n.Testing, "production": n.Production} {
 			monitor, errM := c.MonitorName(env)
 			argo, errA := c.ArgoApplication(env)
