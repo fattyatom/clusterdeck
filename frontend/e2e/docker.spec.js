@@ -47,6 +47,15 @@ test("runs show the newest pass and why one failed", async ({ page, world }) => 
   await expect(row(page, failed.id)).toContainText(failed.reason);
 });
 
+test("a run that stopped because doco-cd was updating itself is not a failure", async ({ page, world }) => {
+  const { runs } = await world.docker();
+  const update = need(runs, (r) => r.reason === "doco-cd was updating itself", "a doco-cd run stopped by its self-update");
+  await page.goto("/#docker");
+  await expect(row(page, update.id)).toContainText("doco-cd was updating itself");
+  await expect(row(page, update.id)).toContainText("skipped");
+  await expect(row(page, update.id)).not.toContainText("failed");
+});
+
 test("a section doco-cd refuses is a notice, not an empty list", async ({ page, world }) => {
   const full = await world.docker();
   const notice = "Apps: the doco-cd API key lacks a permission";

@@ -97,6 +97,27 @@ func TestReportKeepsTheNewestPassAndTheFailedOnes(t *testing.T) {
 	}
 }
 
+func TestARunStoppedByASelfUpdateIsSkippedNotFailed(t *testing.T) {
+	const handover = "self-update handover in progress"
+	for _, tc := range []struct{ name, status, message, want string }{
+		{"a poll during the handover", "failed", handover, "skipped"},
+		{"a webhook during the handover", "skipped", handover, "skipped"},
+		{"a stack failed too", "failed", "failed to deploy stack web: failed to pull images\n" + handover, "failed"},
+		{"the handover went wrong", "failed", handover + "\nfailed to remove the old container", "failed"},
+		{"an error that quotes it", "failed", "failed to deploy stack web: " + handover, "failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rep := reportOf(t, allPermissions, func(s *fake.Server) { s.AddRun(passOver(1, "poll", tc.status, tc.message, "web")) })
+			if len(rep.Runs) != 1 || rep.Runs[0].Status != tc.want {
+				t.Fatalf("runs = %+v, want one %s", rep.Runs, tc.want)
+			}
+			if explained := rep.Runs[0].Reason == "doco-cd was updating itself"; explained != (tc.want == "skipped") {
+				t.Fatalf("reason = %q for a %s run", rep.Runs[0].Reason, tc.want)
+			}
+		})
+	}
+}
+
 func TestReportLimitsTheRuns(t *testing.T) {
 	rep := reportOf(t, allPermissions, func(s *fake.Server) {
 		for i := range 30 {
