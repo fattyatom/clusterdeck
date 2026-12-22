@@ -309,8 +309,9 @@ Argo CD's sync history.
 | reverted | A later release rolled it back: a `pin-rollback` or clusterdeck rollback pull request |
 
 - **Environment:** from the folder the Application applies (`<app>/testing`,
-  `<app>/production`), else from a `-testing` suffix on its name or namespace,
-  else production.
+  `<app>/production`), else from a `-testing` suffix on its name or namespace, or
+  from a folder such as `<app>/testing-jobs` applied by an Application named
+  `<app>-testing-jobs`, else production.
 - **Who merged it:** with `RELEASES_REPO` and GitHub credentials, clusterdeck
   looks up the newest commit that touched the app's folder or the `base` folder
   beside it, and that commit's pull request. It asks for at most five releases

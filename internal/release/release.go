@@ -4,6 +4,7 @@ package release
 
 import (
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"sort"
@@ -108,14 +109,18 @@ func (s State) Active() bool {
 }
 
 // Identify names the app and environment an Argo CD Application stands for:
-// from the folder it applies, or else from a "-testing" suffix.
+// from the folder it applies, or else from a "-testing" suffix. A folder beside
+// the app's own, such as testing-actions, names the environment only when the
+// Application's name does too: testing-tools may be an app.
 func Identify(a kube.ArgoApplication) (app, env string) {
+	beside := false
 	if a.Source != nil {
 		if app, env = AppEnv(a.Source.Path); app != "" {
 			return app, env
 		}
+		beside = strings.HasPrefix(path.Base(a.Source.Path), EnvTesting+"-") && strings.Contains(a.Name, "-"+EnvTesting+"-")
 	}
-	if strings.HasSuffix(a.Name, "-"+EnvTesting) || strings.HasSuffix(a.Destination, "-"+EnvTesting) {
+	if beside || strings.HasSuffix(a.Name, "-"+EnvTesting) || strings.HasSuffix(a.Destination, "-"+EnvTesting) {
 		return strings.TrimSuffix(a.Name, "-"+EnvTesting), EnvTesting
 	}
 	return a.Name, EnvProduction
