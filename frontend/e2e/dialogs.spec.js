@@ -122,3 +122,48 @@ test("an unanswered confirmation closes with Escape or the backdrop and sends no
   await expect(d).toBeHidden();
   expect(held.count()).toBe(0);
 });
+
+// A value with no spaces, like an image digest or a generated name, has nowhere to break by itself.
+const LONG = `ghcr.io/example/app@sha256:${"0123456789abcdef".repeat(8)}`;
+
+async function expectFits(d) {
+  for (const box of [d, d.locator(".modal-body")]) {
+    await expect.poll(() => box.evaluate((el) => el.scrollWidth - el.clientWidth), { message: "nothing runs past the dialog's edge" }).toBe(0);
+  }
+}
+
+test("a release rollback with long image names fits its dialog", async ({ page, world }) => {
+  const { offered } = await world.offers();
+  const { r } = need(offered, ({ offer }) => offer.kind === "rollback" && world.allowed(offer.namespace), "a rollback");
+  const plan = await world.get(`/api/releases/${r.id}/rollback`);
+  await page.route(`**/api/releases/${r.id}/rollback`, (route) => route.fulfill({ json: { ...plan, to: { ...plan.to, images: [LONG] }, confirm: LONG } }));
+  await page.goto(`/#releases/${r.application}`);
+  await page.getByRole("listitem", { name: r.id, exact: true }).getByRole("button", { name: /^Roll back to / }).click();
+  const d = dialog(page, "Roll back");
+  await expect(d.getByText(LONG, { exact: true }).first()).toBeVisible();
+  await expectFits(d);
+});
+
+test("a restore with a long description and parameter fits its dialog", async ({ page, world }) => {
+  const t = restoreTemplate(world);
+  await page.route("**/api/restores", (route) => route.fulfill({ json: [{ ...t, description: LONG, params: [{ name: LONG, default: LONG }] }] }));
+  await page.goto("/#backups");
+  await rowOf(page, t).getByRole("button", { name: "Restore…" }).click();
+  const d = dialog(page, "Restore");
+  await expect(d.getByLabel(LONG)).toBeVisible();
+  await expectFits(d);
+});
+
+test("a confirmation and its answer with long values fit their dialog", async ({ page, world }) => {
+  const j = backupJob(world);
+  await page.route("**/api/backups", (route) => route.fulfill({ json: [{ ...j, name: LONG }] }));
+  await page.route("**/api/cronjobs/**", (route) => route.fulfill({ json: { result: LONG } }));
+  await page.goto("/#backups");
+  await page.getByRole("button", { name: "Run now" }).click();
+  const d = dialog(page, "Run now");
+  await expect(d).toContainText(LONG);
+  await expectFits(d);
+  await d.getByRole("button", { name: "Run now", exact: true }).click();
+  await expect(d.locator("footer").getByRole("button", { name: "Close" })).toBeVisible();
+  await expectFits(d);
+});
