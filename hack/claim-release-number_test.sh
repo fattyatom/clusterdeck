@@ -52,6 +52,43 @@ other=$(git rev-parse HEAD~1)
 check "a build that loses the race takes the next number" "2026.12.4" "$(PATH="$tmp/bin:$PATH" claim 2026-12-03)"
 check "and leaves the winner's tag alone" "$other" "$(tag_on_remote 2026.12.3)"
 
+# CI finishes out of order: the newer commit is numbered first.
+new_commit older
+older=$(git rev-parse HEAD)
+new_commit newer
+check "a newer commit is numbered while the older one waits" "2026.12.5" "$(claim 2026-12-03)"
+git clone -q "$tmp/remote" "$tmp/older" 2>/dev/null
+cd "$tmp/older" && git checkout -q "$older"
+out=$(claim 2026-12-03); code=$?
+check "the older commit then gets no number" "" "$out"
+check "without failing, so its image is still built" "0" "$code"
+check "and no tag" "" "$(tag_on_remote 2026.12.6)"
+check "nor one in a later month" "" "$(claim 2027-01-01)"
+
+# The newer commit takes its number between the older one's lookup and push.
+cd "$tmp/work"
+new_commit older-racing
+git clone -q "$tmp/remote" "$tmp/racing" 2>/dev/null
+new_commit newer-racing
+cat > "$tmp/bin/git" <<EOF
+#!/usr/bin/env bash
+if [ "\$1" = push ] && [ ! -e "$tmp/raced-newer" ]; then
+  touch "$tmp/raced-newer"
+  "$(command -v git)" -C "$tmp/work" push -q origin HEAD:refs/tags/2026.12.6
+fi
+exec "$(command -v git)" "\$@"
+EOF
+cd "$tmp/racing"
+check "an older commit that loses the race to a newer one gets no number" "" "$(PATH="$tmp/bin:$PATH" claim 2026-12-03)"
+check "and no tag either" "" "$(tag_on_remote 2026.12.7)"
+
+git clone -q --depth 1 -b main "file://$tmp/remote" "$tmp/shallow" 2>/dev/null
+cd "$tmp/shallow"
+out=$(claim 2026-12-03); code=$?
+check "a shallow checkout, which cannot tell the order, prints no number" "" "$out"
+check "and fails" "1" "$code"
+
+cd "$tmp/work"
 new_commit seven
 printf '#!/bin/sh\nexit 1\n' > "$tmp/remote/hooks/pre-receive"; chmod +x "$tmp/remote/hooks/pre-receive"
 out=$(claim 2026-12-04); code=$?

@@ -60,6 +60,8 @@ jobs:
       number: ${{ steps.claim.outputs.number }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the script compares the order of commits
       - id: claim
         run: |
           number=$(./hack/claim-release-number.sh)

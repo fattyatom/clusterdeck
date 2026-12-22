@@ -508,7 +508,9 @@ Every push to `main` that passes CI becomes a release numbered
 padded, and the count restarts each month. `hack/claim-release-number.sh` takes the
 next number by pushing it as a git tag on the commit, and the image
 `ghcr.io/fattyatom/clusterdeck` gets the same tag. Running CI again on a commit
-keeps its number. The run's summary shows the image with its digest, ready to pin.
+keeps its number. If a newer commit was numbered first, the older one gets no
+number (its `sha-` image is still published), so the highest number is always the
+newest code. The run's summary shows the image with its digest, ready to pin.
 
 ## Design and alternatives
 
