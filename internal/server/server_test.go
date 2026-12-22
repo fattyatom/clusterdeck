@@ -518,13 +518,17 @@ func TestSignedOutPageStylesUnderCSP(t *testing.T) {
 type fakeReleases struct {
 	asked  []string
 	rolled string
+	during func(context.Context)
 	err    error
 }
 
 func (f *fakeReleases) Plan(id string) (release.Plan, error) {
 	return release.Plan{Release: id, Confirm: "testing/shop"}, f.err
 }
-func (f *fakeReleases) Rollback(_ context.Context, id string, req release.RollbackRequest, user string) (string, error) {
+func (f *fakeReleases) Rollback(ctx context.Context, id string, req release.RollbackRequest, user string) (string, error) {
+	if f.during != nil {
+		f.during(ctx)
+	}
 	f.rolled = fmt.Sprintf("%s %+v by %s", id, req, user)
 	return "Merged pull request #9", f.err
 }
@@ -607,6 +611,28 @@ func TestReleaseRollback(t *testing.T) {
 		if rec := do(s, method, path, body, authed); rec.Code != http.StatusNotImplemented {
 			t.Fatalf("%s without a recorder: %d", method, rec.Code)
 		}
+	}
+}
+
+func TestARollbackOutlivesItsRequest(t *testing.T) {
+	leave, gone := context.WithCancel(context.Background())
+	fr := &fakeReleases{during: func(ctx context.Context) {
+		gone()
+		if err := ctx.Err(); err != nil {
+			t.Errorf("the browser left, and the rollback stopped: %v", err)
+		}
+		if at, ok := ctx.Deadline(); !ok || time.Until(at) > rollbackTimeout {
+			t.Errorf("deadline = %v, %v: a hanging GitHub must not hold it forever", at, ok)
+		}
+	}}
+	s, _, _, _ := newServer(Options{Releases: fr, AuthHeader: "X-Forwarded-Email", ActionsEnabled: true})
+	req := httptest.NewRequest("POST", "/api/releases/testing-sure-abc1234/rollback", strings.NewReader(`{}`)).WithContext(leave)
+	for k, v := range authed {
+		req.Header.Set(k, v)
+	}
+	s.ServeHTTP(httptest.NewRecorder(), req)
+	if fr.rolled == "" || leave.Err() == nil {
+		t.Fatalf("rolled back %q, request %v", fr.rolled, leave.Err())
 	}
 }
 

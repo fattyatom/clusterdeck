@@ -73,6 +73,8 @@ const (
 	actionValue   = "clusterdeck"
 	maxBodyBytes  = 64 << 10
 	defaultWindow = time.Hour
+
+	rollbackTimeout = 2 * time.Minute
 )
 
 var windows = map[string]time.Duration{
@@ -519,7 +521,10 @@ func (s *Server) handleReleaseRollback(_ http.ResponseWriter, r *http.Request) (
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		return "", errors.Join(kube.ErrInvalid, err)
 	}
-	return s.opts.Releases.Rollback(r.Context(), r.PathValue("id"), body, userFrom(r))
+	// A closed page must not leave a rollback between its pull request and its merge.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), rollbackTimeout)
+	defer cancel()
+	return s.opts.Releases.Rollback(ctx, r.PathValue("id"), body, userFrom(r))
 }
 
 func (s *Server) handleActivity(w http.ResponseWriter, r *http.Request) error {
