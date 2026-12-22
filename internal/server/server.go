@@ -14,6 +14,7 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
+	"github.com/fattyatom/clusterdeck/internal/doco"
 	"github.com/fattyatom/clusterdeck/internal/inflight"
 	"github.com/fattyatom/clusterdeck/internal/kube"
 	"github.com/fattyatom/clusterdeck/internal/metrics"
@@ -22,6 +23,10 @@ import (
 
 type InFlight interface {
 	Report(ctx context.Context) (*inflight.Report, error)
+}
+
+type Docker interface {
+	Report(ctx context.Context) (*doco.Report, error)
 }
 
 type Releases interface {
@@ -48,6 +53,7 @@ type Options struct {
 	GitRollback      bool
 	InFlight         InFlight
 	Releases         Releases
+	Docker           Docker
 	Static           fs.FS
 	Logger           *slog.Logger
 	Now              func() time.Time
@@ -101,6 +107,7 @@ func New(cluster Provider, provider metrics.Provider, opts Options) *Server {
 	s.mux.Handle("GET /api/pods/{ns}/{pod}/logs", s.read(s.handleLogs))
 	s.mux.Handle("GET /api/rollouts/{ns}/{app}", s.read(s.handleRollouts))
 	s.mux.Handle("GET /api/inflight", s.read(s.handleInFlight))
+	s.mux.Handle("GET /api/docker", s.read(s.handleDocker))
 	s.mux.Handle("GET /api/releases", s.read(s.handleReleases))
 	s.mux.Handle("GET /api/releases/{id}/rollback", s.read(s.handleRollbackPlan))
 	s.mux.Handle("POST /api/releases/{id}/rollback", s.action(s.handleReleaseRollback))
@@ -217,7 +224,7 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		status = http.StatusBadRequest
 	case errors.Is(err, kube.ErrForbidden):
 		status = http.StatusForbidden
-	case errors.Is(err, metrics.ErrNotConfigured), errors.Is(err, inflight.ErrNotConfigured), errors.Is(err, release.ErrNotConfigured), errors.Is(err, ErrNotSupported):
+	case errors.Is(err, metrics.ErrNotConfigured), errors.Is(err, inflight.ErrNotConfigured), errors.Is(err, release.ErrNotConfigured), errors.Is(err, doco.ErrNotConfigured), errors.Is(err, ErrNotSupported):
 		status = http.StatusNotImplemented
 	case apierrors.IsNotFound(err):
 		status = http.StatusNotFound
@@ -248,6 +255,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) error {
 		"gitRollback":      s.opts.GitRollback,
 		"inflight":         s.opts.InFlight != nil,
 		"releases":         s.opts.Releases != nil,
+		"docker":           s.opts.Docker != nil,
 		"panels":           metrics.Panels,
 		"logout":           s.logoutPath(),
 	})
@@ -460,6 +468,18 @@ func (s *Server) handleInFlight(w http.ResponseWriter, r *http.Request) error {
 		return inflight.ErrNotConfigured
 	}
 	rep, err := s.opts.InFlight.Report(r.Context())
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, rep)
+	return nil
+}
+
+func (s *Server) handleDocker(w http.ResponseWriter, r *http.Request) error {
+	if s.opts.Docker == nil {
+		return doco.ErrNotConfigured
+	}
+	rep, err := s.opts.Docker.Report(r.Context())
 	if err != nil {
 		return err
 	}

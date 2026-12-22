@@ -57,6 +57,12 @@ releases:
   env: "" # testing or production; empty records nothing
   peerNamespace: "" # where the clusterdeck of the other environment keeps its own; read only
 
+# Shows the Compose apps of one doco-cd in the Docker tab.
+docker:
+  url: "" # without /v1/api; empty shows no tab
+  existingSecret: ""
+  secretKey: api-key
+
 metrics:
   provider: none
   signoz:

@@ -17,6 +17,7 @@ undo it. Where it would, the rollback is a pull request.
 | App → Releases | Every release of the application in testing and production, side by side: what was merged, by whom, and a timeline of what Argo CD did with it. Below it, per Deployment: a Synced → Rolled out → Available → Healthy pipeline, the last 10 revisions with their images, Argo CD sync history, **Roll back** to any revision, and opt-in **auto-rollback** | Release records (below), Deployments, ReplicaSets, pods, Argo CD `Application`s |
 | Activity | Releases under way or in trouble, promotion and rollback pull requests that have not reached the cluster, and everything released in the last day, for both environments | Release records (below), GitHub (optional) |
 | In flight | Every promotion and rollback pull request still open, merged promotions still inside their watch window, and Argo CD applications not yet synced or healthy, newest first, with what each is waiting on | GitHub (pull requests, commit statuses, Actions), Argo CD `Application`s (optional) |
+| Docker | Every Compose app [doco-cd](https://github.com/kimdre/doco-cd) deploys, with its health, commit and services, its scheduled jobs, and the runs that failed. Read-only | doco-cd (optional) |
 | Backups | Every backup and restore-check CronJob: health, last success, next run, last 5 runs, **Run now** | CronJobs and Jobs you label |
 | Restore | Restore templates with typed parameters and a typed confirmation | ConfigMaps you label |
 | Load | CPU, memory and restarts by node and namespace over 1h to 7d | SigNoz or Prometheus (optional) |
@@ -415,6 +416,23 @@ records from `RELEASES_PEER_NAMESPACE`, which it never writes.
 `GET /api/releases?application=<name>` (repeatable) and `GET /api/activity`
 return the same data as JSON.
 
+## Docker apps
+
+With `DOCO_CD_URL` and `DOCO_CD_API_KEY` set, the Docker tab shows what one
+doco-cd deploys (written against v0.143.0). clusterdeck only sends GET requests,
+and needs a key with exactly these permissions:
+
+| Permission | Shows |
+|---|---|
+| `projects:inspect` | the apps; it lets the key read the command, labels and mounts of every Compose project on that host |
+| `runs:read` | failed deployments, and the newest run |
+| `jobs:read` | the scheduled jobs |
+
+Without one of them its section is replaced by a notice. doco-cd's own error text
+can quote a secret, so clusterdeck shows a reason in its own words, or points to
+doco-cd's log. Everyone who can open clusterdeck can see this tab.
+`GET /api/docker` returns the same data as JSON.
+
 ## Metrics
 
 | `metrics.provider` | Needs | Metrics used |
@@ -444,6 +462,7 @@ The binary reads environment variables; the chart sets them from values.
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` | empty; both or neither; the App wins over `GITHUB_TOKEN` |
 | `GITHUB_TOKEN`, `GITHUB_API_URL` | empty (no rollback by pull request), `https://api.github.com` |
 | `INFLIGHT_REPO`, `INFLIGHT_BRANCH` | empty: no In flight view; `main`. Without a GitHub token or App the view stays off and a warning is logged |
+| `DOCO_CD_URL`, `DOCO_CD_API_KEY` | empty: no Docker tab. The address without `/v1/api`, and a key ([permissions](#docker-apps)). With only one of them the tab stays off and a warning is logged |
 | `RELEASES_ENV` | empty: releases are not recorded; `testing` or `production` |
 | `RELEASES_NAMESPACE`, `RELEASES_PEER_NAMESPACE` | empty; where records are kept (needed with `RELEASES_ENV`), and where the other environment's clusterdeck keeps its own |
 | `SOAK_SECONDS`, `WATCH_SECONDS` | `3600`, `3600`; match the promoter's |

@@ -1,0 +1,54 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { appRows, jobText, scheduleText, serviceText, stacksText } from "./docker.js";
+
+test("appRows puts the environments of an app together", () => {
+  const apps = [
+    { stack: "production-a", app: "a", env: "production" },
+    { stack: "production-b", app: "b", env: "production" },
+    { stack: "testing-a", app: "a", env: "testing" },
+    { stack: "c", app: "c" },
+  ];
+  assert.deepEqual(appRows(apps).map((a) => a.stack), ["production-a", "testing-a", "production-b", "c"]);
+  assert.equal(apps[1].stack, "production-b", "the input keeps its order");
+});
+
+test("appRows has no rows for nothing or an unreadable list", () => {
+  assert.deepEqual(appRows([]), []);
+  assert.deepEqual(appRows(null), []);
+});
+
+test("serviceText prefers the health check over the state", () => {
+  assert.equal(serviceText({ role: "service", state: "running", health: "unhealthy" }), "unhealthy");
+  assert.equal(serviceText({ role: "service", state: "running" }), "running");
+  assert.equal(serviceText({ role: "service", state: "running", health: "none" }), "running");
+  assert.equal(serviceText({ role: "service", state: "restarting", health: "unhealthy" }), "restarting");
+});
+
+test("serviceText gives the exit code and the role", () => {
+  assert.equal(serviceText({ role: "one-shot", state: "exited", exitCode: 0 }), "exited 0 · one-shot");
+  assert.equal(serviceText({ role: "job", state: "exited", exitCode: 3 }), "exited 3 · job");
+  assert.equal(serviceText({ role: "service", state: "exited", exitCode: 0, manual: true }), "exited 0 · started by hand");
+});
+
+test("jobText names the exit code of a failed job", () => {
+  assert.equal(jobText({ result: "failed", exitCode: 3 }), "failed (exit 3)");
+  assert.equal(jobText({ result: "failed" }), "failed");
+  assert.equal(jobText({ result: "failed", exitCode: 0 }), "failed");
+  assert.equal(jobText({ result: "succeeded", exitCode: 0 }), "succeeded");
+  assert.equal(jobText({ result: "unknown" }), "not known");
+});
+
+test("scheduleText says when a job will not run", () => {
+  assert.equal(scheduleText({ enabled: true, schedule: "@daily" }), "@daily");
+  assert.equal(scheduleText({ enabled: false, schedule: "@daily" }), "@daily (off)");
+  assert.equal(scheduleText({ enabled: true }), "–");
+  assert.equal(scheduleText({ enabled: false }), "off");
+});
+
+test("stacksText names the failed stacks, or else counts what the run covered", () => {
+  assert.equal(stacksText({ stacks: ["a", "b"], failedStacks: ["b"] }), "failed: b");
+  assert.equal(stacksText({ stacks: ["a", "b"], failedStacks: [] }), "2 stacks");
+  assert.equal(stacksText({ stacks: ["a"], failedStacks: [] }), "a");
+  assert.equal(stacksText({ stacks: [], failedStacks: [] }), "–");
+});

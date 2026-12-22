@@ -32,7 +32,7 @@ cd frontend && npx playwright test -g "Run now"        # by title
 ## Writing a spec
 
 - One file per view or flow: `navigation`, `overview`, `apps`, `logs`,
-  `app-detail`, `releases`, `activity`, `backups`, `inflight`, `load`, `readonly`.
+  `app-detail`, `releases`, `activity`, `backups`, `inflight`, `docker`, `load`, `readonly`.
 - **Always import from `./fixtures.js`**, never `@playwright/test`:
   ```js
   import { test, expect, answer, dialog } from "./fixtures.js";
@@ -92,6 +92,7 @@ cd frontend && npx playwright test -g "Run now"        # by title
 | activity | a line per release with state, merge and message; pull requests not in the cluster yet; link to the app's releases; empty day and notices |
 | releases | both environments side by side; current release; timeline; no actions in the other environment; rollback with and without data, refused, cancelled; data restore alone; an application without workloads; a deploy shows in the timeline |
 | inflight | notices; PR links open in a new tab; waiting-on and change; digests shortened |
+| docker | apps with health, commit and services; failed deployment of a running app; jobs; runs; a refused section is a notice; no apps; no tab when not configured |
 | load | charts; range toggles refetch; hover readout; Details table links to apps |
 | readonly | no action buttons anywhere; the API answers 403 to every action |
 
@@ -99,7 +100,7 @@ A new view or flow adds a row here and a spec for it.
 
 ## Demo data
 
-Needed data goes in `hack/demo/main.go` (fake clientset objects, `demoInFlight`,
+Needed data goes in `hack/demo/main.go` (fake clientset objects, `demoInFlight`, `demoDocker`,
 `wave` metrics, `demoGit`). Keep it deterministic: relative times are fine,
 random values are not. It must keep every kind of subject the specs `need()`
 (e.g. an app outside `cluster.ActionNamespaces`, a self-healing Argo CD app);

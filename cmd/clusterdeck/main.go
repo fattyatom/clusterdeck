@@ -19,6 +19,7 @@ import (
 
 	"github.com/fattyatom/clusterdeck/internal/auth"
 	"github.com/fattyatom/clusterdeck/internal/config"
+	"github.com/fattyatom/clusterdeck/internal/doco"
 	"github.com/fattyatom/clusterdeck/internal/gitops"
 	"github.com/fattyatom/clusterdeck/internal/inflight"
 	"github.com/fattyatom/clusterdeck/internal/kube"
@@ -102,6 +103,12 @@ func run(logger *slog.Logger) error {
 		GitRollback:      cluster.Git != nil,
 		Static:           web.FS(),
 		Logger:           logger,
+	}
+	switch {
+	case cfg.DocoCD():
+		opts.Docker = &doco.Client{URL: cfg.DocoCDURL, Key: cfg.DocoCDAPIKey}
+	case cfg.DocoCDURL != "" || cfg.DocoCDAPIKey != "":
+		logger.Warn("Docker view off: it needs both DOCO_CD_URL and DOCO_CD_API_KEY")
 	}
 	if cfg.InFlightRepo != "" && github == nil {
 		logger.Warn("In flight view off: INFLIGHT_REPO is set but there is no GITHUB_TOKEN or GitHub App", "repo", cfg.InFlightRepo)

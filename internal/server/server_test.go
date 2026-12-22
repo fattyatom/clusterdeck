@@ -17,6 +17,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/fattyatom/clusterdeck/internal/doco"
 	"github.com/fattyatom/clusterdeck/internal/inflight"
 	"github.com/fattyatom/clusterdeck/internal/kube"
 	"github.com/fattyatom/clusterdeck/internal/metrics"
@@ -618,5 +619,46 @@ func TestReleasesNotConfigured(t *testing.T) {
 	}
 	if rec := do(s, "GET", "/api/config", "", nil); !strings.Contains(rec.Body.String(), `"releases":false`) {
 		t.Fatalf("config = %s", rec.Body)
+	}
+}
+
+type fakeDocker struct{ err error }
+
+func (f fakeDocker) Report(context.Context) (*doco.Report, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return &doco.Report{Notices: []string{"Jobs: no"}, Apps: []doco.AppReport{{App: doco.App{Stack: "testing-web"}}}}, nil
+}
+
+func TestDockerEndpoint(t *testing.T) {
+	s, _, _, _ := newServer(Options{Docker: fakeDocker{}, AuthHeader: "X-Forwarded-Email", AllowedUsers: []string{"me@example.com"}})
+	if rec := do(s, "GET", "/api/docker", "", nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("no identity: %d", rec.Code)
+	}
+	if rec := do(s, "GET", "/api/docker", "", map[string]string{"X-Forwarded-Email": "other@example.com"}); rec.Code != http.StatusForbidden {
+		t.Fatalf("not allowed: %d", rec.Code)
+	}
+	rec := do(s, "GET", "/api/docker", "", authed)
+	var rep doco.Report
+	if err := json.Unmarshal(rec.Body.Bytes(), &rep); err != nil || rec.Code != http.StatusOK || len(rep.Apps) != 1 || rep.Apps[0].Stack != "testing-web" || len(rep.Notices) != 1 {
+		t.Fatalf("report: %d %s (%v)", rec.Code, rec.Body, err)
+	}
+	if rec := do(s, "GET", "/api/config", "", authed); !strings.Contains(rec.Body.String(), `"docker":true`) {
+		t.Fatalf("config = %s", rec.Body)
+	}
+}
+
+func TestDockerNotConfigured(t *testing.T) {
+	s, _, _, _ := newServer(Options{})
+	if rec := do(s, "GET", "/api/docker", "", nil); rec.Code != http.StatusNotImplemented || !strings.Contains(rec.Body.String(), "no doco-cd configured") {
+		t.Fatalf("got %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(s, "GET", "/api/config", "", nil); !strings.Contains(rec.Body.String(), `"docker":false`) {
+		t.Fatalf("config = %s", rec.Body)
+	}
+	s, _, _, _ = newServer(Options{Docker: fakeDocker{err: doco.ErrNotConfigured}})
+	if rec := do(s, "GET", "/api/docker", "", nil); rec.Code != http.StatusNotImplemented {
+		t.Fatalf("a client without a key: got %d", rec.Code)
 	}
 }

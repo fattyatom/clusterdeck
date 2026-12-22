@@ -279,10 +279,11 @@ func main() {
 	recorder := demoRecorder(cs, cluster, now)
 	recorder.Cluster, recorder.Git = cluster, git
 	go recorder.Run(context.Background(), 2*time.Second)
+	docker := demoDocker(now)
 	handler := func(actions bool) http.Handler {
 		h := server.New(demoLogs{cluster}, wave{}, server.Options{
 			ClusterName: "demo-cluster", AuthHeader: "X-Forwarded-Email", ActionsEnabled: actions, ActionNamespaces: cluster.ActionNamespaces, AutoRollback: true, GitRollback: true,
-			Static: web.FS(), Logger: slog.New(slog.NewTextHandler(os.Stderr, nil)), InFlight: demoInFlight{}, Releases: recorder,
+			Static: web.FS(), Logger: slog.New(slog.NewTextHandler(os.Stderr, nil)), InFlight: demoInFlight{}, Releases: recorder, Docker: docker,
 		})
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			r.Header.Set("X-Forwarded-Email", "demo@example.com")
