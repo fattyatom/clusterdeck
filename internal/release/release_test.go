@@ -59,6 +59,10 @@ func TestIdentify(t *testing.T) {
 		{"production folder", kube.ArgoApplication{Name: "shop", Source: src("manifests/shop/production")}, "shop", "production"},
 		{"name suffix", kube.ArgoApplication{Name: "blog-testing"}, "blog", "testing"},
 		{"namespace suffix", kube.ArgoApplication{Name: "deck-testing-actions", Destination: "deck-testing", Source: src("manifests/deck/testing-actions")}, "deck-testing-actions", "testing"},
+		{"folder prefix", kube.ArgoApplication{Name: "deck-testing-actions", Destination: "argocd", Source: src("manifests/deck/testing-actions")}, "deck-testing-actions", "testing"},
+		{"app named like the folder", kube.ArgoApplication{Name: "testing-tools", Destination: "testing-tools", Source: src("manifests/testing-tools")}, "testing-tools", "production"},
+		{"name alone", kube.ArgoApplication{Name: "load-testing-tools", Destination: "load", Source: src("manifests/load-testing-tools")}, "load-testing-tools", "production"},
+		{"folder above", kube.ArgoApplication{Name: "lab", Destination: "lab", Source: src("manifests/testing-tools/lab")}, "lab", "production"},
 		{"platform app", kube.ArgoApplication{Name: "cert-manager", Destination: "cert-manager"}, "cert-manager", "production"},
 	} {
 		if app, env := Identify(tc.in); app != tc.app || env != tc.env {
