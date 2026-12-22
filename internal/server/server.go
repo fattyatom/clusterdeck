@@ -17,6 +17,7 @@ import (
 	"github.com/fattyatom/clusterdeck/internal/doco"
 	"github.com/fattyatom/clusterdeck/internal/kube"
 	"github.com/fattyatom/clusterdeck/internal/metrics"
+	"github.com/fattyatom/clusterdeck/internal/netfail"
 	"github.com/fattyatom/clusterdeck/internal/release"
 )
 
@@ -229,7 +230,7 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	if status == http.StatusInternalServerError {
 		s.opts.Logger.Error("request failed", "path", r.URL.Path, "error", err.Error())
 	}
-	writeJSON(w, status, map[string]string{"error": err.Error()})
+	writeJSON(w, status, map[string]string{"error": netfail.Text(err)})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

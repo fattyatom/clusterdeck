@@ -12,6 +12,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
@@ -132,7 +133,7 @@ func (c *Client) Rollouts(ctx context.Context, ns, app string) ([]Rollout, error
 	if err != nil {
 		return nil, fmt.Errorf("list pods: %w", err)
 	}
-	apps := c.argoApps(ctx)
+	apps, _ := c.argoApps(ctx) // the page still shows the rollout; the actions refuse
 	out := []Rollout{}
 	for _, d := range deps.Items {
 		if appName(d.ObjectMeta, d.Spec.Template) != app {
@@ -359,19 +360,23 @@ func rollbackPolicy(d *appsv1.Deployment, m Manager, revisions int, git bool) Ro
 	return p
 }
 
-func (c *Client) argoApps(ctx context.Context) []argoApp {
+// argoApps is empty, without an error, on a cluster that has no Argo CD.
+func (c *Client) argoApps(ctx context.Context) ([]argoApp, error) {
 	if c.Dynamic == nil {
-		return nil
+		return nil, nil
 	}
 	list, err := c.Dynamic.Resource(argoAppGVR).List(ctx, metav1.ListOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil, nil
+	}
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("cannot tell whether Argo CD would undo a rollback: %w", err)
 	}
 	out := make([]argoApp, 0, len(list.Items))
 	for _, item := range list.Items {
 		out = append(out, argoApp{name: item.GetName(), namespace: item.GetNamespace(), obj: item.Object})
 	}
-	return out
+	return out, nil
 }
 
 func managerFor(d *appsv1.Deployment, apps []argoApp) Manager {
@@ -467,8 +472,12 @@ func (c *Client) Rollback(ctx context.Context, ns, name string, toRevision int64
 	if err != nil {
 		return "", err
 	}
+	apps, err := c.argoApps(ctx)
+	if err != nil {
+		return "", err
+	}
 	owned := ownedReplicaSets(d, rss.Items)
-	policy := rollbackPolicy(d, managerFor(d, c.argoApps(ctx)), len(owned), c.Git != nil)
+	policy := rollbackPolicy(d, managerFor(d, apps), len(owned), c.Git != nil)
 	if policy.Mode == ModePullRequest {
 		return "", fmt.Errorf("%w: this app rolls back by pull request", ErrForbidden)
 	}
@@ -603,7 +612,10 @@ func (c *Client) AutoRollback(ctx context.Context, namespaces []string) ([]AutoR
 	if len(scopes) == 0 {
 		scopes = []string{""}
 	}
-	apps := c.argoApps(ctx)
+	apps, err := c.argoApps(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var done []AutoRollbackResult
 	for _, ns := range scopes {
 		deps, err := c.Core.AppsV1().Deployments(ns).List(ctx, metav1.ListOptions{})

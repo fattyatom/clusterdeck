@@ -47,6 +47,8 @@ func (b *buffer) String() string {
 type fakeKube struct {
 	mu      sync.Mutex
 	changes []string
+	// answer replaces the usual answer to a request when it returns a status.
+	answer func(r *http.Request) (status int, body any)
 }
 
 func (k *fakeKube) changed() []string {
@@ -63,6 +65,13 @@ var listKinds = map[string]string{
 
 func (k *fakeKube) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
+	if k.answer != nil {
+		if status, body := k.answer(r); status != 0 {
+			w.WriteHeader(status)
+			json.NewEncoder(w).Encode(body)
+			return
+		}
+	}
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 	version := strings.Join(parts[1:min(3, len(parts))], "/")
 	if parts[0] == "api" {
@@ -118,15 +127,22 @@ func setenv(t *testing.T, env map[string]string) {
 type program struct {
 	url  string
 	kube *fakeKube
+	api  *httptest.Server
 	logs *buffer
 	done chan error
 }
 
 func start(t *testing.T, env map[string]string) *program {
 	t.Helper()
-	p := &program{kube: &fakeKube{}, logs: &buffer{}, done: make(chan error, 1)}
+	return startOn(t, &fakeKube{}, env)
+}
+
+func startOn(t *testing.T, kube *fakeKube, env map[string]string) *program {
+	t.Helper()
+	p := &program{kube: kube, logs: &buffer{}, done: make(chan error, 1)}
 	api := httptest.NewServer(p.kube)
 	t.Cleanup(api.Close)
+	p.api = api
 	addr := env["LISTEN_ADDR"]
 	if addr == "" {
 		addr = freeAddr(t)

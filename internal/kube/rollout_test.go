@@ -10,12 +10,14 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
+	k8stesting "k8s.io/client-go/testing"
 )
 
 func rolloutDeployment(rev int64, annotations map[string]string) *appsv1.Deployment {
@@ -309,5 +311,47 @@ func TestArgoApplicationsWithoutDynamicClient(t *testing.T) {
 	apps, err := c.ArgoApplications(context.Background())
 	if err != nil || apps != nil {
 		t.Fatalf("apps = %v, err = %v", apps, err)
+	}
+}
+
+// Without Argo CD's answer nobody knows whether it would undo a rollback, or
+// whether the app must roll back in git instead.
+func TestNothingIsRolledBackWhileArgoCannotBeRead(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		err     error
+		refused bool
+	}{
+		{"refused", apierrors.NewForbidden(argoAppGVR.GroupResource(), "", errors.New("RBAC")), true},
+		{"down", errors.New("connection refused"), true},
+		{"not installed", apierrors.NewNotFound(argoAppGVR.GroupResource(), ""), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setup := func() (*Client, *dynamicfake.FakeDynamicClient) {
+				dyn := argoDyn(t, argoAppObj("shop", map[string]any{"selfHeal": true}))
+				dyn.PrependReactor("list", "applications", func(k8stesting.Action) (bool, runtime.Object, error) { return true, nil, tc.err })
+				c, _ := newClient(t, dyn, rolloutDeployment(2, map[string]string{AnnAutoRollback: "true"}), rs(1, "web:1", 2*time.Hour), rs(2, "web:2", time.Hour), crashingPod(2))
+				return c, dyn
+			}
+			image := func(c *Client) string {
+				d, err := c.Core.AppsV1().Deployments("shop").Get(context.Background(), "web", metav1.GetOptions{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return d.Spec.Template.Spec.Containers[0].Image
+			}
+			want := "web:1"
+			if tc.refused {
+				want = "web:2"
+			}
+			byHand, _ := setup()
+			if _, err := byHand.Rollback(context.Background(), "shop", "web", 0, "me"); (err != nil) != tc.refused || image(byHand) != want {
+				t.Errorf("Rollback = %v and runs %s, want %s", err, image(byHand), want)
+			}
+			auto, _ := setup()
+			if done, err := auto.AutoRollback(context.Background(), []string{"shop"}); (err != nil) != tc.refused || image(auto) != want {
+				t.Errorf("AutoRollback = %v, %v and runs %s, want %s", done, err, image(auto), want)
+			}
+		})
 	}
 }
