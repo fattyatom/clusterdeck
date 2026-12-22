@@ -46,6 +46,17 @@ export function currentId(releases) {
   return releases.find((r) => r.state === "applied" || r.state === "failed")?.id ?? "";
 }
 
+// replacedIds are the releases, newest first, that a newer one of the same application took over from.
+function replacedIds(releases) {
+  const running = new Set();
+  const gone = new Set();
+  for (const r of releases) {
+    if (running.has(r.application)) gone.add(r.id);
+    else if (r.state === "applied" || r.state === "failed") running.add(r.application);
+  }
+  return gone;
+}
+
 export function changeText(merged) {
   if (!merged) return "";
   return merged.from && merged.to ? `${merged.from} → ${merged.to}` : merged.title || "";
@@ -161,11 +172,12 @@ const isSettled = (r) => SETTLED.has(r.state) && !["info", "bad"].includes(check
 export function activityItems(data) {
   const watching = new Map(data.merged.filter((m) => m.watch_remaining_s != null).map((m) => [m.pr, `watch · ${fmtDuration(m.watch_remaining_s)} left`]));
   const released = new Set(data.releases.map((r) => r.merged?.pr).filter(Boolean));
+  const gone = replacedIds(data.releases);
 
   const releases = data.releases.map((r) => ({
     key: r.id,
     ...stateOf(r),
-    settled: isSettled(r),
+    settled: gone.has(r.id) || isSettled(r),
     app: r.app,
     env: r.env,
     application: r.application,

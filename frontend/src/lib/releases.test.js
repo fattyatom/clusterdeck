@@ -56,6 +56,21 @@ test("activityItems puts what moves first, then what waits, then what is done", 
   assert.equal(items[3].detail, "waiting on soak · 20m left");
 });
 
+test("a failure stays on top only until a newer release of the app was applied", () => {
+  const failed = { check: { state: "failed" } };
+  const shop = (id, state, min, extra) => release(id, state, min, { application: "shop", ...extra });
+  const top = (...releases) => activityItems({ releases, merged: [{ pr: 9, app: "m", env: "production", since: at(3) }], queued: [], unsettled: [] })
+    .map((i) => i.key).join(" ").split(" pr-9")[0];
+  const old = shop("old", "applied", 60, failed);
+  assert.equal(top(old), "old");
+  assert.equal(top(shop("new", "applied", 5, { check: { state: "good" } }), old), "pr-9 new old");
+  assert.equal(top(shop("new", "applied", 5, failed), old), "new", "the newest failure is the one that counts");
+  assert.equal(top(shop("new", "applied", 5), shop("old", "failed", 60)), "pr-9 new old");
+  assert.equal(top(shop("new", "rolling-out", 5), old), "new old", "a newer one still under way replaces nothing yet");
+  assert.equal(top(shop("new", "blocked", 5), old), "new old");
+  assert.equal(top(release("other", "applied", 5), old), "old", "another app's release replaces nothing");
+});
+
 test("activityItems describes a release by its merge, and by its message first", () => {
   const merged = { pr: 7, url: "https://x/7", by: "pin-promoter", from: "1", to: "2" };
   const watch = [{ pr: 7, app: "a", env: "production", since: at(9), watch_remaining_s: 2280 }];
