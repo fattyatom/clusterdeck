@@ -27,6 +27,10 @@ check "a short SHA is refused" 1 "      - uses: o/r@${sha:0:12} # v1.2.3"
 check "a SHA without its version is refused" 1 "      - uses: o/r@$sha"
 check "a quoted tag is refused" 1 "      - uses: \"o/r@v4\""
 check "a tag in a named step is refused" 1 "        uses: o/r@v4"
+check "a tag in an inline step is refused" 1 "      - {uses: o/r@v4}"
+check "a tag under a quoted key is refused" 1 "      - \"uses\": o/r@v4"
+check "a tag whose comment looks pinned is refused" 1 "      - uses: o/r@v4 # uses: ./x"
+check "a commented-out step passes" 0 "      # - uses: o/r@v4"
 check "one tag among pinned actions is refused" 1 "      - uses: o/r@$sha # v1.2.3
       - uses: o/s@v1"
 

@@ -8,8 +8,8 @@ shopt -s nullglob
 files=("$dir"/*.yml "$dir"/*.yaml)
 if [ ${#files[@]} -eq 0 ]; then echo "no workflows in $dir"; exit 1; fi
 
-unpinned=$(grep -HnE '^[[:space:]]*(-[[:space:]]+)?uses:' "${files[@]}" |
-  grep -vE 'uses:[[:space:]]+(\./[^[:space:]]*|[^[:space:]@"]+@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+)[[:space:]]*$')
+unpinned=$(grep -HnE "^[^#]*\buses[\"']?[[:space:]]*:" "${files[@]}" |
+  grep -vE '^[^:]+:[0-9]+:[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]+(\./[^[:space:]]*|[^[:space:]@"]+@[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+)[[:space:]]*$')
 if [ -n "$unpinned" ]; then
   echo "pin these actions to a full commit SHA, with the version as a comment:"
   echo "$unpinned"
