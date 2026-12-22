@@ -195,3 +195,17 @@ func TestReleases(t *testing.T) {
 		}
 	}
 }
+
+func TestPublicURLComesFromTheLoginCallback(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                                       "",
+		"https://deck.example.com/auth/callback": "https://deck.example.com",
+		"https://deck.example.com:8443/x/y?z=1":  "https://deck.example.com:8443",
+		"not a url":                              "",
+		"/auth/callback":                         "",
+	} {
+		if got := (&Config{OIDCRedirectURL: in}).PublicURL(); got != want {
+			t.Errorf("PublicURL(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

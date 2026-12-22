@@ -309,4 +309,5 @@ td.pod-name { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white
 .release-state { font-weight: 600; }
 .timeline { margin: 8px 0; padding: 0 0 0 12px; list-style: none; border-left: 2px solid var(--line); }
 .timeline li { margin: 6px 0; overflow-wrap: anywhere; }
+.checks { margin: 8px 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
 .activity table { min-width: 640px; }

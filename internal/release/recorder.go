@@ -14,6 +14,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
 	"github.com/fattyatom/clusterdeck/internal/kube"
+	"github.com/fattyatom/clusterdeck/internal/verify"
 )
 
 var ErrNotConfigured = errors.New("releases are not recorded: set RELEASES_ENV and RELEASES_NAMESPACE")
@@ -38,9 +39,19 @@ type Recorder struct {
 	Logger        *slog.Logger
 	Now           func() time.Time
 
+	// Checker judges applied releases; without one they stay "applied".
+	Checker   Checker
+	Workloads Workloads
+	// Statuses publishes each verdict on the merge commit, linking to PublicURL.
+	Statuses  Statuses
+	PublicURL string
+
 	passing sync.Mutex
 	unsaved map[string]Release
 	asked   map[string]time.Time
+
+	statusRetryAt time.Time
+	statusNotice  string
 
 	mu      sync.Mutex
 	view    []Release
@@ -128,14 +139,19 @@ func (r *Recorder) Pass(ctx context.Context) {
 
 	var keep []Release
 	var gone []string
-	for _, list := range byApplication {
+	for name, list := range byApplication {
 		sortOldestFirst(list)
 		list, folded := Fold(list)
 		Settle(list)
 		list, expired := Expired(list)
-		keep = append(keep, list...)
+		byApplication[name] = list
 		gone = append(append(gone, folded...), expired...)
 	}
+	r.runChecks(ctx, now, owned, byApplication)
+	for _, list := range byApplication {
+		keep = append(keep, list...)
+	}
+	r.publishStatuses(ctx, now, owned, keep, &n)
 
 	view := slices.Clone(keep)
 	if r.PeerNamespace != "" {
@@ -153,9 +169,7 @@ func (r *Recorder) Pass(ctx context.Context) {
 	r.publish(view, n.list, now)
 
 	if err := r.save(ctx, keep, gone, saved); err != nil {
-		if r.Logger != nil {
-			r.Logger.Warn("release records not saved", "error", err.Error())
-		}
+		r.warn("release records not saved", "error", err.Error())
 		n.add("records not saved, so they are lost when clusterdeck restarts: " + err.Error())
 		r.publish(view, n.list, now)
 	}
@@ -275,6 +289,9 @@ func (r *Recorder) Activity(ctx context.Context) Activity {
 		case StateSuperseded:
 			return false
 		case StateApplied, StateReverted:
+			if rel.State == StateApplied && (rel.Check.open() || rel.Check != nil && rel.Check.State == verify.Failed) {
+				return true
+			}
 			return rel.UpdatedAt.After(since)
 		}
 		return true

@@ -328,7 +328,7 @@ Argo CD's sync history.
 | retrying n/limit | The sync failed and Argo CD is trying again |
 | blocked | The sync failed for good. It stays so until a new commit or a manual sync |
 | failed | Synced, but Argo CD reports the app `Degraded`, or not healthy after 10 minutes |
-| applied | Synced, and Argo CD reports the app healthy. Logs and uptime are not checked |
+| applied | Synced, and Argo CD reports the app healthy. Health checks follow (below) |
 | superseded | A newer release replaced it before it finished |
 | reverted | A later release rolled it back: a `pin-rollback` or clusterdeck rollback pull request |
 
@@ -342,6 +342,29 @@ Argo CD's sync history.
 - **Syncs that changed nothing:** when a sync applies a newer revision but the
   app's newest commit is the same, it is noted on the existing release. A change
   that lives only in a folder shared by several apps is noted this way too.
+
+### Health checks
+
+With `INFLIGHT_REPO` and GitHub credentials, an applied release of that
+repository is watched for 15 minutes in testing or 30 in production, using the
+per-app rules in its `docker/pin-promoter/policy.json`: error lines in SigNoz,
+the Uptime Kuma monitor, a successful run for scheduled jobs, and the workloads.
+A release applied more than an hour before clusterdeck first saw it is not checked.
+
+| Shown as | Meaning | Commit status |
+|---|---|---|
+| applied · checking | Under watch. A scheduled job can stay here for 26 hours, until it has run | `pending` |
+| applied · checks passed | No errors, and up for the whole watch | `success` |
+| applied · checks failed | Error lines, downtime, or a workload that broke | `failure` |
+| applied · can't be verified | No rules for the app, or no answer from SigNoz. It says nothing about the app | `error` |
+
+Nothing acts on a verdict: it never starts a rollback. It is published on the
+merge commit as `clusterdeck/release-<env>`, for information only, and links to
+the app's Releases page when `OIDC_REDIRECT_URL` says where that is. When one
+commit releases several apps the status is the worst of them. This needs the
+GitHub App permission **Commit statuses: write**; without it the pages say so.
+
+### Records
 
 Each release is one ConfigMap, `release-<env>-<app>-<revision>`, labelled
 `clusterdeck.io/role=release`, in `RELEASES_NAMESPACE`. The newest 20 per app are

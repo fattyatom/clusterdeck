@@ -15,7 +15,22 @@ const STATES = {
   queued: { icon: "·", text: "queued", tone: "muted" },
 };
 
+const CHECKS = {
+  "rolling-out": { icon: "●", text: "checking", tone: "info" },
+  verifying: { icon: "●", text: "checking", tone: "info" },
+  good: { icon: "✓", text: "checks passed", tone: "good" },
+  failed: { icon: "✕", text: "checks failed", tone: "bad" },
+  unverifiable: { icon: "?", text: "can't be verified", tone: "warn" },
+};
+const CHECKING = new Set(["rolling-out", "verifying"]);
+
+// checkOf is the health check that says how a release runs: only one that is
+// applied, and was not replaced before a verdict.
+const checkOf = (release) => (release.state === "applied" ? CHECKS[release.check?.state] : undefined);
+
 export function stateOf(release) {
+  const check = checkOf(release);
+  if (check) return { ...check, text: `applied · ${check.text}` };
   const s = STATES[release.state] ?? { icon: "?", text: release.state || "unknown", tone: "muted" };
   if (release.state !== "retrying" || !release.retry) return s;
   const { count, limit } = release.retry;
@@ -37,7 +52,27 @@ export function changeText(merged) {
   return merged.from && merged.to ? `${merged.from} → ${merged.to}` : merged.title || "";
 }
 
-const EVENTS = { merged: "merged", "synced-again": "synced again" };
+// checkText says what a check still waits for, or why it did not pass.
+export function checkText(check, now = Date.now()) {
+  if (!check) return "";
+  if (!CHECKING.has(check.state)) return (check.reasons ?? []).join("; ");
+  const left = (Date.parse(check.soakEndsAt ?? "") - now) / 1000;
+  if (left > 0) return `watching for another ${fmtDuration(left)}`;
+  const open = (check.signals ?? []).filter((s) => s.state !== "ok").map((s) => s.detail);
+  return open.length ? `waiting: ${open.join("; ")}` : "finishing the checks";
+}
+
+const SIGNALS = { ok: "✓", bad: "✕", waiting: "●", unknown: "?" };
+
+export const signalIcon = (signal) => SIGNALS[signal.state] ?? "?";
+
+const EVENTS = {
+  merged: "merged",
+  "synced-again": "synced again",
+  "check-good": CHECKS.good.text,
+  "check-failed": CHECKS.failed.text,
+  "check-unverifiable": CHECKS.unverifiable.text,
+};
 
 export function eventText(event) {
   return EVENTS[event.state] ?? stateOf(event).text;
@@ -45,6 +80,7 @@ export function eventText(event) {
 
 const byTime = (a, b) => Date.parse(b.at || 0) - Date.parse(a.at || 0);
 const SETTLED = new Set(["applied", "reverted", "superseded"]);
+const isSettled = (r) => SETTLED.has(r.state) && !["info", "bad"].includes(checkOf(r)?.tone);
 
 // activityItems lines up what the Activity page shows: releases under way or in
 // trouble, then pull requests that have not reached the cluster, then the rest.
@@ -55,7 +91,7 @@ export function activityItems(data) {
   const releases = data.releases.map((r) => ({
     key: r.id,
     ...stateOf(r),
-    settled: SETTLED.has(r.state),
+    settled: isSettled(r),
     app: r.app,
     env: r.env,
     application: r.application,
@@ -64,7 +100,7 @@ export function activityItems(data) {
     pr: r.merged?.pr ?? 0,
     url: r.merged?.url ?? "",
     by: r.merged?.by ?? "",
-    detail: r.message || watching.get(r.merged?.pr) || "",
+    detail: r.message || (checkOf(r) && checkText(r.check)) || watching.get(r.merged?.pr) || "",
     at: r.updatedAt,
   }));
   const row = (state, r, detail) => ({

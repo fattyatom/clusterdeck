@@ -63,6 +63,9 @@ type Release struct {
 	LastSyncAt  time.Time `json:"lastSyncAt"`
 	UpdatedAt   time.Time `json:"updatedAt"`
 	Events      []Event   `json:"events"`
+	Check       *Check    `json:"check,omitempty"`
+	// Published is the commit status last set for this release's merge.
+	Published string `json:"published,omitempty"`
 }
 
 type Merge struct {
@@ -174,6 +177,10 @@ func Observe(a kube.ArgoApplication, known []Release, now time.Time) []Release {
 	list := make([]Release, len(known))
 	for i, r := range known {
 		r.Events, r.Revisions = slices.Clone(r.Events), slices.Clone(r.Revisions)
+		if r.Check != nil {
+			check := *r.Check
+			r.Check = &check
+		}
 		list[i] = r
 	}
 	sortOldestFirst(list)
@@ -235,7 +242,7 @@ func Observe(a kube.ArgoApplication, known []Release, now time.Time) []Release {
 			return list
 		}
 		if i < len(list)-1 {
-			r.StartedAt = *op.StartedAt
+			r.StartedAt, r.Check = *op.StartedAt, nil
 		}
 	}
 	if again {
@@ -314,6 +321,9 @@ func Fold(list []Release) (out []Release, gone []string) {
 			if len(b.Images) > 0 {
 				a.Images = b.Images
 			}
+			if b.Check != nil || a.Check != nil && a.Check.State == CheckReplaced {
+				a.Check = b.Check
+			}
 			if b.UpdatedAt.After(a.UpdatedAt) {
 				a.UpdatedAt = b.UpdatedAt
 			}
@@ -339,9 +349,14 @@ func (r *Release) starter() string {
 }
 
 // Settle closes releases a later one replaced: superseded when they had not
-// finished, reverted when the later one is a rollback.
+// finished, reverted when the later one is a rollback. Their checks end too.
 func Settle(list []Release) {
 	for i := 0; i+1 < len(list); i++ {
+		if c := list[i].Check; c.open() {
+			replaced := *c
+			replaced.State = CheckReplaced
+			list[i].Check = &replaced
+		}
 		if r := &list[i]; r.State.Active() || r.State == StateBlocked {
 			next := list[i+1]
 			r.State = StateSuperseded

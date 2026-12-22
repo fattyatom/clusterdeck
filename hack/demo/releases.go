@@ -13,6 +13,7 @@ import (
 
 	"github.com/fattyatom/clusterdeck/internal/kube"
 	"github.com/fattyatom/clusterdeck/internal/release"
+	"github.com/fattyatom/clusterdeck/internal/verify"
 )
 
 // demoPath is the folder of an Application, one per environment as in a real repository.
@@ -31,9 +32,25 @@ func demoRecorder(core kubernetes.Interface, cluster *kube.Client, now time.Time
 	pr := func(n int, title, by, from, to string, min int) *release.Merge {
 		return &release.Merge{SHA: fmt.Sprintf("c%d", n), PR: n, URL: fmt.Sprintf("https://github.com/example/infra/pull/%d", n), Title: title, By: by, From: from, To: to, At: at(min)}
 	}
+	signal := func(name string, state verify.SignalState, detail string) verify.Signal {
+		return verify.Signal{Name: name, State: state, Detail: detail}
+	}
+	check := func(state verify.State, soakEnds int, reasons []string, signals ...verify.Signal) *release.Check {
+		return &release.Check{State: state, SoakEndsAt: at(soakEnds), Reasons: reasons, Signals: append([]verify.Signal{signal("rollout", verify.SignalOK, "rolled out and healthy")}, signals...)}
+	}
 	for _, r := range []release.Release{
+		{Env: "production", App: "search", Application: "search", Revision: "a41c0de5b7d44aa3", State: release.StateApplied, Merged: pr(404, "promote(pin): search 3.1.0 → 3.2.0", "pin-promoter", "3.1.0", "3.2.0", 70),
+			Check:     check(verify.Failed, 38, []string{"4 error log lines from search since the rollout"}, signal("errors", verify.SignalBad, "4 error log lines from search since the rollout"), signal("monitor", verify.SignalOK, "Uptime Kuma search up")),
+			StartedAt: at(69), Events: []release.Event{{At: at(68), State: "applied", Actor: "argo"}, {At: at(61), State: release.EventCheckFailed, Actor: release.ActorClusterdeck, Detail: "4 error log lines from search since the rollout"}}},
+		{Env: "production", App: "wiki", Application: "wiki", Revision: "c93b7e0f1a2b3c4d", State: release.StateApplied, Merged: pr(402, "Raise the wiki's memory limit", "demo", "", "", 130),
+			Check:     check(verify.Unverifiable, 98, []string{"no health mapping in policy.json"}, signal("contract", verify.SignalUnknown, "no health mapping in policy.json")),
+			StartedAt: at(129), Events: []release.Event{{At: at(128), State: "applied", Actor: "argo"}, {At: at(88), State: release.EventCheckUnverifiable, Actor: release.ActorClusterdeck, Detail: "no health mapping in policy.json"}}},
+		{Env: "testing", App: "mail", Application: "mail-testing", Revision: "e07d15c2b3a49586", State: release.StateApplied, Merged: pr(416, "chore(deps): mail 5.0.1 → 5.0.2", "renovate", "", "", 9),
+			Check:     check(verify.Verifying, -240, nil, signal("errors", verify.SignalOK, "0 error log lines from mail since the rollout"), signal("monitor", verify.SignalOK, "Uptime Kuma mail-testing up")),
+			StartedAt: at(8), Events: []release.Event{{At: at(7), State: "applied", Actor: "argo"}}},
 		{Env: "production", App: "shop", Application: "shop", Revision: "3f2a9c1e5b7d44aa", State: release.StateApplied, Merged: pr(409, "promote(pin): shop 1.8.2 → 1.9.0", "pin-promoter", "1.8.2", "1.9.0", 23),
-			Images: []string{"ghcr.io/example/web:1.9.0", "ghcr.io/example/worker:1.9.0"}, StartedAt: at(22), Events: []release.Event{{At: at(20), State: "applied", Actor: "argo"}}},
+			Check:  check(verify.Good, 2, nil, signal("errors", verify.SignalOK, "0 error log lines from shop since the rollout"), signal("monitor", verify.SignalOK, "Uptime Kuma shop up")),
+			Images: []string{"ghcr.io/example/web:1.9.0", "ghcr.io/example/worker:1.9.0"}, StartedAt: at(22), Events: []release.Event{{At: at(20), State: "applied", Actor: "argo"}, {At: at(1), State: release.EventCheckGood, Actor: release.ActorClusterdeck}}},
 		{Env: "production", App: "shop", Application: "shop", Revision: "8d0e4b2aa1c30b7e", State: release.StateSuperseded, Merged: pr(401, "Raise the upload limit", "demo", "", "", 4320),
 			StartedAt: at(4319), Events: []release.Event{{At: at(22), State: "superseded", Actor: "argo", Detail: "replaced by production-shop-3f2a9c1"}}},
 		{Env: "production", App: "photos", Application: "photos", Revision: "3f2a9c1e5b7d44aa", State: release.StateFailed, Message: "Argo CD reports Degraded", Merged: pr(407, "promote(pin): photos 2.0.0 → 2.1.0", "pin-promoter", "2.0.0", "2.1.0", 27),

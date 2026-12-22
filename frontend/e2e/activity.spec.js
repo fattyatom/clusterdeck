@@ -50,3 +50,11 @@ test("a quiet day says so, under any notice", async ({ page }) => {
   await expect(page.getByText("Nothing has moved in the last day")).toBeVisible();
   await expect(page.locator(".callout.warn")).toHaveText(notice);
 });
+
+test("a release whose checks failed says why", async ({ page, world }) => {
+  const { releases } = await world.activity();
+  const r = need(releases, (r) => r.check?.state === "failed" && r.check.reasons?.length, "a release whose checks failed");
+  await page.goto("/#activity");
+  await expect(line(page, r.id)).toContainText("checks failed");
+  await expect(line(page, r.id)).toContainText(r.check.reasons[0]);
+});

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { activityItems, changeText, currentId, eventText, findGroup, releaseColumns, releasesPath, revisionLabel, stateOf, unlistedColumns } from "./releases.js";
+import { activityItems, changeText, checkText, currentId, eventText, findGroup, releaseColumns, releasesPath, revisionLabel, signalIcon, stateOf, unlistedColumns } from "./releases.js";
 import { buildCatalog } from "./catalog.js";
 
 const at = (min) => new Date(Date.UTC(2026, 11, 21, 12, 0) - min * 60000).toISOString();
@@ -103,4 +103,52 @@ test("an application without workloads still has a column per environment", () =
   }
   assert.equal(unlistedColumns("borgmatic")[0].label, "Testing");
   assert.deepEqual(unlistedColumns(undefined), []);
+});
+
+test("stateOf says how the checks of an applied release stand", () => {
+  const of = (state, check) => stateOf({ state, check }).text;
+  assert.equal(of("applied", { state: "verifying" }), "applied · checking");
+  assert.equal(of("applied", { state: "rolling-out" }), "applied · checking");
+  assert.equal(of("applied", { state: "good" }), "applied · checks passed");
+  assert.equal(of("applied", { state: "failed" }), "applied · checks failed");
+  assert.equal(of("applied", { state: "unverifiable" }), "applied · can't be verified");
+  assert.equal(of("applied", { state: "replaced" }), "applied");
+  assert.equal(of("applied"), "applied");
+  assert.equal(of("reverted", { state: "failed" }), "reverted", "only a running release is judged by its checks");
+  assert.equal(stateOf({ state: "applied", check: { state: "failed" } }).tone, "bad");
+  assert.equal(stateOf({ state: "applied", check: { state: "unverifiable" } }).tone, "warn");
+});
+
+test("checkText says how long, what for, or why", () => {
+  const now = Date.parse(at(0));
+  const signals = [{ name: "errors", state: "ok", detail: "no errors" }, { name: "run", state: "waiting", detail: "no run yet" }, { name: "monitor", state: "unknown", detail: "no answer" }];
+  assert.equal(checkText({ state: "verifying", soakEndsAt: at(-12), signals }, now), "watching for another 12m");
+  assert.equal(checkText({ state: "verifying", soakEndsAt: at(5), signals }, now), "waiting: no run yet; no answer");
+  assert.equal(checkText({ state: "verifying", soakEndsAt: at(5), signals: [] }, now), "finishing the checks");
+  assert.equal(checkText({ state: "rolling-out" }, now), "finishing the checks");
+  assert.equal(checkText({ state: "failed", reasons: ["a", "b"] }, now), "a; b");
+  assert.equal(checkText({ state: "unverifiable" }, now), "");
+  assert.equal(checkText({ state: "good", signals }, now), "");
+  assert.equal(checkText(undefined, now), "");
+});
+
+test("eventText names the verdicts", () => {
+  assert.equal(eventText({ state: "check-good" }), "checks passed");
+  assert.equal(eventText({ state: "check-failed" }), "checks failed");
+  assert.equal(eventText({ state: "check-unverifiable" }), "can't be verified");
+});
+
+test("activityItems keeps a release on top while it is checked, or when its checks failed", () => {
+  const check = (state) => ({ check: { state, reasons: ["why"] } });
+  const items = activityItems({
+    releases: [release("plain", "applied", 1), release("good", "applied", 2, check("good")), release("bad", "applied", 50, check("failed")), release("checking", "applied", 60, check("verifying"))],
+    merged: [],
+    queued: [],
+  });
+  assert.deepEqual(items.map((i) => i.key), ["bad", "checking", "plain", "good"]);
+  assert.equal(items[0].detail, "why");
+});
+
+test("signalIcon tells a signal's state without colour", () => {
+  assert.deepEqual(["ok", "bad", "waiting", "unknown", "new"].map((state) => signalIcon({ state })), ["✓", "✕", "●", "?", "?"]);
 });

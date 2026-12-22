@@ -82,3 +82,17 @@ test("a deploy asked for here shows in the timeline", async ({ page, world }) =>
   await latest.locator("summary").click();
   await expect(latest.getByRole("list", { name: "Timeline" })).toContainText(`synced again by ${world.config.user}`);
 });
+
+test("a release shows how its health checks stand, and why", async ({ page, world }) => {
+  const { releases } = await world.activity();
+  for (const [state, words] of [["good", "checks passed"], ["failed", "checks failed"], ["unverifiable", "can't be verified"], ["verifying", "checking"]]) {
+    const r = need(releases, (r) => r.state === "applied" && r.check?.state === state && r.check.signals?.length, `an applied release whose check is ${state}`);
+    await page.goto(`/#releases/${r.application}`);
+    await expect(entry(page, r)).toContainText(`applied · ${words}`);
+    for (const reason of r.check.reasons ?? []) await expect(entry(page, r)).toContainText(reason);
+    const checks = entry(page, r).getByRole("list", { name: "Checks" });
+    await expect(checks).toBeHidden();
+    await entry(page, r).locator("summary").click();
+    for (const s of r.check.signals) await expect(checks).toContainText(s.detail);
+  }
+});
