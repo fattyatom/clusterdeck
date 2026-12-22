@@ -12,7 +12,9 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
+	"syscall"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -35,11 +37,12 @@ type fakeCluster struct {
 	rolledBack string
 	rollbackPR string
 	logQuery   kube.LogQuery
+	readErr    error
 	forbidNS   string // actions in this namespace fail as the scoped kube client would
 }
 
 func (f *fakeCluster) Overview(context.Context) (*kube.Overview, error) {
-	return &kube.Overview{Namespaces: 3}, nil
+	return &kube.Overview{Namespaces: 3}, f.readErr
 }
 func (f *fakeCluster) Apps(context.Context) ([]kube.App, error) { return []kube.App{{Name: "a"}}, nil }
 func (f *fakeCluster) ScheduledJobs(context.Context) ([]kube.ScheduledJob, error) {
@@ -150,6 +153,18 @@ func TestAuthHeader(t *testing.T) {
 	}
 	if rec.Header().Get("Content-Security-Policy") == "" {
 		t.Fatal("missing CSP header")
+	}
+}
+
+func TestAFailedRequestShowsItsReasonAndLogsItsAddress(t *testing.T) {
+	s, fc, _, logs := newServer(Options{})
+	fc.readErr = fmt.Errorf("list nodes: %w", &url.Error{Op: "Get", URL: "https://10.0.0.1:443/api/v1/nodes", Err: syscall.ECONNREFUSED})
+	rec := do(s, "GET", "/api/overview", "", nil)
+	if got, want := strings.TrimSpace(rec.Body.String()), `{"error":"list nodes: connection refused"}`; rec.Code != http.StatusInternalServerError || got != want {
+		t.Errorf("overview = %d %s, want 500 %s", rec.Code, got, want)
+	}
+	if !strings.Contains(logs.String(), "10.0.0.1:443") {
+		t.Errorf("the log lacks the address: %s", logs)
 	}
 }
 
