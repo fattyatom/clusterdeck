@@ -2,7 +2,7 @@
   import { post } from "../lib/api.js";
   import { fmtAgo, fmtAge, releasesHref, rolloutsHref, shortRev, tone } from "../lib/format.js";
   import { argoNamespace, canAct, envLabel, operationStatus, plural, podState, podTone, restartReport, restartTargets } from "../lib/catalog.js";
-  import { act, ask, show } from "../lib/notify.svelte.js";
+  import { confirmAction } from "../lib/notify.svelte.js";
   import Badge from "../components/Badge.svelte";
   import DataTable from "../components/DataTable.svelte";
   import LogViewer from "../components/LogViewer.svelte";
@@ -10,57 +10,65 @@
 
   let { config, env, group, twins = [], reload } = $props();
 
-  let busy = $state(false);
   const actionable = $derived(group.namespaces.some((ns) => canAct(config, ns)));
   const restartable = $derived(restartTargets(config, group));
 
-  async function run(label, fn) {
-    busy = true;
-    const ok = await act(label, fn);
-    busy = false;
-    reload();
-    return ok;
+  async function confirm(spec) {
+    if ((await confirmAction(spec)) !== null) reload();
   }
 
-  async function sync(s, ns) {
-    if (await ask("Deploy", `Sync Argo CD application ${s.application} to its target revision? This applies what is in git now to ${ns}.`, "Sync now")) {
-      run("Deploy", () => post(`/api/argo/${encodeURIComponent(s.namespace)}/${encodeURIComponent(s.application)}/sync`));
-    }
-  }
+  const sync = (s, ns) =>
+    confirm({
+      title: "Deploy",
+      text: `Sync Argo CD application ${s.application} to its target revision? This applies what is in git now to ${ns}.`,
+      label: "Sync now",
+      run: () => post(`/api/argo/${encodeURIComponent(s.namespace)}/${encodeURIComponent(s.application)}/sync`),
+    });
 
-  async function restartWorkload(ns, w) {
-    if (await ask("Rolling restart", `Restart ${w.kind.toLowerCase()}/${w.name} in ${ns}? Pods are replaced one by one.`, "Restart")) {
-      run("Rolling restart", () => post(`/api/workloads/${ns}/${w.kind.toLowerCase()}/${w.name}/restart`));
-    }
-  }
+  const restartWorkload = (ns, w) =>
+    confirm({
+      title: "Rolling restart",
+      text: `Restart ${w.kind.toLowerCase()}/${w.name} in ${ns}? Pods are replaced one by one.`,
+      label: "Restart",
+      run: () => post(`/api/workloads/${ns}/${w.kind.toLowerCase()}/${w.name}/restart`),
+    });
 
-  async function restartPod(ns, p) {
-    if (await ask("Restart pod", `Delete pod ${ns}/${p.name}? Its controller starts a replacement.`, "Restart pod")) {
-      run("Restart pod", () => post(`/api/pods/${ns}/${p.name}/restart`));
-    }
-  }
+  const restartPod = (ns, p) =>
+    confirm({
+      title: "Restart pod",
+      text: `Delete pod ${ns}/${p.name}? Its controller starts a replacement.`,
+      label: "Restart pod",
+      run: () => post(`/api/pods/${ns}/${p.name}/restart`),
+    });
 
-  async function restartAll() {
+  function restartAll() {
     const targets = restartable;
-    if (!(await ask("Restart app", `Rolling restart of every workload in ${group.key} (${envLabel(env)}): ${targets.map((t) => t.label).join(", ")}?`, "Restart all"))) return;
-    busy = true;
-    const results = [];
-    for (const t of targets) {
-      try {
-        results.push({ ...t, result: (await post(t.path)).result });
-      } catch (e) {
-        results.push({ ...t, error: e.message });
-      }
-    }
-    busy = false;
-    const r = restartReport(results);
-    show(r.title, r.text, r.tone);
-    reload();
+    return confirm({
+      title: "Restart app",
+      text: `Rolling restart of every workload in ${group.key} (${envLabel(env)}): ${targets.map((t) => t.label).join(", ")}?`,
+      label: "Restart all",
+      run: async () => {
+        const results = [];
+        for (const t of targets) {
+          try {
+            results.push({ ...t, result: (await post(t.path)).result });
+          } catch (e) {
+            results.push({ ...t, error: e.message });
+          }
+        }
+        return restartReport(results);
+      },
+    });
   }
 
-  async function runNow(j) {
-    if (await ask("Run backup now", `Run ${j.namespace}/${j.name} now?`, "Run now")) run("Run now", () => post(`/api/cronjobs/${j.namespace}/${j.name}/run`));
-  }
+  const runNow = (j) =>
+    confirm({
+      title: "Run backup now",
+      text: `Run ${j.namespace}/${j.name} now?`,
+      label: "Run now",
+      done: "Run now",
+      run: () => post(`/api/cronjobs/${j.namespace}/${j.name}/run`),
+    });
 
   let logsOpen = $state(false);
   let logTarget = $state({ namespace: "", pod: "", containers: [] });
@@ -97,11 +105,11 @@
   <div class="toolbar">
     {#if actionable}
       {#each group.argo as s (s.namespace + s.application)}
-        <button class="primary" disabled={busy || s.operationPhase === "Running"} onclick={() => sync(s, argoNamespace(group, s))} title="Argo CD sync of {s.application}">{s.operationPhase === "Running" ? "Deploying…" : group.argo.length > 1 ? `Deploy ${s.application}` : "Deploy (sync)"}</button>
+        <button class="primary" disabled={s.operationPhase === "Running"} onclick={() => sync(s, argoNamespace(group, s))} title="Argo CD sync of {s.application}">{s.operationPhase === "Running" ? "Deploying…" : group.argo.length > 1 ? `Deploy ${s.application}` : "Deploy (sync)"}</button>
       {/each}
-      {#if restartable.length}<button disabled={busy} onclick={restartAll}>Restart all</button>{/if}
+      {#if restartable.length}<button onclick={restartAll}>Restart all</button>{/if}
     {/if}
-    <button disabled={busy} onclick={reload}>Refresh</button>
+    <button onclick={reload}>Refresh</button>
   </div>
   {#if !config.actionsEnabled}
     <p class="small muted">Actions are off for this clusterdeck install or user, so this page is read-only.</p>
@@ -150,7 +158,7 @@
           {#if group.namespaces.length > 1}<span class="small muted mono">{a.namespace}</span>{/if}
           <span class={w.ready < w.desired ? "bad small" : "muted small"}>{w.ready}/{w.desired} ready</span>
           <span class="spacer"></span>
-          {#if canAct(config, a.namespace)}<button disabled={busy} onclick={() => restartWorkload(a.namespace, w)}>Rolling restart</button>{/if}
+          {#if canAct(config, a.namespace)}<button onclick={() => restartWorkload(a.namespace, w)}>Rolling restart</button>{/if}
         </div>
         <div class="small muted mono clamp2" title={w.images.join("\n")}>{w.images.join(", ")}</div>
         {#if w.pods.length}
@@ -167,7 +175,7 @@
                     {#each p.containers as c}
                       <button onclick={() => logs(a.namespace, p, c)}>{p.containers.length > 1 ? `Logs: ${c}` : "Logs"}</button>
                     {/each}
-                    {#if canAct(config, a.namespace)}<button disabled={busy} onclick={() => restartPod(a.namespace, p)}>Restart</button>{/if}
+                    {#if canAct(config, a.namespace)}<button onclick={() => restartPod(a.namespace, p)}>Restart</button>{/if}
                   </span>
                 </td>
               </tr>
@@ -194,7 +202,7 @@
           <td>{fmtAgo(j.lastSuccess)}</td>
           <td>{j.nextRun ? fmtAgo(j.nextRun) : "–"}</td>
           <td><span class="dots" title="newest first">{#each j.recent as r (r.name)}<span class="dot {tone(r.state)}" title="{r.name}: {r.state}{r.manual ? ' (manual)' : ''}"></span>{/each}</span></td>
-          <td>{#if canAct(config, j.namespace)}<button disabled={busy} onclick={() => runNow(j)}>Run now</button>{/if}</td>
+          <td>{#if canAct(config, j.namespace)}<button onclick={() => runNow(j)}>Run now</button>{/if}</td>
         </tr>
       {/each}
     </DataTable>

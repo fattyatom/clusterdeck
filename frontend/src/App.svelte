@@ -1,8 +1,10 @@
 <script>
   import { api } from "./lib/api.js";
-  import { parseRoute, linkify } from "./lib/format.js";
-  import { notice, confirmDialog, settle } from "./lib/notify.svelte.js";
+  import { parseRoute } from "./lib/format.js";
+  import { notice, confirmation, settleConfirmation } from "./lib/notify.svelte.js";
+  import ActionDialog from "./components/ActionDialog.svelte";
   import Modal from "./components/Modal.svelte";
+  import Output from "./components/Output.svelte";
   import Overview from "./views/Overview.svelte";
   import Apps from "./views/Apps.svelte";
   import AppReleases from "./views/AppReleases.svelte";
@@ -15,6 +17,7 @@
   let config = $state(null);
   let error = $state("");
   let route = $state(parseRoute(location.hash));
+  let confirmBusy = $state(false);
 
   api("/api/config")
     .then((c) => {
@@ -38,7 +41,7 @@
 <svelte:window
   onhashchange={() => {
     notice.open = false;
-    settle(false);
+    if (!confirmBusy) confirmation.open = false;
     route = parseRoute(location.hash);
   }}
 />
@@ -70,11 +73,19 @@
 </main>
 
 <Modal bind:open={notice.open} title={notice.title} tone={notice.tone}>
-  <pre class="output">{#each linkify(notice.text) as part}{#if part.href}<a href={part.href} target="_blank" rel="noopener noreferrer">{part.text}</a>{:else}{part.text}{/if}{/each}</pre>
+  <Output text={notice.text} />
   {#snippet footer()}<button class="primary" onclick={() => (notice.open = false)}>Close</button>{/snippet}
 </Modal>
 
-<Modal bind:open={confirmDialog.open} title={confirmDialog.title} size="sm" tone="bad" onclose={() => settle(false)}>
-  <p class="confirm-text">{confirmDialog.text}</p>
-  {#snippet footer()}<button onclick={() => settle(false)}>Cancel</button><button class="danger solid" onclick={() => settle(true)}>{confirmDialog.label}</button>{/snippet}
-</Modal>
+<ActionDialog
+  bind:open={confirmation.open}
+  title={confirmation.title}
+  size="sm"
+  label={confirmation.label}
+  done={confirmation.done || confirmation.title}
+  run={() => { confirmBusy = true; return confirmation.run(); }}
+  onsettled={(ok) => { confirmBusy = false; settleConfirmation(ok); }}
+  oncancel={() => settleConfirmation(null)}
+>
+  <p class="confirm-text">{confirmation.text}</p>
+</ActionDialog>
