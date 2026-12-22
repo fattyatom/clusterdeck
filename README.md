@@ -316,7 +316,8 @@ Argo CD's sync history.
   beside it, and that commit's pull request. It asks for at most five releases
   per pass, so names fill in over a few minutes after the first start.
 - **Argo CD applications:** Activity also lists each one that is not `Synced`, has a
-  sync running or is not `Healthy`, unless its newest release already says so.
+  sync running or is not `Healthy` or `Suspended` (parked on purpose), unless its
+  newest release already says so.
 - **Pull requests:** Activity answers from memory. When its pull requests are over
   60 seconds old it shows the last ones and reads new ones from GitHub in the
   background, so nothing is read while nobody has the page open.
