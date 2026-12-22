@@ -97,12 +97,23 @@ spec:
                   name: {{ . }}
                   key: {{ $.Values.gitops.github.app.privateKeyKey }}
             {{- end }}
-            {{- with .Values.inflight.repo }}
-            - {name: INFLIGHT_REPO, value: {{ . | quote }}}
-            - {name: INFLIGHT_BRANCH, value: {{ $.Values.inflight.branch | quote }}}
-            - {name: HEALTH_POLICY_PATH, value: {{ $.Values.inflight.healthPolicyPath | quote }}}
-            - {name: SOAK_SECONDS, value: {{ $.Values.inflight.soakSeconds | quote }}}
-            - {name: WATCH_SECONDS, value: {{ $.Values.inflight.watchSeconds | quote }}}
+            {{- with .Values.releases.repo }}
+            - {name: RELEASES_REPO, value: {{ . | quote }}}
+            - {name: RELEASES_BRANCH, value: {{ $.Values.releases.branch | quote }}}
+            - {name: HEALTH_POLICY_PATH, value: {{ $.Values.releases.healthPolicyPath | quote }}}
+            - {name: SOAK_SECONDS, value: {{ $.Values.releases.soakSeconds | quote }}}
+            - {name: WATCH_SECONDS, value: {{ $.Values.releases.watchSeconds | quote }}}
+            {{- else }}
+            {{- /* The old names of these values. The environment variables make clusterdeck warn at the start. */}}
+            {{- with .Values.inflight }}
+            {{- if .repo }}
+            - {name: INFLIGHT_REPO, value: {{ .repo | quote }}}
+            - {name: INFLIGHT_BRANCH, value: {{ .branch | default "main" | quote }}}
+            - {name: HEALTH_POLICY_PATH, value: {{ .healthPolicyPath | default "" | quote }}}
+            - {name: SOAK_SECONDS, value: {{ hasKey . "soakSeconds" | ternary .soakSeconds 3600 | quote }}}
+            - {name: WATCH_SECONDS, value: {{ hasKey . "watchSeconds" | ternary .watchSeconds 3600 | quote }}}
+            {{- end }}
+            {{- end }}
             {{- end }}
             {{- with .Values.releases.env }}
             - {name: RELEASES_ENV, value: {{ . | quote }}}

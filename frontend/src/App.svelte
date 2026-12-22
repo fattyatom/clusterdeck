@@ -12,7 +12,6 @@
   import Backups from "./views/Backups.svelte";
   import Docker from "./views/Docker.svelte";
   import Load from "./views/Load.svelte";
-  import InFlight from "./views/InFlight.svelte";
 
   let config = $state(null);
   let error = $state("");
@@ -30,7 +29,6 @@
     ["overview", "Overview"],
     ["apps", "Apps"],
     ["activity", "Activity"],
-    ["inflight", "In flight"],
     ...(config?.docker ? [["docker", "Docker"]] : []),
     ["backups", "Backups"],
     ["load", "Load"],
@@ -67,7 +65,6 @@
     {:else if route.view === "docker"}<Docker {config} />
     {:else if route.view === "backups"}<Backups {config} />
     {:else if route.view === "load"}<Load {config} />
-    {:else if route.view === "inflight"}<InFlight />
     {/if}
   {/if}
 </main>

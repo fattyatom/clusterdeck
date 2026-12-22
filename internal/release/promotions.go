@@ -57,6 +57,7 @@ const (
 var metaRE = regexp.MustCompile(`(?s)<!--\s*pin-promoter:(\{.*?\})\s*-->`)
 
 type Argo struct {
+	Namespace   string `json:"namespace,omitempty"`
 	Application string `json:"application"`
 	Sync        string `json:"sync"`
 	Health      string `json:"health"`

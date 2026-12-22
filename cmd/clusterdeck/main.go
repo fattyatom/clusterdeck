@@ -21,7 +21,6 @@ import (
 	"github.com/fattyatom/clusterdeck/internal/config"
 	"github.com/fattyatom/clusterdeck/internal/doco"
 	"github.com/fattyatom/clusterdeck/internal/gitops"
-	"github.com/fattyatom/clusterdeck/internal/inflight"
 	"github.com/fattyatom/clusterdeck/internal/kube"
 	"github.com/fattyatom/clusterdeck/internal/metrics"
 	"github.com/fattyatom/clusterdeck/internal/release"
@@ -42,6 +41,9 @@ func run(logger *slog.Logger) error {
 	cfg, err := config.FromOS()
 	if err != nil {
 		return err
+	}
+	for _, w := range cfg.Warnings {
+		logger.Warn(w)
 	}
 	restCfg, err := restConfig(cfg.Kubeconfig)
 	if err != nil {
@@ -110,17 +112,16 @@ func run(logger *slog.Logger) error {
 	case cfg.DocoCDURL != "" || cfg.DocoCDAPIKey != "":
 		logger.Warn("Docker view off: it needs both DOCO_CD_URL and DOCO_CD_API_KEY")
 	}
-	if cfg.InFlightRepo != "" && github == nil {
-		logger.Warn("In flight view off: INFLIGHT_REPO is set but there is no GITHUB_TOKEN or GitHub App", "repo", cfg.InFlightRepo)
+	if cfg.ReleasesRepo != "" && github == nil {
+		logger.Warn("pull requests, merges and rollbacks of releases off: RELEASES_REPO is set but there is no GITHUB_TOKEN or GitHub App", "repo", cfg.ReleasesRepo)
 	}
 	var promotions *release.Promotions
-	if cfg.InFlightRepo != "" && github != nil {
-		owner, name, _ := strings.Cut(cfg.InFlightRepo, "/")
+	if cfg.ReleasesRepo != "" && github != nil {
+		owner, name, _ := strings.Cut(cfg.ReleasesRepo, "/")
 		promotions = &release.Promotions{
-			GitHub: github, Owner: owner, Repo: name, Branch: cfg.InFlightBranch,
+			GitHub: github, Owner: owner, Repo: name, Branch: cfg.ReleasesBranch,
 			Soak: time.Duration(cfg.SoakSeconds) * time.Second, Watch: time.Duration(cfg.WatchSeconds) * time.Second,
 		}
-		opts.InFlight = &inflight.Service{Promotions: promotions, Argo: cluster}
 	}
 	var recorder *release.Recorder
 	if cfg.ReleasesEnv != "" {
@@ -129,7 +130,7 @@ func run(logger *slog.Logger) error {
 			Env: cfg.ReleasesEnv, Namespace: cfg.ReleasesNamespace, PeerNamespace: cfg.ReleasesPeerNamespace, Logger: logger,
 		}
 		if promotions != nil {
-			repo := &verify.Repo{GitHub: github, Owner: promotions.Owner, Name: promotions.Repo, Branch: cfg.InFlightBranch, PolicyPath: cfg.HealthPolicyPath}
+			repo := &verify.Repo{GitHub: github, Owner: promotions.Owner, Name: promotions.Repo, Branch: cfg.ReleasesBranch, PolicyPath: cfg.HealthPolicyPath}
 			checker := &verify.Checker{Health: health, Commits: repo}
 			if cfg.HealthPolicyPath != "" {
 				checker.Policies = &verify.CachedPolicy{Source: repo}

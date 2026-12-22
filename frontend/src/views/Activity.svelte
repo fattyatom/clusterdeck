@@ -5,8 +5,7 @@
 
 <script>
   import { api } from "../lib/api.js";
-  import { fmtAgo, releasesHref } from "../lib/format.js";
-  import { shortTag } from "../lib/inflight.js";
+  import { fmtAgo, releasesHref, shortTag } from "../lib/format.js";
   import { activityDelay, pullsText } from "../lib/activity.js";
   import { activityItems } from "../lib/releases.js";
   import DataTable from "../components/DataTable.svelte";
@@ -63,7 +62,11 @@
                 <span class="clamp2" title={i.change}>{shortTag(i.change) || "–"}</span>
                 <div class="small muted">{#if i.pr}<a href={i.url} target="_blank" rel="noopener noreferrer">#{i.pr}</a>{/if} {#if i.by}merged by {i.by}{/if}</div>
               </td>
-              <td class="small">{i.detail}</td>
+              <td class="small">
+                {i.detail}
+                {#each i.notes ?? [] as note}<div class="warn">{note}</div>{/each}
+                {#if i.gates?.length}<div class="chips">{#each i.gates as g}<span class="badge {g.tone}" title={g.title}>{g.text}</span>{/each}</div>{/if}
+              </td>
               <td class="nowrap muted">{i.at ? fmtAgo(i.at) : "–"}</td>
             </tr>
           {/each}
@@ -72,7 +75,7 @@
     {:else if data.pullsAt || !data.refreshing}
       <p class="muted">Nothing has moved in the last day, and no pull request is waiting.</p>
     {/if}
-    <p class="small muted">What is under way or in trouble, pull requests on their way, and everything released in the last day.</p>
+    <p class="small muted">What is under way or in trouble, apps Argo CD has not synced or finds unhealthy, pull requests on their way, and everything released in the last day.</p>
   {:else if !error}<p class="muted">Loading…</p>
   {/if}
 {/if}

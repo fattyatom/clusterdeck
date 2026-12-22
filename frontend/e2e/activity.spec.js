@@ -1,4 +1,5 @@
 import { test, expect, need, esc } from "./fixtures.js";
+import { shortTag } from "../src/lib/format.js";
 
 const line = (page, key) => page.getByRole("row", { name: key, exact: true });
 
@@ -61,7 +62,7 @@ test("releases show at once, and pull requests join them when GitHub has answere
 
 test("a day is not called quiet before pull requests were read", async ({ page }) => {
   await page.route("**/api/activity", (route) =>
-    route.fulfill({ json: { env: "testing", releases: [], queued: [], merged: [], notices: [], refreshing: true } }));
+    route.fulfill({ json: { env: "testing", releases: [], queued: [], merged: [], unsettled: [], notices: [], refreshing: true } }));
   await page.goto("/#activity");
   await expect(page.getByRole("status")).toHaveText("Reading pull requests from GitHub…");
   await expect(page.getByText("Nothing has moved in the last day")).toHaveCount(0);
@@ -83,7 +84,7 @@ test("coming back to the tab shows the last lines while new ones load", async ({
 
 test("a quiet day says so, under any notice", async ({ page }) => {
   const notice = "records not saved, so they are lost when clusterdeck restarts";
-  await page.route("**/api/activity", (route) => route.fulfill({ json: { env: "testing", releases: [], queued: [], merged: [], notices: [notice] } }));
+  await page.route("**/api/activity", (route) => route.fulfill({ json: { env: "testing", releases: [], queued: [], merged: [], unsettled: [], notices: [notice] } }));
   await page.goto("/#activity");
   await expect(page.getByText("Nothing has moved in the last day")).toBeVisible();
   await expect(page.locator(".callout.warn")).toHaveText(notice);
@@ -95,4 +96,61 @@ test("a release whose checks failed says why", async ({ page, world }) => {
   await page.goto("/#activity");
   await expect(line(page, r.id)).toContainText("checks failed");
   await expect(line(page, r.id)).toContainText(r.check.reasons[0]);
+});
+
+test("a waiting pull request shows its checks, and why one failed", async ({ page, world }) => {
+  const { queued } = await world.activity();
+  const failing = need(queued, (q) => q.health === "failure" && q.health_detail, "an open promotion whose health check failed");
+  const pending = need(queued, (q) => q.waiting_on === "CI" && q.ci === "pending" && q.ci_detail, "an open promotion waiting on CI");
+  const noted = need(queued, (q) => q.notes?.length, "an open promotion with a note");
+  await page.goto("/#activity");
+  await expect(line(page, `pr-${failing.pr}`)).toContainText(failing.health_detail);
+  await expect(line(page, `pr-${failing.pr}`).locator(".badge.bad")).toHaveText("health ✗");
+  await expect(line(page, `pr-${pending.pr}`)).toContainText(pending.ci_detail);
+  await expect(line(page, `pr-${pending.pr}`).getByText("CI pending")).toBeVisible();
+  for (const n of noted.notes) await expect(line(page, `pr-${noted.pr}`)).toContainText(n);
+});
+
+test("every waiting pull request links out, and a rollback says it is one", async ({ page, world }) => {
+  const { queued } = await world.activity();
+  need(queued, (q) => q.kind === "rollback", "an open rollback pull request");
+  need(queued, (q) => q.kind === "promotion", "an open promotion pull request");
+  await page.goto("/#activity");
+  for (const q of queued) {
+    const row = line(page, `pr-${q.pr}`);
+    const link = row.getByRole("link", { name: `#${q.pr}`, exact: true });
+    await expect(link).toHaveAttribute("href", q.url);
+    await expect(link).toHaveAttribute("target", "_blank");
+    await expect(link).toHaveAttribute("rel", /noopener/);
+    await expect(row).toContainText(q.app);
+    await expect(row).toContainText(q.env);
+    await expect(row.getByText("queued rollback")).toHaveCount(q.kind === "rollback" ? 1 : 0);
+  }
+});
+
+test("long digests are shortened", async ({ page, world }) => {
+  const { queued } = await world.activity();
+  const q = need(queued, (q) => /sha256:[0-9a-f]{20,}/.test(q.to), "a promotion to a sha256 digest");
+  await page.goto("/#activity");
+  await expect(line(page, `pr-${q.pr}`)).toContainText(shortTag(q.to));
+  await expect(line(page, `pr-${q.pr}`)).not.toContainText(q.to);
+});
+
+test("an app Argo CD reports as not healthy is a line although nothing was released", async ({ page, world }) => {
+  const { unsettled, releases } = await world.activity();
+  const u = need(unsettled, (u) => u.waiting_on === "health" && !releases.some((r) => r.application === u.argo.application),
+    "an application without a recent release that Argo CD reports as not healthy");
+  await page.goto("/#activity");
+  const row = line(page, `argo-${u.argo.namespace}/${u.argo.application}`);
+  await expect(row).toContainText("not healthy");
+  await expect(row).toContainText(u.argo.health);
+  await expect(row).toContainText(u.env);
+  await expect(row.getByRole("link", { name: u.app, exact: true })).toBeVisible();
+});
+
+test("the In flight tab is gone", async ({ page }) => {
+  await page.goto("/#activity");
+  const nav = page.getByRole("navigation", { name: "Sections" });
+  await expect(nav.getByRole("link", { name: "Activity", exact: true })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "In flight" })).toHaveCount(0);
 });

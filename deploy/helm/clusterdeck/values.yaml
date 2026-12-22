@@ -46,17 +46,15 @@ gitops:
       appIDKey: app-id
       privateKeyKey: private-key
 
-inflight:
-  repo: ""
-  branch: main
-  healthPolicyPath: "" # the policy.json with the health rules in repo; empty verifies nothing
-  soakSeconds: 3600
-  watchSeconds: 3600
-
 # Records every release of one environment in ConfigMaps of this namespace.
 releases:
   env: "" # testing or production; empty records nothing
   peerNamespace: "" # where the clusterdeck of the other environment keeps its own; read only
+  repo: "" # owner/name of the repository the releases come from; needs gitops.github
+  branch: main
+  healthPolicyPath: "" # the policy.json with the health rules in repo; empty verifies nothing
+  soakSeconds: 3600 # the soak and watch windows of the promoter
+  watchSeconds: 3600
 
 # Shows the Compose apps of one doco-cd in the Docker tab.
 docker:

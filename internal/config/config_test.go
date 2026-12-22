@@ -1,6 +1,7 @@
 package config
 
 import (
+	"maps"
 	"strings"
 	"testing"
 )
@@ -33,7 +34,8 @@ func TestValidation(t *testing.T) {
 		"oidc and header":              {"AUTH_HEADER": "X-User", "OIDC_ISSUER_URL": "https://id", "OIDC_CLIENT_ID": "c", "OIDC_CLIENT_SECRET": "s", "OIDC_REDIRECT_URL": "https://d/auth/callback"},
 		"short session secret":         {"SESSION_SECRET": "short"},
 		"session ttl too short":        {"SESSION_TTL": "1m"},
-		"inflight repo not owner/name": {"INFLIGHT_REPO": "infra", "GITHUB_TOKEN": "t"},
+		"releases repo not owner/name": {"RELEASES_REPO": "infra", "GITHUB_TOKEN": "t"},
+		"old repo not owner/name":      {"INFLIGHT_REPO": "infra", "GITHUB_TOKEN": "t"},
 		"bad soak":                     {"SOAK_SECONDS": "1h"},
 		"negative watch":               {"WATCH_SECONDS": "-1"},
 		"doco-cd url without scheme":   {"DOCO_CD_URL": "doco:8080", "DOCO_CD_API_KEY": "k"},
@@ -105,16 +107,52 @@ func TestGitHubAppNeedsIDAndKeyTogether(t *testing.T) {
 	}
 }
 
-func TestInFlight(t *testing.T) {
-	c, err := FromEnv(env(map[string]string{"INFLIGHT_REPO": "acme/infra", "GITHUB_TOKEN": "t", "SOAK_SECONDS": "1800"}))
-	if err != nil {
-		t.Fatal(err)
+func TestReleasesRepo(t *testing.T) {
+	releases := map[string]string{"RELEASES_ENV": "testing", "RELEASES_NAMESPACE": "deck-testing"}
+	for name, tc := range map[string]struct {
+		in           map[string]string
+		repo, branch string
+		warnings     []string
+	}{
+		"unset":                {nil, "", "main", nil},
+		"new names":            {map[string]string{"RELEASES_REPO": "acme/infra", "RELEASES_BRANCH": "trunk"}, "acme/infra", "trunk", nil},
+		"default branch":       {map[string]string{"RELEASES_REPO": "acme/infra"}, "acme/infra", "main", nil},
+		"old names still work": {map[string]string{"INFLIGHT_REPO": "acme/infra", "INFLIGHT_BRANCH": "trunk"}, "acme/infra", "trunk", []string{"INFLIGHT_REPO", "INFLIGHT_BRANCH"}},
+		"new names win":        {map[string]string{"RELEASES_REPO": "acme/new", "INFLIGHT_REPO": "acme/old", "RELEASES_BRANCH": "new", "INFLIGHT_BRANCH": "old"}, "acme/new", "new", []string{"INFLIGHT_REPO", "INFLIGHT_BRANCH"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			in := maps.Clone(releases)
+			maps.Copy(in, tc.in)
+			c, err := FromEnv(env(in))
+			if err != nil {
+				t.Fatalf("a repository without GitHub credentials must not stop the start: %v", err)
+			}
+			if c.ReleasesRepo != tc.repo || c.ReleasesBranch != tc.branch {
+				t.Fatalf("repo %q, branch %q, want %q, %q", c.ReleasesRepo, c.ReleasesBranch, tc.repo, tc.branch)
+			}
+			if len(c.Warnings) != len(tc.warnings) {
+				t.Fatalf("warnings = %q, want one for each of %v", c.Warnings, tc.warnings)
+			}
+			for i, old := range tc.warnings {
+				if want := strings.Replace(old, "INFLIGHT", "RELEASES", 1); !strings.Contains(c.Warnings[i], old) || !strings.Contains(c.Warnings[i], want) {
+					t.Errorf("warning = %q, want it to name %s and %s", c.Warnings[i], old, want)
+				}
+			}
+		})
 	}
-	if _, err := FromEnv(env(map[string]string{"INFLIGHT_REPO": "o/r"})); err != nil {
-		t.Fatalf("INFLIGHT_REPO without GitHub credentials must not stop the start: %v", err)
+}
+
+func TestARepositoryNothingReadsIsWarnedAbout(t *testing.T) {
+	c, err := FromEnv(env(map[string]string{"RELEASES_REPO": "acme/infra"}))
+	if err != nil || len(c.Warnings) != 1 || !strings.Contains(c.Warnings[0], "RELEASES_ENV") {
+		t.Fatalf("warnings = %q, %v; want one naming RELEASES_ENV", c.Warnings, err)
 	}
-	if c.InFlightRepo != "acme/infra" || c.InFlightBranch != "main" || c.SoakSeconds != 1800 || c.WatchSeconds != 3600 {
-		t.Fatalf("config = %+v", c)
+}
+
+func TestPromoterWindows(t *testing.T) {
+	c, err := FromEnv(env(map[string]string{"SOAK_SECONDS": "1800"}))
+	if err != nil || c.SoakSeconds != 1800 || c.WatchSeconds != 3600 {
+		t.Fatalf("config = %+v, %v", c, err)
 	}
 }
 

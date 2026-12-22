@@ -105,6 +105,22 @@ func demoRecorder(core kubernetes.Interface, cluster *kube.Client, now time.Time
 	}
 }
 
+var demoDigests = [2]string{
+	"sha256:f736285a1c0e9b4d7e3f2a6c8b5d1e0f9a7c3b2e4d6f8a0c1b3e5d7f9a2c4e6b8",
+	"sha256:944d9fa0b2c4e6f8a1c3e5d7f9b2d4f6a8c0e2b4d6f8a1c3e5d7f9b2d4f6a8c0e",
+}
+
+// demoBumps says when testing got each promoted version. A file that is not
+// here has no known bump, so its soak is unknown.
+var demoBumps = map[string]struct {
+	tag string
+	min int
+}{
+	"apps/nginx/production/kustomization.yaml":   {"1.31.10-alpine", 120},
+	"apps/gallery/production/kustomization.yaml": {demoDigests[1], 26},
+	"apps/search/production/kustomization.yaml":  {"1.0", 300},
+}
+
 // demoHub answers the few GitHub API reads the recorder makes.
 type demoHub struct{ now time.Time }
 
@@ -127,7 +143,14 @@ func (h demoHub) Get(_ context.Context, p string, out any) error {
 	var v any = map[string]any{}
 	switch {
 	case rest == "/pulls" && q.Get("state") == "open":
-		v = []any{pull(412, "promote(pin): photos 2.4.0 → 2.4.1", "apps/photos/production/kustomization.yaml", "2.4.0", "2.4.1", map[string]any{"created_at": at(12)})}
+		v = []any{
+			pull(412, "promote(pin): photos 2.4.0 → 2.4.1", "apps/photos/production/kustomization.yaml", "2.4.0", "2.4.1", map[string]any{"created_at": at(12)}),
+			pull(417, "promote(pin): nginx 1.31.9-alpine → 1.31.10-alpine and refresh the long-form release notes for the edge proxies", "apps/nginx/production/kustomization.yaml", "1.31.9-alpine", "1.31.10-alpine", map[string]any{"created_at": at(41)}),
+			pull(418, "promote(pin): gallery to a new digest", "apps/gallery/production/kustomization.yaml", demoDigests[0], demoDigests[1], map[string]any{"created_at": at(26)}),
+			pull(405, "promote(pin): search 0.9 → 1.0", "apps/search/production/kustomization.yaml", "0.9", "1.0", map[string]any{"created_at": at(180)}),
+			pull(421, "rollback(pin): calendar 3.2.0 → 3.1.4", "apps/calendar/production/kustomization.yaml", "3.2.0", "3.1.4", map[string]any{"created_at": at(2),
+				"labels": []any{map[string]any{"name": release.LabelPromotion}, map[string]any{"name": release.LabelRollback}}}),
+		}
 	case rest == "/pulls":
 		v = []any{
 			pull(420, "promote(pin): storefront-gateway 1.31.9 → 1.31.10", "compose/storefront-gateway/production/compose.yaml", "1.31.9", "1.31.10", map[string]any{"merged_at": at(4)}),
@@ -139,10 +162,33 @@ func (h demoHub) Get(_ context.Context, p string, out any) error {
 			sha = demoCurrent[q.Get("path")]
 		}
 		v = []any{map[string]any{"sha": sha, "commit": map[string]any{"message": "Update shop testing", "author": map[string]any{"name": "Demo"}, "committer": map[string]any{"date": at(301)}}}}
+	case rest == "/commits" && demoBumps[q.Get("path")].tag != "":
+		v = []any{map[string]any{"sha": "bump:" + q.Get("path")}}
+	case strings.HasPrefix(rest, "/commits/bump:"):
+		file := strings.TrimPrefix(rest, "/commits/bump:")
+		v = map[string]any{"commit": map[string]any{"committer": map[string]any{"date": at(demoBumps[file].min)}},
+			"files": []any{map[string]any{"filename": file, "patch": "+    newTag: " + demoBumps[file].tag}}}
 	case rest == "/commits", strings.HasSuffix(rest, "/pulls"):
 		v = []any{}
 	case strings.HasSuffix(rest, "/status"):
-		v = map[string]any{"statuses": []any{map[string]any{"context": release.HealthContext, "state": "pending", "description": "waiting for testing to settle"}}}
+		state, detail := "success", "validated in testing"
+		switch rest {
+		case "/commits/head418/status":
+			state, detail = "pending", "waiting for testing to settle"
+		case "/commits/head405/status":
+			state, detail = "failure", "3 error lines in testing"
+		}
+		v = map[string]any{"statuses": []any{map[string]any{"context": release.HealthContext, "state": state, "description": detail}}}
+	case rest == "/actions/runs" && q.Get("head_sha") != "head412":
+		id := 1
+		if q.Get("head_sha") == "head417" {
+			id = 2
+		}
+		v = map[string]any{"workflow_runs": []any{map[string]any{"id": id, "workflow_id": 1}}}
+	case rest == "/actions/runs/1/jobs":
+		v = map[string]any{"jobs": []any{map[string]any{"name": release.CICheck, "status": "completed", "conclusion": "success"}}}
+	case rest == "/actions/runs/2/jobs":
+		v = map[string]any{"jobs": []any{map[string]any{"name": release.CICheck, "status": "in_progress"}}}
 	}
 	raw, err := json.Marshal(v)
 	if err != nil {

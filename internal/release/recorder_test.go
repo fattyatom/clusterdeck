@@ -307,6 +307,55 @@ func TestActivityShowsWhatMovesOrJustDid(t *testing.T) {
 	}
 }
 
+func TestActivityNamesAppsArgoCDHasNotSettled(t *testing.T) {
+	changed := *before(time.Minute)
+	argo := &fakeArgo{apps: []kube.ArgoApplication{
+		{Name: "drifted-testing", Namespace: "argocd", Sync: "OutOfSync", Health: "Healthy", Revision: "fedcba9876", Changed: &changed},
+		{Name: "syncing-testing", Sync: "Synced", Health: "Healthy", OperationPhase: "Running"},
+		{Name: "broken", Sync: "Synced", Health: "Degraded"},
+		{Name: "fine", Sync: "Synced", Health: "Healthy"},
+		{Name: "silent"},
+		{Name: "blocked-testing", Sync: "OutOfSync", Health: "Healthy"},
+		{Name: "recovered-testing", Sync: "Synced", Health: "Degraded"},
+	}}
+	r, cs := recorder(argo, nil)
+	save := func(app, rev string, state State, ago time.Duration) {
+		x := rel(rev, state, ago, nil)
+		x.ID, x.App, x.Application = ID(EnvTesting, app, rev), app, app+"-testing"
+		ConfigMaps{cs}.Save(ctx, "deck-testing", x, nil)
+	}
+	save("drifted", "1", StateApplied, 48*time.Hour)
+	save("blocked", "1", StateBlocked, time.Hour)
+	save("recovered", "1", StateFailed, 50*time.Hour)
+	save("recovered", "2", StateApplied, 48*time.Hour)
+	if got := r.Activity(ctx); got.Unsettled == nil {
+		t.Fatal("unsettled = null before the first pass, want an empty list")
+	}
+	r.Pass(ctx)
+	got := map[string]Row{}
+	for _, row := range r.Activity(ctx).Unsettled {
+		got[row.Argo.Application] = row
+	}
+	want := map[string]Row{
+		"drifted-testing":   {App: "drifted", Env: EnvTesting, WaitingOn: WaitSync, Health: "Healthy"},
+		"syncing-testing":   {App: "syncing", Env: EnvTesting, WaitingOn: WaitSync, Health: "Healthy"},
+		"broken":            {App: "broken", Env: EnvProduction, WaitingOn: WaitHealth, Health: "Degraded"},
+		"recovered-testing": {App: "recovered", Env: EnvTesting, WaitingOn: WaitHealth, Health: "Degraded"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("unsettled = %+v, want %d: not the settled, the silent, or one its newest release already explains", got, len(want))
+	}
+	for name, w := range want {
+		g := got[name]
+		if g.App != w.App || g.Env != w.Env || g.WaitingOn != w.WaitingOn || g.Health != w.Health || g.Kind != KindSync {
+			t.Errorf("%s = %+v, want %+v", name, g, w)
+		}
+	}
+	if d := got["drifted-testing"]; d.Since == nil || !d.Since.Equal(changed) || d.Argo.Sync != "OutOfSync" || d.Argo.Namespace != "argocd" || d.To != "fedcba9" {
+		t.Errorf("drifted = %+v, want its revision, sync state and when it changed", d)
+	}
+}
+
 func TestActivityWithoutGitHub(t *testing.T) {
 	r, _ := recorder(&fakeArgo{err: errors.New("x")}, nil)
 	if got := r.Activity(ctx); got.Queued == nil || got.Merged == nil || got.Releases == nil || got.Refreshing {

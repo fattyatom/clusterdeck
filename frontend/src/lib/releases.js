@@ -1,6 +1,5 @@
-import { fmtDuration, waitText } from "./inflight.js";
 import { envLabel } from "./catalog.js";
-import { shortRev } from "./format.js";
+import { fmtDuration, shortRev } from "./format.js";
 
 const STATES = {
   "backing-up": { icon: "●", text: "backing up", tone: "info" },
@@ -103,12 +102,62 @@ export function rollbackRequest(plan, withData, confirm) {
   return { to: plan.to.id, data, snapshot: data ? plan.snapshot.file : "", confirm };
 }
 
+const GATES = {
+  success: { mark: "✓", tone: "good" },
+  failure: { mark: "✗", tone: "bad" },
+  pending: { mark: "pending", tone: "info" },
+  unknown: { mark: "?", tone: "muted" },
+};
+const checksOf = (row) => [["health", row.health, row.health_detail], ["CI", row.ci, row.ci_detail]].filter(([, state]) => GATES[state]);
+
+// gates are the checks an open pull request must pass, as badges.
+export function gates(row) {
+  return checksOf(row).map(([label, state, detail]) => ({
+    text: `${label} ${GATES[state].mark}`,
+    tone: GATES[state].tone,
+    title: [`${label}: ${state}`, detail].filter(Boolean).join(" · "),
+  }));
+}
+
+export function waitText(row) {
+  switch (row.waiting_on) {
+    case "soak":
+      return `soak · ${fmtDuration(row.soak_remaining_s)} left`;
+    case "watch":
+      return `watch · ${fmtDuration(row.watch_remaining_s)} left`;
+    case "merge":
+      return "merge";
+    default:
+      return row.waiting_on || "–";
+  }
+}
+
+// queuedText says what an open pull request waits on and why, then any other
+// check that failed.
+function queuedText(row) {
+  const why = (detail) => (detail ? ` (${detail})` : "");
+  const checks = checksOf(row);
+  const waited = checks.find(([label, state]) => label === row.waiting_on && state !== "success");
+  const failed = checks.filter(([label, state]) => label !== row.waiting_on && state === "failure");
+  return [`waiting on ${waitText(row)}${why(waited?.[2])}`, ...failed.map(([label, , detail]) => `${label} failed${why(detail)}`)].join("; ");
+}
+
+function queuedState(row) {
+  return checksOf(row).some(([, state]) => state === "failure") ? { ...STATES.queued, icon: "✕", tone: "bad" } : STATES.queued;
+}
+
+function unsettledState({ waiting_on, argo }) {
+  if (waiting_on === "health") return { icon: "✕", text: "not healthy", tone: argo.health === "Degraded" ? "bad" : "warn" };
+  if (argo.sync === "Synced") return { icon: "●", text: "syncing", tone: "info" };
+  return { icon: "!", text: "out of sync", tone: "warn" };
+}
+
 const byTime = (a, b) => Date.parse(b.at || 0) - Date.parse(a.at || 0);
 const SETTLED = new Set(["applied", "reverted", "superseded"]);
 const isSettled = (r) => SETTLED.has(r.state) && !["info", "bad"].includes(checkOf(r)?.tone);
 
 // activityItems lines up what the Activity page shows: releases under way or in
-// trouble, then pull requests that have not reached the cluster, then the rest.
+// trouble and apps Argo CD has not settled, then pull requests that have not reached the cluster, then the rest.
 export function activityItems(data) {
   const watching = new Map(data.merged.filter((m) => m.watch_remaining_s != null).map((m) => [m.pr, `watch · ${fmtDuration(m.watch_remaining_s)} left`]));
   const released = new Set(data.releases.map((r) => r.merged?.pr).filter(Boolean));
@@ -130,7 +179,8 @@ export function activityItems(data) {
   }));
   const row = (state, r, detail) => ({
     key: `pr-${r.pr}`,
-    ...STATES[state],
+    ...state,
+    text: r.kind === "rollback" ? `${state.text} rollback` : state.text,
     settled: false,
     app: r.app,
     env: r.env,
@@ -141,16 +191,30 @@ export function activityItems(data) {
     url: r.url ?? "",
     by: "",
     detail,
+    gates: gates(r),
+    notes: r.notes ?? [],
     at: r.since,
   });
+  const unsettled = data.unsettled.map((u) => ({
+    key: `argo-${u.argo.namespace}/${u.argo.application}`,
+    ...unsettledState(u),
+    app: u.app,
+    env: u.env,
+    application: u.argo.application,
+    revision: revisionLabel(u.argo.revision),
+    change: "",
+    pr: 0,
+    detail: `Argo CD reports ${[u.argo.sync, u.argo.health].filter(Boolean).join(", ")}`,
+    at: u.since,
+  }));
   const reached = (m) => data.releases.some((r) => r.application === m.argo?.application && Date.parse(r.startedAt) > Date.parse(m.since));
   const merged = data.merged
     .filter((m) => !released.has(m.pr))
-    .map((m) => row("merged", m, m.argo && !reached(m) ? "waiting for Argo CD" : watching.get(m.pr) ?? ""));
-  const queued = data.queued.map((r) => row("queued", r, `waiting on ${waitText(r)}`));
+    .map((m) => row(STATES.merged, m, m.argo && !reached(m) ? "waiting for Argo CD" : watching.get(m.pr) ?? ""));
+  const queued = data.queued.map((r) => row(queuedState(r), r, queuedText(r)));
 
   return [
-    ...releases.filter((r) => !r.settled).sort(byTime),
+    ...[...releases.filter((r) => !r.settled), ...unsettled].sort(byTime),
     ...merged.sort(byTime),
     ...queued.sort(byTime),
     ...releases.filter((r) => r.settled).sort(byTime),

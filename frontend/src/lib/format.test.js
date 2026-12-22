@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fmtBytes, fmtCores, fmtValue, fmtAgo, pct, tone, bounds, linePath, parseRoute, rolloutsHref, releasesHref, appsHref, fmtAge, shortRev, autoRollbackText, linkify, envOf, appGroup, matchesApp, pointAt, seriesStats, panelTarget } from "./format.js";
+import { fmtBytes, fmtCores, fmtValue, fmtAgo, pct, tone, bounds, linePath, parseRoute, rolloutsHref, releasesHref, appsHref, fmtAge, shortRev, autoRollbackText, linkify, envOf, appGroup, matchesApp, pointAt, seriesStats, panelTarget, fmtDuration, shortTag } from "./format.js";
 
 test("fmtBytes picks a binary unit", () => {
   assert.equal(fmtBytes(512), "512 B");
@@ -66,7 +66,6 @@ test("parseRoute opens Activity and an application's releases", () => {
 
 test("parseRoute round-trips rollouts and apps links", () => {
   assert.deepEqual(parseRoute(""), { view: "overview" });
-  assert.deepEqual(parseRoute("#inflight"), { view: "inflight" });
   assert.deepEqual(parseRoute("#backups"), { view: "backups" });
   assert.deepEqual(parseRoute("#nonsense"), { view: "overview" });
   assert.deepEqual(parseRoute(rolloutsHref("shop-testing", "my app")), { view: "app", namespace: "shop-testing", app: "my app" });
@@ -144,4 +143,28 @@ test("seriesStats sums up a series", () => {
 test("panelTarget reads the label kind from a panel id", () => {
   assert.equal(panelTarget("node_cpu"), "node");
   assert.equal(panelTarget("namespace_restarts"), "namespace");
+});
+
+test("fmtDuration rounds to the largest useful unit", () => {
+  assert.equal(fmtDuration(0), "done");
+  assert.equal(fmtDuration(-5), "done");
+  assert.equal(fmtDuration(42), "42s");
+  assert.equal(fmtDuration(2400), "40m");
+  assert.equal(fmtDuration(3600), "1h");
+  assert.equal(fmtDuration(5400), "1h 30m");
+  assert.equal(fmtDuration(null), "–");
+});
+
+const A = "sha256:f736285a1c0e9b4d7e3f2a6c8b5d1e0f9a7c3b2e4d6f8a0c1b3e5d7f9a2c4e6b8";
+const B = "sha256:944d9fa0b2c4e6f8a1c3e5d7f9b2d4f6a8c0e2b4d6f8a1c3e5d7f9b2d4f6a8c0e";
+
+test("shortTag shortens every sha256 digest and leaves other text alone", () => {
+  assert.equal(shortTag(A), "f736285");
+  assert.equal(shortTag(`nginx@${A}`), "nginx@f736285");
+  assert.equal(shortTag(`promote nginx ${A} → ${B} (prod)`), "promote nginx f736285 → 944d9fa (prod)");
+  assert.equal(shortTag("SHA256:ABCDEF0123456789"), "ABCDEF0");
+  assert.equal(shortTag("1.31.10-alpine"), "1.31.10-alpine");
+  assert.equal(shortTag("sha256:abc"), "sha256:abc");
+  assert.equal(shortTag(""), "");
+  assert.equal(shortTag(undefined), undefined);
 });

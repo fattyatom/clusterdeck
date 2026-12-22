@@ -211,7 +211,7 @@ func (r *Recorder) offers(applications []string) map[string]Offer {
 func (r *Recorder) plan(id string) (Plan, []Release, kube.ArgoApplication, error) {
 	var a kube.ArgoApplication
 	if !r.canRollBack() {
-		return Plan{}, nil, a, refuse("rolling back releases needs INFLIGHT_REPO and GitHub credentials")
+		return Plan{}, nil, a, refuse("rolling back releases needs RELEASES_REPO and GitHub credentials")
 	}
 	application := ""
 	r.mu.Lock()

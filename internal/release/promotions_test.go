@@ -275,6 +275,101 @@ func TestRowsNameMissingPermissions(t *testing.T) {
 	if len(got.Open) != 1 || got.Open[0].Health != "unknown" || len(got.Notices) != 2 {
 		t.Fatalf("rows = %+v, notices = %v; want the row kept and both permissions named", got.Open, got.Notices)
 	}
+	r := got.Open[0]
+	if r.CI != "unknown" || r.WaitingOn != WaitHealth || strings.Join(r.Notes, "|") != MissingStatuses+"|"+MissingActions {
+		t.Fatalf("row = %+v", r)
+	}
+	if all := strings.Join(got.Notices, "\n"); !strings.Contains(all, MissingStatuses) || !strings.Contains(all, MissingActions) {
+		t.Fatalf("notices = %v", got.Notices)
+	}
+}
+
+func TestOnlyActionsMissingStillShowsHealth(t *testing.T) {
+	api := baseAPI()
+	api.forbidden = []string{repo + "/actions/"}
+	r := promotions(api).Rows(context.Background(), nil).Open[0]
+	if r.Health != "success" || r.CI != "unknown" || r.WaitingOn != WaitCI || len(r.Notes) != 1 || r.Notes[0] != MissingActions {
+		t.Fatalf("row = %+v", r)
+	}
+}
+
+func TestRowsSayWhenPullRequestsCannotBeRead(t *testing.T) {
+	api := baseAPI()
+	api.forbidden = []string{repo + "/pulls"}
+	got := promotions(api).Rows(context.Background(), nil)
+	if all := strings.Join(got.Notices, "\n"); !strings.Contains(all, "open pull requests could not be read") || !strings.Contains(all, "merged pull requests could not be read") {
+		t.Fatalf("notices = %v", got.Notices)
+	}
+}
+
+func TestRowsDescribeAnOpenPromotion(t *testing.T) {
+	argo := []kube.ArgoApplication{{Name: "search", Sync: "Synced", Health: "Healthy", Revision: "abc1234567"}}
+	got := promotions(baseAPI()).Rows(context.Background(), argo)
+	r := got.Open[0]
+	if r.App != "search" || r.Env != "production" || r.Kind != KindPromotion || r.From != "1.2.3" || r.To != "1.2.4" {
+		t.Fatalf("row = %+v", r)
+	}
+	if r.Health != "success" || r.CI != "success" || r.SoakRemainingS == nil || *r.SoakRemainingS != 0 || len(r.Notes) != 0 || len(got.Notices) != 0 {
+		t.Fatalf("row = %+v, notices = %v; want every gate passed: the bump 2h ago is past a 1h soak", r, got.Notices)
+	}
+	if r.Argo == nil || r.Argo.Application != "search" || r.Argo.Sync != "Synced" {
+		t.Fatalf("argo = %+v", r.Argo)
+	}
+	if w := got.Merged[0]; w.App != "shop" || w.WatchRemainingS == nil || *w.WatchRemainingS != 40*60 {
+		t.Fatalf("watch row = %+v", w)
+	}
+}
+
+func TestSoakRemaining(t *testing.T) {
+	api := baseAPI()
+	api.responses[repo+"/commits/c2"] = map[string]any{"sha": "c2",
+		"commit": map[string]any{"committer": map[string]any{"date": ts(now.Add(-20 * time.Minute))}},
+		"files":  []map[string]any{{"filename": kustSource, "patch": "-    newTag: 1.2.3\n+    newTag: 1.2.4"}}}
+	r := promotions(api).Rows(context.Background(), nil).Open[0]
+	if r.SoakRemainingS == nil || *r.SoakRemainingS != 40*60 || r.WaitingOn != WaitSoak {
+		t.Fatalf("row = %+v", r)
+	}
+}
+
+func TestRowsAreReadAgainAfterTheTTLButKnownBumpsAreNot(t *testing.T) {
+	api, clock := baseAPI(), now
+	p := promotions(api)
+	p.Now = func() time.Time { return clock }
+	p.Rows(context.Background(), nil)
+	n := len(api.calls)
+	clock = clock.Add(59 * time.Second)
+	p.Rows(context.Background(), nil)
+	if len(api.calls) != n {
+		t.Fatalf("a second call within the TTL hit GitHub: %d -> %d", n, len(api.calls))
+	}
+	clock = clock.Add(2 * time.Second)
+	p.Rows(context.Background(), nil)
+	if len(api.calls) == n {
+		t.Fatal("the cache never expires")
+	}
+	for _, c := range api.calls[n:] {
+		if c == repo+"/commits/c1" || c == repo+"/commits/c2" {
+			t.Fatalf("commit %s read again although the path's history did not change", c)
+		}
+	}
+}
+
+func TestMergedRollbackListedUntilArgoSettles(t *testing.T) {
+	api := baseAPI()
+	api.responses["closed"] = []map[string]any{{
+		"number": 95, "title": "rollback(pin)", "merged_at": ts(now.Add(-2 * time.Minute)),
+		"labels": labels(LabelPromotion, LabelRollback),
+		"body":   footer(map[string]any{"repo": "r", "new_tag": "1", "path": "a/search/production/k.yaml", "rollback": 90}),
+	}}
+	merged := func(sync string) []Row {
+		return promotions(api).Rows(context.Background(), []kube.ArgoApplication{{Name: "search", Sync: sync, Health: "Healthy"}}).Merged
+	}
+	if got := merged("OutOfSync"); len(got) != 1 || got[0].Kind != KindRollback || got[0].WaitingOn != WaitSync {
+		t.Fatalf("rows = %+v", got)
+	}
+	if got := merged("Synced"); len(got) != 0 {
+		t.Fatalf("rows = %+v, want none: a settled rollback is done", got)
+	}
 }
 
 func TestPromotionsConfigured(t *testing.T) {
