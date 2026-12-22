@@ -145,6 +145,29 @@ test("the data of a release that was rolled back can be restored alone", async (
   expect(posts[0].body).toEqual({ to: plan.to.id, data: true, snapshot: plan.snapshot.file, confirm: plan.confirm });
 });
 
+test("the dialog stays open and says it is working until the answer arrives", async ({ page, world }) => {
+  const { offered } = await world.offers();
+  const subject = need(offered, ({ offer }) => offer.kind === "rollback" && world.allowed(offer.namespace), "a rollback");
+  let answerNow;
+  const held = new Promise((resolve) => (answerNow = resolve));
+  await page.route(`**/api/releases/${subject.r.id}/rollback`, async (route) => {
+    if (route.request().method() === "POST") await held;
+    await route.fallback();
+  });
+  const posts = sent(page);
+  const { d, plan, go } = await open(page, world, subject);
+  await d.getByRole("textbox").fill(plan.confirm);
+  await go.click();
+  await expect(d.getByRole("status")).toContainText("carries on if you leave this page");
+  await expect(d.getByRole("button", { name: "Rolling back…" })).toBeDisabled();
+  await expect(d.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  await d.getByRole("textbox").press("Enter");
+  answerNow();
+  await expect(dialog(page, "Roll back")).toContainText("Merged pull request #");
+  await expect(page.locator("#rollback-form")).toBeHidden();
+  expect(posts).toHaveLength(1);
+});
+
 test("a rollback the server refuses says why", async ({ page, world, allowApiErrors }) => {
   allowApiErrors();
   const { offered } = await world.offers();
