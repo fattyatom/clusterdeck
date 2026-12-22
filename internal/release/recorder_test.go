@@ -315,6 +315,8 @@ func TestActivityNamesAppsArgoCDHasNotSettled(t *testing.T) {
 		{Name: "broken", Sync: "Synced", Health: "Degraded"},
 		{Name: "fine", Sync: "Synced", Health: "Healthy"},
 		{Name: "silent"},
+		{Name: "parked-testing", Sync: "Synced", Health: "Suspended"},
+		{Name: "parked-drifted-testing", Sync: "OutOfSync", Health: "Suspended"},
 		{Name: "blocked-testing", Sync: "OutOfSync", Health: "Healthy"},
 		{Name: "recovered-testing", Sync: "Synced", Health: "Degraded"},
 	}}
@@ -337,13 +339,14 @@ func TestActivityNamesAppsArgoCDHasNotSettled(t *testing.T) {
 		got[row.Argo.Application] = row
 	}
 	want := map[string]Row{
-		"drifted-testing":   {App: "drifted", Env: EnvTesting, WaitingOn: WaitSync, Health: "Healthy"},
-		"syncing-testing":   {App: "syncing", Env: EnvTesting, WaitingOn: WaitSync, Health: "Healthy"},
-		"broken":            {App: "broken", Env: EnvProduction, WaitingOn: WaitHealth, Health: "Degraded"},
-		"recovered-testing": {App: "recovered", Env: EnvTesting, WaitingOn: WaitHealth, Health: "Degraded"},
+		"drifted-testing":        {App: "drifted", Env: EnvTesting, WaitingOn: WaitSync, Health: "Healthy"},
+		"syncing-testing":        {App: "syncing", Env: EnvTesting, WaitingOn: WaitSync, Health: "Healthy"},
+		"parked-drifted-testing": {App: "parked-drifted", Env: EnvTesting, WaitingOn: WaitSync, Health: "Suspended"},
+		"broken":                 {App: "broken", Env: EnvProduction, WaitingOn: WaitHealth, Health: "Degraded"},
+		"recovered-testing":      {App: "recovered", Env: EnvTesting, WaitingOn: WaitHealth, Health: "Degraded"},
 	}
 	if len(got) != len(want) {
-		t.Fatalf("unsettled = %+v, want %d: not the settled, the silent, or one its newest release already explains", got, len(want))
+		t.Fatalf("unsettled = %+v, want %d: not the settled, the parked, the silent, or one its newest release already explains", got, len(want))
 	}
 	for name, w := range want {
 		g := got[name]

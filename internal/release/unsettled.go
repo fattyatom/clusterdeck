@@ -3,7 +3,7 @@ package release
 import "github.com/fattyatom/clusterdeck/internal/kube"
 
 // unsettledRows lists the applications Argo CD reports as not synced or not
-// healthy. view holds the releases, newest first: an application whose newest
+// healthy; a suspended one is parked on purpose. view holds the releases, newest first: an application whose newest
 // release is under way or in trouble is left out, as that release says why.
 func unsettledRows(apps []kube.ArgoApplication, view []Release) []Row {
 	explained, seen := map[string]bool{}, map[string]bool{}
@@ -19,7 +19,7 @@ func unsettledRows(apps []kube.ArgoApplication, view []Release) []Row {
 		switch {
 		case a.OperationPhase == "Running" || (a.Sync != "" && a.Sync != "Synced"):
 			wait = WaitSync
-		case a.Health != "" && a.Health != "Healthy":
+		case a.Health != "" && a.Health != "Healthy" && a.Health != "Suspended":
 			wait = WaitHealth
 		}
 		if wait == "" || explained[a.Name] {
