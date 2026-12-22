@@ -501,6 +501,15 @@ Every pull request must carry the tests that cover its code
 PR template. The workflow is described in `.claude/skills/` (`tdd`,
 `go-backend`, `svelte-frontend`, `e2e`, `pr-governance`).
 
+### Release numbers
+
+Every push to `main` that passes CI becomes a release numbered
+`<year>.<month>.<count>`: `2026.12.1`, then `2026.12.2`. The month is UTC and not
+padded, and the count restarts each month. `hack/claim-release-number.sh` takes the
+next number by pushing it as a git tag on the commit, and the image
+`ghcr.io/fattyatom/clusterdeck` gets the same tag. Running CI again on a commit
+keeps its number. The run's summary shows the image with its digest, ready to pin.
+
 ## Design and alternatives
 
 See [docs/DESIGN.md](docs/DESIGN.md) for where to run it, what it deliberately

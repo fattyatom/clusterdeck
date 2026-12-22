@@ -49,9 +49,28 @@ jobs:
       - run: helm template t deploy/helm/clusterdeck --set actions.enabled=true --set auth.header=X-Forwarded-Email > /dev/null
       - run: helm template t deploy/helm/clusterdeck --set actions.enabled=true --set auth.oidc.issuerURL=https://id.example.com --set auth.oidc.clientID=c --set auth.oidc.redirectURL=https://d.example.com/auth/callback --set auth.oidc.existingSecret=s > /dev/null
 
-  image:
+  release-number:
     needs: test
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # pushes the release number as a git tag
+    outputs:
+      number: ${{ steps.claim.outputs.number }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: claim
+        run: |
+          number=$(./hack/claim-release-number.sh)
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+
+  image:
+    needs: [test, release-number]
+    # A v* tag push skips release-number and still builds.
+    if: >-
+      !cancelled() && github.event_name == 'push' && needs.test.result == 'success' &&
+      (needs.release-number.result == 'success' || needs.release-number.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -73,10 +92,16 @@ jobs:
             type=sha
             type=ref,event=branch
             type=semver,pattern={{version}}
-      - uses: docker/build-push-action@v6
+            ${{ needs.release-number.outputs.number && format('type=raw,value={0},priority=1000', needs.release-number.outputs.number) || '' }}
+      - id: build
+        uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+      - name: Show the image to pin
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}:${{ steps.meta.outputs.version }}@${{ steps.build.outputs.digest }}
+        run: echo "\`$IMAGE\`" >> "$GITHUB_STEP_SUMMARY"
