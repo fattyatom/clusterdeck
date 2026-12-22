@@ -1,9 +1,12 @@
 <script>
   import { api } from "../lib/api.js";
+  import { canAct } from "../lib/catalog.js";
   import { fmtAgo } from "../lib/format.js";
-  import { changeText, checkText, currentId, eventText, releasesPath, revisionLabel, signalIcon, stateOf } from "../lib/releases.js";
+  import { changeText, checkText, currentId, eventText, offerText, releasesPath, revisionLabel, signalIcon, stateOf } from "../lib/releases.js";
+  import RollbackDialog from "./RollbackDialog.svelte";
 
-  let { columns } = $props();
+  let { config, columns } = $props();
+  let asking = $state({ open: false, id: "" });
   let list = $state(null);
   let error = $state("");
   const path = $derived(releasesPath(columns));
@@ -42,6 +45,7 @@
             <ul class="releases" aria-label="{c.label} releases">
               {#each releases as r (r.id)}
                 {@const s = stateOf(r)}
+                {@const offer = list.offers?.[r.id]}
                 <li aria-label={r.id}>
                   <details>
                     <summary>
@@ -70,6 +74,9 @@
                   </div>
                   {#if r.state === "applied" && checkText(r.check)}<div class="small {s.tone}">{checkText(r.check)}</div>{/if}
                   {#if r.message}<div class="small {s.tone}">{r.message}</div>{/if}
+                  {#if offer && canAct(config, offer.namespace)}
+                    <button class="danger" onclick={() => (asking = { open: true, id: r.id })}>{offerText(offer)}</button>
+                  {/if}
                 </li>
               {/each}
             </ul>
@@ -82,3 +89,5 @@
     <p class="small muted">Applied means Argo CD synced it and reports the app healthy. Checks then watch its logs and uptime for a while; "can't be verified" means they got no answer, not that something is wrong.</p>
   {/if}
 </section>
+
+<RollbackDialog bind:open={asking.open} id={asking.id} done={load} />

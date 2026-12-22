@@ -54,6 +54,20 @@ func (r RestoreRequest) branch() string {
 	return BranchFor(r.App, r.FromRevision) + short(r.ToRevision) + restoreSuffix
 }
 
+// DataOnlyBranch tells a pull request that only restores data from a rollback.
+func DataOnlyBranch(branch string) bool {
+	return strings.HasPrefix(branch, BranchPrefix) && strings.HasSuffix(branch, "-to-"+dataOnlySuffix)
+}
+
+// BackTo is the short revision a rollback branch goes back to, or "".
+func BackTo(branch string) string {
+	i := strings.LastIndex(branch, "-to-")
+	if !strings.HasPrefix(branch, BranchPrefix) || i < 0 || DataOnlyBranch(branch) {
+		return ""
+	}
+	return strings.TrimSuffix(branch[i+len("-to-"):], restoreSuffix)
+}
+
 func (r RestoreRequest) title() string {
 	if r.DataOnly {
 		return "Restore data of " + r.App
@@ -357,11 +371,13 @@ func (g *GitHub) OpenRestoreRollback(ctx context.Context, req RestoreRequest) (*
 		branch:  req.branch(),
 		title:   req.title(),
 		message: fmt.Sprintf("%s\n\n%s and asks the restore hook for release\n%s to restore %s. %s.\n\n%s\n", req.title(), summary, req.ReleaseID, req.Snapshot, req.trigger(), TrailerFor(req.App)),
-		body:    func() string { return g.describeRestore(ctx, repo, req, dir, kname, base.branch, entries) },
+		body: func(review *string) string {
+			return g.describeRestore(ctx, repo, req, dir, kname, base.branch, entries, review)
+		},
 	})
 }
 
-func (g *GitHub) describeRestore(ctx context.Context, repo string, req RestoreRequest, dir, kname, base string, entries []treeEntry) string {
+func (g *GitHub) describeRestore(ctx context.Context, repo string, req RestoreRequest, dir, kname, base string, entries []treeEntry, review *string) string {
 	var b strings.Builder
 	b.WriteString("### Data\n\n")
 	fmt.Fprintf(&b, "**Merging this replaces the application's data** with the snapshot `%s`, taken before release `%s`. Everything written after that snapshot is lost.\n\n", req.Snapshot, req.ReleaseID)
@@ -374,6 +390,6 @@ func (g *GitHub) describeRestore(ctx context.Context, repo string, req RestoreRe
 	b.WriteString(g.describe(ctx, repo, req.Request, dir, base, entries, map[string]string{
 		path.Join(dir, kname):       "restored, keeping the backup and restore hooks",
 		path.Join(dir, RequestFile): "added to request the restore",
-	}))
+	}, review))
 	return b.String()
 }

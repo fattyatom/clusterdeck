@@ -55,8 +55,10 @@ type PullRequest struct {
 	URL      string `json:"url"`
 	Branch   string `json:"branch"`
 	Existing bool   `json:"existing"`
+	// Review says why someone should read the pull request before it is merged.
+	Review string `json:"-"`
 
-	body string
+	body, title, message, head string
 }
 
 type GitHub struct {
@@ -64,6 +66,8 @@ type GitHub struct {
 	Token  string
 	Auth   TokenSource
 	Client *http.Client
+	// MergeWait is the pause before a refused merge is tried again.
+	MergeWait time.Duration
 }
 
 var repoPath = regexp.MustCompile(`^/repos/([^/]+)/([^/?]+)`)
@@ -112,6 +116,13 @@ func slug(s string) string {
 
 func BranchFor(app, from string) string {
 	return BranchPrefix + slug(app) + "-" + short(from) + "-to-"
+}
+
+// RollbackBranchOf says whether clusterdeck opened this branch to take app back.
+func RollbackBranchOf(branch, app string) bool {
+	rest, ok := strings.CutPrefix(branch, BranchPrefix+slug(app)+"-")
+	from, _, to := strings.Cut(rest, "-to-")
+	return ok && to && !strings.Contains(from, "-")
 }
 
 func TrailerFor(app string) string {
@@ -392,7 +403,7 @@ func (g *GitHub) OpenRollback(ctx context.Context, req Request) (*PullRequest, e
 		branch:  branchPrefix + short(req.ToRevision),
 		title:   TitleFor(req.App, req.ToRevision),
 		message: fmt.Sprintf("%s\n\nRestores %s to its state at %s. %s.\n\n%s\n", TitleFor(req.App, req.ToRevision), dir, req.ToRevision, req.trigger(), TrailerFor(req.App)),
-		body:    func() string { return g.describe(ctx, repo, req, dir, base.branch, entries, nil) },
+		body:    func(review *string) string { return g.describe(ctx, repo, req, dir, base.branch, entries, nil, review) },
 	})
 }
 
@@ -454,7 +465,7 @@ type change struct {
 	branch  string
 	title   string
 	message string
-	body    func() string
+	body    func(review *string) string
 }
 
 func (g *GitHub) publish(ctx context.Context, repo string, base baseRef, entries []treeEntry, c change) (*PullRequest, error) {
@@ -477,19 +488,20 @@ func (g *GitHub) publish(ctx context.Context, repo string, base baseRef, entries
 		return nil, err
 	}
 	var pr pull
+	review := ""
 	if err := g.do(ctx, http.MethodPost, repo+"/pulls", map[string]any{
 		"title": c.title,
-		"head":  c.branch, "base": base.branch, "body": c.body(),
+		"head":  c.branch, "base": base.branch, "body": c.body(&review),
 	}, &pr); err != nil {
 		if delErr := g.do(ctx, http.MethodDelete, repo+"/git/refs/heads/"+c.branch, nil, nil); delErr != nil {
 			return nil, fmt.Errorf("%w (and deleting branch %s failed: %v)", err, c.branch, delErr)
 		}
 		return nil, err
 	}
-	return &PullRequest{Number: pr.Number, URL: pr.HTMLURL, Branch: c.branch}, nil
+	return &PullRequest{Number: pr.Number, URL: pr.HTMLURL, Branch: c.branch, Review: review, title: c.title, message: c.message, head: commit.SHA}, nil
 }
 
-func (g *GitHub) describe(ctx context.Context, repo string, req Request, dir, base string, entries []treeEntry, notes map[string]string) string {
+func (g *GitHub) describe(ctx context.Context, repo string, req Request, dir, base string, entries []treeEntry, notes map[string]string, review *string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Argo CD application **%s** self-heals, so a rollback has to go through git.\n\n", req.App)
 	fmt.Fprintf(&b, "This restores `%s` to how it was at `%s`, the commit Argo CD synced before `%s`. ", dir, short(req.ToRevision), short(req.FromRevision))
@@ -603,6 +615,16 @@ func (g *GitHub) describe(ctx context.Context, repo string, req Request, dir, ba
 	}
 	if cmpErr == nil && len(cmp.Files) >= maxCompareFiles {
 		fmt.Fprintf(&b, "\nGitHub lists at most %d changed files for a comparison, so files changed beyond that are missing here.\n", maxCompareFiles)
+	}
+	switch {
+	case cmpErr != nil:
+		*review = "the changes since the target could not be listed"
+	case len(cmp.Files) >= maxCompareFiles:
+		*review = "there are too many changes since the target to list them all"
+	case resolveErr != nil:
+		*review = "the application's kustomization could not be followed, so changes outside its folder may be left out"
+	case len(outside) > 0:
+		*review = "files the application uses outside its folder also changed, and stay as they are"
 	}
 	b.WriteString("\n---\n_Opened by clusterdeck._\n")
 	return b.String()

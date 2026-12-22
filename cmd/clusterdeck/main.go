@@ -125,6 +125,7 @@ func run(logger *slog.Logger) error {
 			repo := &verify.Repo{GitHub: github, Owner: promotions.Owner, Name: promotions.Repo, Branch: cfg.InFlightBranch}
 			recorder.Checker = &verify.Checker{Health: health, Policies: &verify.CachedPolicy{Source: repo}, Commits: repo}
 			recorder.Workloads, recorder.Statuses, recorder.PublicURL = cluster, github, cfg.PublicURL()
+			recorder.Cluster, recorder.Git = cluster, github
 		}
 		opts.Releases = recorder
 	}

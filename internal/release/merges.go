@@ -88,14 +88,32 @@ func (s *Promotions) MergeFor(ctx context.Context, src gitops.Source, revision s
 	return m, nil
 }
 
+// OpenRollback finds an open pull request that already takes the app back. It
+// asks GitHub each time: a cached answer could miss one that was just opened.
+func (s *Promotions) OpenRollback(ctx context.Context, application, app, env string) (*Row, error) {
+	q := url.Values{"state": {"open"}, "base": {s.branch()}, "per_page": {"100"}}
+	var pulls []pull
+	if err := s.GitHub.Get(ctx, s.repoPath()+"/pulls?"+q.Encode(), &pulls); err != nil {
+		return nil, err
+	}
+	for _, p := range pulls {
+		if row := s.rowFor(p, ParseMeta(p.Body), p.labels()); row.Kind == KindRollback && row.App == app && row.Env == env || gitops.RollbackBranchOf(p.Head.Ref, application) {
+			return &row, nil
+		}
+	}
+	return nil, nil
+}
+
 func (m *Merge) classify(p pull) {
 	labels, meta := p.labels(), ParseMeta(p.Body)
 	if meta != nil {
 		m.From, m.To, m.RollbackOf = meta.OldTag, meta.NewTag, meta.Rollback
 	}
 	switch {
+	case gitops.DataOnlyBranch(p.Head.Ref):
+		m.Kind = KindRestore
 	case labels[LabelRollback] || m.RollbackOf != 0 || strings.HasPrefix(p.Head.Ref, gitops.BranchPrefix):
-		m.Kind = KindRollback
+		m.Kind, m.BackTo = KindRollback, gitops.BackTo(p.Head.Ref)
 	case labels[LabelPromotion] || labels[LabelFolderPromotion]:
 		m.Kind = KindPromotion
 	}

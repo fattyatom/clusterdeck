@@ -64,6 +64,8 @@ type Release struct {
 	UpdatedAt   time.Time `json:"updatedAt"`
 	Events      []Event   `json:"events"`
 	Check       *Check    `json:"check,omitempty"`
+	Backup      *Backup   `json:"backup,omitempty"`
+	Restored    *Restored `json:"restored,omitempty"`
 	// Published is the commit status last set for this release's merge.
 	Published string `json:"published,omitempty"`
 }
@@ -79,6 +81,8 @@ type Merge struct {
 	RollbackOf int       `json:"rollbackOf,omitempty"`
 	From       string    `json:"from,omitempty"`
 	To         string    `json:"to,omitempty"`
+	// BackTo is the short revision a clusterdeck rollback went back to.
+	BackTo string `json:"backTo,omitempty"`
 }
 
 type Retry struct {
@@ -181,6 +185,10 @@ func Observe(a kube.ArgoApplication, known []Release, now time.Time) []Release {
 			check := *r.Check
 			r.Check = &check
 		}
+		if r.Backup != nil {
+			backup := *r.Backup
+			r.Backup = &backup
+		}
 		list[i] = r
 	}
 	sortOldestFirst(list)
@@ -242,7 +250,7 @@ func Observe(a kube.ArgoApplication, known []Release, now time.Time) []Release {
 			return list
 		}
 		if i < len(list)-1 {
-			r.StartedAt, r.Check = *op.StartedAt, nil
+			r.StartedAt, r.Check, r.Backup, r.Restored = *op.StartedAt, nil, nil, nil
 		}
 	}
 	if again {

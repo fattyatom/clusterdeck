@@ -69,6 +69,9 @@ export const signalIcon = (signal) => SIGNALS[signal.state] ?? "?";
 const EVENTS = {
   merged: "merged",
   "synced-again": "synced again",
+  "backed-up": "data saved",
+  "data-restored": "data restored",
+  "rollback-asked": "rollback asked for",
   "check-good": CHECKS.good.text,
   "check-failed": CHECKS.failed.text,
   "check-unverifiable": CHECKS.unverifiable.text,
@@ -76,6 +79,28 @@ const EVENTS = {
 
 export function eventText(event) {
   return EVENTS[event.state] ?? stateOf(event).text;
+}
+
+export const offerText = (offer) => (offer.kind === "restore" ? "Restore data…" : `Roll back to ${revisionLabel(offer.to)}…`);
+
+// planText says what a rollback will do, before it is confirmed.
+export function planText(plan, withData, now = Date.now()) {
+  const to = revisionLabel(plan.to.revision);
+  const restore = plan.kind === "restore";
+  const data = withData && !!plan.snapshot;
+  const ago = data ? fmtDuration((now - Date.parse(plan.snapshot.takenAt)) / 1000) : "";
+  return {
+    change: restore ? `${plan.app} stays on ${to}. Only its data goes back.` : `${plan.app} goes back to ${to}, as git had it then.`,
+    loss: data ? `Everything written to ${plan.app} since the snapshot, ${ago} ago, is lost.` : "",
+    data: data ? "The data it replaces is kept for 7 days. The app is down while the data is restored." : `The data stays as it is now${plan.noData ? `: ${plan.noData}` : ""}.`,
+    caution: restore || plan.checked === "good" ? "" : `The health checks never confirmed that ${to} ran well.`,
+  };
+}
+
+// rollbackRequest repeats what was shown, so the server can refuse if that changed.
+export function rollbackRequest(plan, withData, confirm) {
+  const data = withData && !!plan.snapshot;
+  return { to: plan.to.id, data, snapshot: data ? plan.snapshot.file : "", confirm };
 }
 
 const byTime = (a, b) => Date.parse(b.at || 0) - Date.parse(a.at || 0);

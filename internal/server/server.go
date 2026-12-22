@@ -27,6 +27,8 @@ type InFlight interface {
 type Releases interface {
 	Releases(applications []string) release.List
 	Activity(ctx context.Context) release.Activity
+	Plan(id string) (release.Plan, error)
+	Rollback(ctx context.Context, id string, req release.RollbackRequest, user string) (string, error)
 }
 
 type Login interface {
@@ -100,6 +102,8 @@ func New(cluster Provider, provider metrics.Provider, opts Options) *Server {
 	s.mux.Handle("GET /api/rollouts/{ns}/{app}", s.read(s.handleRollouts))
 	s.mux.Handle("GET /api/inflight", s.read(s.handleInFlight))
 	s.mux.Handle("GET /api/releases", s.read(s.handleReleases))
+	s.mux.Handle("GET /api/releases/{id}/rollback", s.read(s.handleRollbackPlan))
+	s.mux.Handle("POST /api/releases/{id}/rollback", s.action(s.handleReleaseRollback))
 	s.mux.Handle("GET /api/activity", s.read(s.handleActivity))
 	s.mux.Handle("POST /api/deployments/{ns}/{name}/rollback", s.action(s.handleRollback))
 	s.mux.Handle("POST /api/argo/{ns}/{app}/rollback-pr", s.action(s.handleRollbackPR))
@@ -473,6 +477,29 @@ func (s *Server) handleReleases(w http.ResponseWriter, r *http.Request) error {
 	}
 	writeJSON(w, http.StatusOK, s.opts.Releases.Releases(applications))
 	return nil
+}
+
+func (s *Server) handleRollbackPlan(w http.ResponseWriter, r *http.Request) error {
+	if s.opts.Releases == nil {
+		return release.ErrNotConfigured
+	}
+	plan, err := s.opts.Releases.Plan(r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, plan)
+	return nil
+}
+
+func (s *Server) handleReleaseRollback(_ http.ResponseWriter, r *http.Request) (string, error) {
+	if s.opts.Releases == nil {
+		return "", release.ErrNotConfigured
+	}
+	var body release.RollbackRequest
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		return "", errors.Join(kube.ErrInvalid, err)
+	}
+	return s.opts.Releases.Rollback(r.Context(), r.PathValue("id"), body, userFrom(r))
 }
 
 func (s *Server) handleActivity(w http.ResponseWriter, r *http.Request) error {

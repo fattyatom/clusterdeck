@@ -126,7 +126,7 @@ func TestMergeKinds(t *testing.T) {
 		{"promotion", map[string]any{"labels": labels(LabelPromotion), "body": footer(map[string]any{"old_tag": "1", "new_tag": "2"})}, Merge{Kind: KindPromotion, From: "1", To: "2"}},
 		{"folder promotion", map[string]any{"labels": labels(LabelFolderPromotion)}, Merge{Kind: KindPromotion}},
 		{"pin rollback", map[string]any{"labels": labels(LabelPromotion, LabelRollback), "body": footer(map[string]any{"old_tag": "2", "new_tag": "1", "rollback": 5})}, Merge{Kind: KindRollback, From: "2", To: "1", RollbackOf: 5}},
-		{"clusterdeck rollback", map[string]any{"head": map[string]any{"ref": gitops.BranchFor("sure", "abc") + "x"}}, Merge{Kind: KindRollback}},
+		{"clusterdeck rollback", map[string]any{"head": map[string]any{"ref": gitops.BranchFor("sure", "abc") + "x"}}, Merge{Kind: KindRollback, BackTo: "x"}},
 		{"any other change", nil, Merge{}},
 	} {
 		raw, _ := json.Marshal(merged(1, "c", tc.extra))

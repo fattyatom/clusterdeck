@@ -49,11 +49,111 @@ test("an application the Apps tab does not list still shows its releases", async
   await expect(entry(page, r)).toContainText(r.message || r.state);
 });
 
-test("releases offer no action", async ({ page, world }) => {
-  const { group } = await twin(world);
+test("the other environment's releases offer no action", async ({ page, world }) => {
+  const { group, columns, releases } = await twin(world);
+  const recorded = (await world.activity()).env;
   await page.goto(`/#releases/${group.argo[0].application}`);
-  await expect(region(page).getByRole("listitem").first()).toBeVisible();
-  await expect(region(page).getByRole("button")).toHaveCount(0);
+  const other = need(columns, (c) => c.env.id !== recorded && releases.some((r) => c.applications.includes(r.application)), "an environment another clusterdeck records");
+  const list = region(page).getByRole("list", { name: `${other.env.label} releases` });
+  await expect(list.getByRole("listitem").first()).toBeVisible();
+  await expect(list.getByRole("button")).toHaveCount(0);
+});
+
+// open shows a release's rollback dialog, and the plan it must describe.
+async function open(page, world, { r, offer }) {
+  const plan = await world.get(`/api/releases/${r.id}/rollback`);
+  await page.goto(`/#releases/${r.application}`);
+  await entry(page, r).getByRole("button", { name: offer.kind === "restore" ? "Restore data…" : /^Roll back to / }).click();
+  const title = offer.kind === "restore" ? "Restore data" : "Roll back";
+  const d = dialog(page, title);
+  await expect(d).toContainText(r.id);
+  await expect(d).toContainText(plan.to.revision.slice(0, 7));
+  return { d, plan, title, go: d.getByRole("button", { name: title, exact: true }) };
+}
+
+const sent = (page) => {
+  const posts = [];
+  page.on("request", (q) => q.method() === "POST" && posts.push({ path: new URL(q.url()).pathname, body: q.postDataJSON() }));
+  return posts;
+};
+
+test("a rollback with its data says what is lost, and is merged once confirmed", async ({ page, world }) => {
+  const { offered } = await world.offers();
+  const subject = need(offered, ({ r, offer }) => offer.kind === "rollback" && world.allowed(offer.namespace) && r.backup?.state === "saved", "a rollback with a snapshot");
+  const posts = sent(page);
+  const { d, plan, go } = await open(page, world, subject);
+  await expect(d.getByRole("checkbox")).toBeChecked();
+  await expect(d.getByText(/^Everything written to .* is lost\.$/)).toBeVisible();
+  await expect(d).toContainText("opens a pull request in git and merges it");
+  await expect(go).toBeDisabled();
+  await d.getByRole("textbox").fill(subject.r.app);
+  await expect(go).toBeDisabled();
+  await d.getByRole("textbox").fill(plan.confirm);
+  await go.click();
+  await expect(dialog(page, "Roll back")).toContainText("Merged pull request #");
+  expect(posts).toEqual([{ path: `/api/releases/${subject.r.id}/rollback`, body: { to: plan.to.id, data: true, snapshot: plan.snapshot.file, confirm: plan.confirm } }]);
+  await dialog(page, "Roll back").getByRole("button", { name: "Close" }).last().click();
+  await expect(async () => {
+    const { releases } = await world.releases([subject.r.application]);
+    expect(releases.find((r) => r.id === subject.r.id).events.at(-1)).toMatchObject({ state: "rollback-asked", actor: world.config.user });
+  }).toPass();
+});
+
+test("a rollback can leave the data as it is", async ({ page, world }) => {
+  const { offered } = await world.offers();
+  const subject = need(offered, ({ r, offer }) => offer.kind === "rollback" && world.allowed(offer.namespace) && r.backup?.state === "saved", "a rollback with a snapshot");
+  const posts = sent(page);
+  const { d, plan, go } = await open(page, world, subject);
+  await d.getByRole("checkbox").uncheck();
+  await expect(d.getByText(/is lost/)).toHaveCount(0);
+  await expect(d).toContainText("The data stays as it is now");
+  await d.getByRole("textbox").fill(plan.confirm);
+  await go.click();
+  await expect(dialog(page, "Roll back")).toContainText("Merged pull request #");
+  expect(posts[0].body).toMatchObject({ data: false, snapshot: "" });
+});
+
+test("a rollback without a snapshot says why the data stays", async ({ page, world }) => {
+  const { offered } = await world.offers();
+  const subject = need(offered, ({ r, offer }) => offer.kind === "rollback" && world.allowed(offer.namespace) && r.backup?.state === "no-hook", "a rollback of an app without backup hooks");
+  const { d, plan } = await open(page, world, subject);
+  await expect(d).toContainText(plan.noData);
+  await expect(d.getByRole("checkbox")).toHaveCount(0);
+});
+
+test("Cancel sends nothing", async ({ page, world }) => {
+  const { offered } = await world.offers();
+  const posts = sent(page);
+  const { d, plan } = await open(page, world, need(offered, ({ offer }) => world.allowed(offer.namespace), "a rollback"));
+  await d.getByRole("textbox").fill(plan.confirm);
+  await d.getByRole("button", { name: "Cancel" }).click();
+  await expect(d).toBeHidden();
+  expect(posts).toEqual([]);
+});
+
+test("the data of a release that was rolled back can be restored alone", async ({ page, world }) => {
+  const { offered } = await world.offers();
+  const subject = need(offered, ({ offer }) => offer.kind === "restore" && world.allowed(offer.namespace), "a reverted release with a snapshot");
+  expect(subject.r.state).toBe("reverted");
+  const posts = sent(page);
+  const { d, plan, go } = await open(page, world, subject);
+  await expect(d).toContainText("Only its data goes back");
+  await expect(d.getByText(/is lost/)).toBeVisible();
+  await d.getByRole("textbox").fill(plan.confirm);
+  await go.click();
+  await expect(dialog(page, "Restore data")).toContainText("Merged pull request #");
+  expect(posts[0].body).toEqual({ to: plan.to.id, data: true, snapshot: plan.snapshot.file, confirm: plan.confirm });
+});
+
+test("a rollback the server refuses says why", async ({ page, world, allowApiErrors }) => {
+  allowApiErrors();
+  const { offered } = await world.offers();
+  const subject = need(offered, ({ offer }) => world.allowed(offer.namespace), "a rollback");
+  await page.route(`**/api/releases/${subject.r.id}/rollback`, (route) => (route.request().method() === "POST" ? route.fulfill({ status: 400, json: { error: "the releases changed since you opened this; look again" } }) : route.fallback()));
+  const { d, plan, title, go } = await open(page, world, subject);
+  await d.getByRole("textbox").fill(plan.confirm);
+  await go.click();
+  await expect(dialog(page, `${title} failed`)).toContainText("changed since you opened this");
 });
 
 test("a link to one app's rollouts shows the application's releases", async ({ page, world }) => {

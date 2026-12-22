@@ -45,7 +45,11 @@ type Recorder struct {
 	// Statuses publishes each verdict on the merge commit, linking to PublicURL.
 	Statuses  Statuses
 	PublicURL string
+	// Cluster reads the backup hooks. With Git, releases can be rolled back.
+	Cluster Cluster
+	Git     Git
 
+	acting  sync.Mutex
 	passing sync.Mutex
 	unsaved map[string]Release
 	asked   map[string]time.Time
@@ -57,6 +61,8 @@ type Recorder struct {
 	view    []Release
 	notices []string
 	at      time.Time
+	apps    map[string]kube.ArgoApplication
+	notes   map[string][]Event
 }
 
 type List struct {
@@ -64,6 +70,8 @@ type List struct {
 	Releases    []Release `json:"releases"`
 	Notices     []string  `json:"notices"`
 	GeneratedAt time.Time `json:"generatedAt"`
+	// Offers names, by release, the rollback a person may ask for here.
+	Offers map[string]Offer `json:"offers"`
 }
 
 // Activity is what is moving now, or did in the last day.
@@ -147,6 +155,8 @@ func (r *Recorder) Pass(ctx context.Context) {
 		byApplication[name] = list
 		gone = append(append(gone, folded...), expired...)
 	}
+	r.takeNotes(byApplication)
+	r.readHooks(ctx, now, owned, byApplication, &n)
 	r.runChecks(ctx, now, owned, byApplication)
 	for _, list := range byApplication {
 		keep = append(keep, list...)
@@ -166,6 +176,9 @@ func (r *Recorder) Pass(ctx context.Context) {
 		}
 	}
 	sort.SliceStable(view, func(i, j int) bool { return view[i].StartedAt.After(view[j].StartedAt) })
+	r.mu.Lock()
+	r.apps = owned
+	r.mu.Unlock()
 	r.publish(view, n.list, now)
 
 	if err := r.save(ctx, keep, gone, saved); err != nil {
@@ -279,7 +292,9 @@ func (r *Recorder) list(want func(Release) bool) List {
 
 // Releases returns the records of some Argo CD Applications, newest first.
 func (r *Recorder) Releases(applications []string) List {
-	return r.list(func(rel Release) bool { return slices.Contains(applications, rel.Application) })
+	out := r.list(func(rel Release) bool { return slices.Contains(applications, rel.Application) })
+	out.Offers = r.offers(applications)
+	return out
 }
 
 func (r *Recorder) Activity(ctx context.Context) Activity {

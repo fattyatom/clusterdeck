@@ -16,7 +16,11 @@ export const test = base.extend({
       const problems = [];
       const state = { allowApi: false };
       page.on("pageerror", (e) => problems.push(`page error: ${e.message}`));
-      page.on("console", (m) => m.type() === "error" && problems.push(`console.error: ${m.text()}`));
+      page.on("console", (m) => {
+        // The browser logs a refused API call by itself; that is the same error, not another one.
+        const refused = state.allowApi && m.text().startsWith("Failed to load resource") && m.location().url.includes("/api/");
+        if (m.type() === "error" && !refused) problems.push(`console.error: ${m.text()}`);
+      });
       page.on("response", (r) => {
         const url = new URL(r.url());
         if (url.pathname.startsWith("/api/") && r.status() >= 400 && !state.allowApi) {
