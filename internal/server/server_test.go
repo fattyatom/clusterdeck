@@ -409,7 +409,7 @@ type fakeInFlight struct{ calls int }
 
 func (f *fakeInFlight) Report(context.Context) (*inflight.Report, error) {
 	f.calls++
-	return &inflight.Report{Rows: []release.Row{{App: "sure", Env: "production", Kind: release.KindPromotion, PR: 7, WaitingOn: release.WaitHealth}}, Notices: []string{release.MissingStatuses}}, nil
+	return &inflight.Report{Rows: []release.Row{{App: "shop", Env: "production", Kind: release.KindPromotion, PR: 7, WaitingOn: release.WaitHealth}}, Notices: []string{release.MissingStatuses}}, nil
 }
 
 func TestInFlightEndpoint(t *testing.T) {
@@ -523,7 +523,7 @@ type fakeReleases struct {
 }
 
 func (f *fakeReleases) Plan(id string) (release.Plan, error) {
-	return release.Plan{Release: id, Confirm: "testing/sure"}, f.err
+	return release.Plan{Release: id, Confirm: "testing/shop"}, f.err
 }
 func (f *fakeReleases) Rollback(ctx context.Context, id string, req release.RollbackRequest, user string) (string, error) {
 	if f.during != nil {
@@ -535,7 +535,7 @@ func (f *fakeReleases) Rollback(ctx context.Context, id string, req release.Roll
 
 func (f *fakeReleases) Releases(applications []string) release.List {
 	f.asked = applications
-	return release.List{Env: "testing", Releases: []release.Release{{ID: "testing-sure-abc1234"}}, Notices: []string{}}
+	return release.List{Env: "testing", Releases: []release.Release{{ID: "testing-shop-abc1234"}}, Notices: []string{}}
 }
 func (f *fakeReleases) Activity(context.Context) release.Activity {
 	return release.Activity{List: release.List{Env: "testing", Notices: []string{"careful"}}, Queued: []release.Row{{PR: 7}}}
@@ -544,8 +544,8 @@ func (f *fakeReleases) Activity(context.Context) release.Activity {
 func TestReleasesEndpoints(t *testing.T) {
 	fr := &fakeReleases{}
 	s, _, _, _ := newServer(Options{Releases: fr, AuthHeader: "X-Forwarded-Email", AllowedUsers: []string{"me@example.com"}})
-	rec := do(s, "GET", "/api/releases?application=sure&application=sure-testing", "", authed)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"id":"testing-sure-abc1234"`) || strings.Join(fr.asked, ",") != "sure,sure-testing" {
+	rec := do(s, "GET", "/api/releases?application=shop&application=shop-testing", "", authed)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"id":"testing-shop-abc1234"`) || strings.Join(fr.asked, ",") != "shop,shop-testing" {
 		t.Fatalf("releases: %d %s, asked %v", rec.Code, rec.Body, fr.asked)
 	}
 	rec = do(s, "GET", "/api/activity", "", authed)
@@ -558,7 +558,7 @@ func TestReleasesEndpoints(t *testing.T) {
 	if rec := do(s, "GET", "/api/config", "", authed); !strings.Contains(rec.Body.String(), `"releases":true`) {
 		t.Fatalf("config = %s", rec.Body)
 	}
-	for _, path := range []string{"/api/releases?application=sure", "/api/activity"} {
+	for _, path := range []string{"/api/releases?application=shop", "/api/activity"} {
 		if rec := do(s, "GET", path, "", nil); rec.Code != http.StatusUnauthorized {
 			t.Fatalf("%s without identity: %d", path, rec.Code)
 		}
@@ -569,10 +569,10 @@ func TestReleasesEndpoints(t *testing.T) {
 }
 
 func TestReleaseRollback(t *testing.T) {
-	const path, body = "/api/releases/testing-sure-abc1234/rollback", `{"to":"testing-sure-0000001","data":true,"snapshot":"/backups/a.gz","confirm":"testing/sure"}`
+	const path, body = "/api/releases/testing-shop-abc1234/rollback", `{"to":"testing-shop-0000001","data":true,"snapshot":"/backups/a.gz","confirm":"testing/shop"}`
 	fr := &fakeReleases{}
 	s, _, _, logs := newServer(Options{Releases: fr, AuthHeader: "X-Forwarded-Email", ActionsEnabled: true})
-	if rec := do(s, "GET", path, "", authed); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"release":"testing-sure-abc1234"`) {
+	if rec := do(s, "GET", path, "", authed); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"release":"testing-shop-abc1234"`) {
 		t.Fatalf("plan: %d %s", rec.Code, rec.Body)
 	}
 	if rec := do(s, "GET", path, "", nil); rec.Code != http.StatusUnauthorized {
@@ -585,7 +585,7 @@ func TestReleaseRollback(t *testing.T) {
 		t.Fatalf("bad body: %d, rolled back %q", rec.Code, fr.rolled)
 	}
 	rec := do(s, "POST", path, body, authed)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Merged pull request #9") || fr.rolled != "testing-sure-abc1234 {To:testing-sure-0000001 Data:true Snapshot:/backups/a.gz Confirm:testing/sure} by me@example.com" {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Merged pull request #9") || fr.rolled != "testing-shop-abc1234 {To:testing-shop-0000001 Data:true Snapshot:/backups/a.gz Confirm:testing/shop} by me@example.com" {
 		t.Fatalf("rollback: %d %s, %q", rec.Code, rec.Body, fr.rolled)
 	}
 	if !strings.Contains(logs.String(), path) || !strings.Contains(logs.String(), "me@example.com") {
@@ -626,7 +626,7 @@ func TestARollbackOutlivesItsRequest(t *testing.T) {
 		}
 	}}
 	s, _, _, _ := newServer(Options{Releases: fr, AuthHeader: "X-Forwarded-Email", ActionsEnabled: true})
-	req := httptest.NewRequest("POST", "/api/releases/testing-sure-abc1234/rollback", strings.NewReader(`{}`)).WithContext(leave)
+	req := httptest.NewRequest("POST", "/api/releases/testing-shop-abc1234/rollback", strings.NewReader(`{}`)).WithContext(leave)
 	for k, v := range authed {
 		req.Header.Set(k, v)
 	}
@@ -638,7 +638,7 @@ func TestARollbackOutlivesItsRequest(t *testing.T) {
 
 func TestReleasesNotConfigured(t *testing.T) {
 	s, _, _, _ := newServer(Options{})
-	for _, path := range []string{"/api/releases?application=sure", "/api/activity"} {
+	for _, path := range []string{"/api/releases?application=shop", "/api/activity"} {
 		if rec := do(s, "GET", path, "", nil); rec.Code != http.StatusNotImplemented {
 			t.Fatalf("%s: %d, want 501", path, rec.Code)
 		}

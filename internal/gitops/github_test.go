@@ -215,10 +215,10 @@ func request() Request {
 
 func TestParseRepo(t *testing.T) {
 	for in, want := range map[string]string{
-		"https://github.com/fattyatom/homelab.git": "fattyatom/homelab",
-		"https://github.com/fattyatom/homelab":     "fattyatom/homelab",
-		"git@github.com:fattyatom/homelab.git":     "fattyatom/homelab",
-		"ssh://git@github.com/o/r.js.git":          "o/r.js",
+		"https://github.com/acme/infra.git": "acme/infra",
+		"https://github.com/acme/infra":     "acme/infra",
+		"git@github.com:acme/infra.git":     "acme/infra",
+		"ssh://git@github.com/o/r.js.git":   "o/r.js",
 	} {
 		o, r, ok := ParseRepo(in)
 		if !ok || o+"/"+r != want {
@@ -233,7 +233,7 @@ func TestParseRepo(t *testing.T) {
 	if err := Supported(Source{RepoURL: "https://github.com/o/r", Path: "../x"}); !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("path traversal: %v", err)
 	}
-	if got := BranchFor("Sure Testing", "abcdef123456"); got != "clusterdeck/rollback-sure-testing-abcdef1-to-" {
+	if got := BranchFor("Shop Testing", "abcdef123456"); got != "clusterdeck/rollback-shop-testing-abcdef1-to-" {
 		t.Fatalf("branch = %s", got)
 	}
 }
@@ -369,7 +369,7 @@ func TestRolledBackSince(t *testing.T) {
 	}
 	for _, msg := range []string{
 		"Roll back shopfront to abc",
-		"Roll back sure-testing to abc1234\n\nRestores apps/sure.\n\nClusterdeck-Rollback: sure-testing\n",
+		"Roll back shop-testing to abc1234\n\nRestores apps/shop.\n\nClusterdeck-Rollback: shop-testing\n",
 		"Roll back shop-testing to abc1234\n\nClusterdeck-Rollback: shop-testing\n",
 	} {
 		f.compare = map[string]any{"commits": []any{map[string]any{"sha": "x", "commit": map[string]any{"message": msg}}}}

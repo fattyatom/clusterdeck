@@ -97,11 +97,11 @@ test("releaseColumns has one column per environment with an Argo CD application"
 });
 
 test("an application without workloads still has a column per environment", () => {
-  const want = [["testing", ["borgmatic-testing"]], ["production", ["borgmatic"]]];
-  for (const name of ["borgmatic", "borgmatic-testing"]) {
+  const want = [["testing", ["archiver-testing"]], ["production", ["archiver"]]];
+  for (const name of ["archiver", "archiver-testing"]) {
     assert.deepEqual(unlistedColumns(name).map((c) => [c.id, c.applications]), want);
   }
-  assert.equal(unlistedColumns("borgmatic")[0].label, "Testing");
+  assert.equal(unlistedColumns("archiver")[0].label, "Testing");
   assert.deepEqual(unlistedColumns(undefined), []);
 });
 

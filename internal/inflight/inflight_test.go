@@ -62,7 +62,7 @@ func (f fakeArgo) ArgoApplications(context.Context) ([]kube.ArgoApplication, err
 	return f.apps, f.err
 }
 
-const repo = "/repos/fattyatom/homelab"
+const repo = "/repos/acme/infra"
 
 func footer(meta map[string]any) string {
 	raw, _ := json.Marshal(meta)
@@ -79,16 +79,16 @@ func labels(names ...string) []map[string]string {
 	return out
 }
 
-const kustPath = "infrastructure/argocd/manifests/webfinger/production/kustomization.yaml"
-const kustSource = "infrastructure/argocd/manifests/webfinger/testing/kustomization.yaml"
+const kustPath = "apps/search/production/kustomization.yaml"
+const kustSource = "apps/search/testing/kustomization.yaml"
 
 func baseAPI() *fakeAPI {
 	open := []map[string]any{
 		{
-			"number": 101, "title": "promote(pin): webfinger 1.2.3 → 1.2.4", "html_url": "https://github.com/fattyatom/homelab/pull/101",
+			"number": 101, "title": "promote(pin): search 1.2.3 → 1.2.4", "html_url": "https://github.com/acme/infra/pull/101",
 			"created_at": ts(now.Add(-30 * time.Minute)), "head": map[string]any{"sha": "head101"},
 			"labels": labels(release.LabelPromotion),
-			"body": footer(map[string]any{"repo": "ghcr.io/fattyatom/webfinger", "slug": "webfinger", "new_tag": "1.2.4", "old_tag": "1.2.3",
+			"body": footer(map[string]any{"repo": "ghcr.io/acme/search", "slug": "search", "new_tag": "1.2.4", "old_tag": "1.2.3",
 				"path": kustPath, "source": kustSource, "cls": "patch"}),
 		},
 		{
@@ -97,10 +97,10 @@ func baseAPI() *fakeAPI {
 	}
 	closed := []map[string]any{
 		{
-			"number": 90, "title": "promote(pin): sure", "merged_at": ts(now.Add(-20 * time.Minute)),
+			"number": 90, "title": "promote(pin): shop", "merged_at": ts(now.Add(-20 * time.Minute)),
 			"labels": labels(release.LabelPromotion),
-			"body": footer(map[string]any{"repo": "ghcr.io/we-promise/sure", "new_tag": "0.6.1", "old_tag": "0.6.0",
-				"path": "infrastructure/argocd/manifests/sure/production/kustomization.yaml"}),
+			"body": footer(map[string]any{"repo": "ghcr.io/acme/shop", "new_tag": "0.6.1", "old_tag": "0.6.0",
+				"path": "apps/shop/production/kustomization.yaml"}),
 		},
 		{
 			"number": 89, "title": "settled", "merged_at": ts(now.Add(-10 * time.Minute)),
@@ -159,7 +159,7 @@ func (r routedAPI) Get(ctx context.Context, p string, out any) error {
 
 func service(api *fakeAPI, argo release.ArgoLister) *Service {
 	return &Service{Argo: argo, Promotions: &release.Promotions{
-		GitHub: routedAPI{api}, Owner: "fattyatom", Repo: "homelab",
+		GitHub: routedAPI{api}, Owner: "acme", Repo: "infra",
 		Soak: time.Hour, Watch: time.Hour, Now: func() time.Time { return now },
 	}}
 }
@@ -176,7 +176,7 @@ func byPR(rows []release.Row) map[int]release.Row {
 
 func TestReportPromotionRow(t *testing.T) {
 	argo := fakeArgo{apps: []kube.ArgoApplication{
-		{Name: "webfinger", Sync: "Synced", Health: "Healthy", Revision: "abc1234567"},
+		{Name: "search", Sync: "Synced", Health: "Healthy", Revision: "abc1234567"},
 	}}
 	rep, err := service(baseAPI(), argo).Report(context.Background())
 	if err != nil {
@@ -190,7 +190,7 @@ func TestReportPromotionRow(t *testing.T) {
 	if _, ok := rows[102]; ok {
 		t.Fatal("an unlabelled pull request must not be listed")
 	}
-	if r.App != "webfinger" || r.Env != "production" || r.Kind != release.KindPromotion || r.From != "1.2.3" || r.To != "1.2.4" {
+	if r.App != "search" || r.Env != "production" || r.Kind != release.KindPromotion || r.From != "1.2.3" || r.To != "1.2.4" {
 		t.Fatalf("row = %+v", r)
 	}
 	if r.Health != "success" || r.CI != "success" {
@@ -199,7 +199,7 @@ func TestReportPromotionRow(t *testing.T) {
 	if r.SoakRemainingS == nil || *r.SoakRemainingS != 0 {
 		t.Fatalf("soak = %v: the bump 2h ago is past a 1h soak", r.SoakRemainingS)
 	}
-	if r.Argo == nil || r.Argo.Application != "webfinger" || r.Argo.Sync != "Synced" {
+	if r.Argo == nil || r.Argo.Application != "search" || r.Argo.Sync != "Synced" {
 		t.Fatalf("argo = %+v", r.Argo)
 	}
 	if r.WaitingOn != release.WaitMerge {
@@ -217,7 +217,7 @@ func TestReportWatchRows(t *testing.T) {
 	if !ok {
 		t.Fatalf("rows = %+v", rep.Rows)
 	}
-	if w.App != "sure" || w.WaitingOn != release.WaitWatch || w.WatchRemainingS == nil || *w.WatchRemainingS != 40*60 {
+	if w.App != "shop" || w.WaitingOn != release.WaitWatch || w.WatchRemainingS == nil || *w.WatchRemainingS != 40*60 {
 		t.Fatalf("watch row = %+v", w)
 	}
 	for _, n := range []int{89, 80, 79} {
@@ -230,23 +230,23 @@ func TestReportWatchRows(t *testing.T) {
 func TestReportNewestFirst(t *testing.T) {
 	changed := now.Add(-time.Minute)
 	argo := fakeArgo{apps: []kube.ArgoApplication{
-		{Name: "sure-testing", Sync: "OutOfSync", Health: "Healthy", Revision: "fedcba9876", Changed: &changed},
+		{Name: "shop-testing", Sync: "OutOfSync", Health: "Healthy", Revision: "fedcba9876", Changed: &changed},
 		{Name: "lan-routes", Sync: "Synced", Health: "Healthy"},
-		{Name: "nextexplorer", Sync: "Synced", Health: "Degraded"},
+		{Name: "photos", Sync: "Synced", Health: "Degraded"},
 	}}
 	rep, _ := service(baseAPI(), argo).Report(context.Background())
 	if len(rep.Rows) != 4 {
 		t.Fatalf("rows = %+v", rep.Rows)
 	}
 	first := rep.Rows[0]
-	if first.Kind != release.KindSync || first.App != "sure" || first.Env != "testing" || first.WaitingOn != release.WaitSync {
+	if first.Kind != release.KindSync || first.App != "shop" || first.Env != "testing" || first.WaitingOn != release.WaitSync {
 		t.Fatalf("first = %+v", first)
 	}
 	if rep.Rows[1].PR != 90 || rep.Rows[2].PR != 101 {
 		t.Fatalf("order = %d, %d", rep.Rows[1].PR, rep.Rows[2].PR)
 	}
 	last := rep.Rows[3]
-	if last.App != "nextexplorer" || last.Env != "production" || last.WaitingOn != release.WaitHealth || last.Since != nil {
+	if last.App != "photos" || last.Env != "production" || last.WaitingOn != release.WaitHealth || last.Since != nil {
 		t.Fatalf("last = %+v", last)
 	}
 }
@@ -290,7 +290,7 @@ func TestOnlyActionsMissingStillShowsHealth(t *testing.T) {
 func TestPullsForbiddenStillShowsArgo(t *testing.T) {
 	api := baseAPI()
 	api.forbidden = []string{repo + "/pulls"}
-	argo := fakeArgo{apps: []kube.ArgoApplication{{Name: "webfinger-testing", Sync: "OutOfSync"}}}
+	argo := fakeArgo{apps: []kube.ArgoApplication{{Name: "search-testing", Sync: "OutOfSync"}}}
 	rep, err := service(api, argo).Report(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -372,14 +372,14 @@ func TestMergedRollbackListedUntilArgoSettles(t *testing.T) {
 	api.responses["closed"] = []map[string]any{{
 		"number": 95, "title": "rollback(pin)", "merged_at": ts(now.Add(-2 * time.Minute)),
 		"labels": labels(release.LabelPromotion, release.LabelRollback),
-		"body":   footer(map[string]any{"repo": "r", "new_tag": "1", "path": "a/webfinger/production/k.yaml", "rollback": 90}),
+		"body":   footer(map[string]any{"repo": "r", "new_tag": "1", "path": "a/search/production/k.yaml", "rollback": 90}),
 	}}
-	syncing := fakeArgo{apps: []kube.ArgoApplication{{Name: "webfinger", Sync: "OutOfSync", Health: "Healthy"}}}
+	syncing := fakeArgo{apps: []kube.ArgoApplication{{Name: "search", Sync: "OutOfSync", Health: "Healthy"}}}
 	rep, _ := service(api, syncing).Report(context.Background())
 	if r, ok := byPR(rep.Rows)[95]; !ok || r.Kind != release.KindRollback || r.WaitingOn != release.WaitSync {
 		t.Fatalf("rows = %+v", rep.Rows)
 	}
-	settled := fakeArgo{apps: []kube.ArgoApplication{{Name: "webfinger", Sync: "Synced", Health: "Healthy"}}}
+	settled := fakeArgo{apps: []kube.ArgoApplication{{Name: "search", Sync: "Synced", Health: "Healthy"}}}
 	rep, _ = service(api, settled).Report(context.Background())
 	if _, ok := byPR(rep.Rows)[95]; ok {
 		t.Fatal("a settled rollback is no longer in flight")

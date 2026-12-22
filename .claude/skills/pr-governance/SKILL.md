@@ -27,7 +27,8 @@ If a gate is wrong, change it in its own PR with its test
 1. `./hack/test.sh` is green locally.
 2. Self-review `git diff origin/main...HEAD`:
    - no debug output, commented-out code, `.only`, `t.Skip`, or TODO without an issue
-   - no secrets, tokens, internal hostnames
+   - no secrets, tokens, internal hostnames, and nothing about a real installation,
+     in the PR title and body too (`CLAUDE.md`, "This repository is public")
    - no unrelated changes. Split them into another PR.
 3. Run the `code-review` skill on the diff (and `security-review` if you touched auth,
    actions, gitops or anything that writes to the cluster). Fix the findings

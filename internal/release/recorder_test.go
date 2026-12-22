@@ -63,15 +63,15 @@ func writes(cs *fake.Clientset) int {
 }
 
 func TestPassRecordsOnlyItsOwnEnvironment(t *testing.T) {
-	prod := sureTesting(ended("Succeeded", rev2, time.Minute), "Healthy")
-	prod.Name, prod.Source = "sure", nil
-	prod.Destination = "sure"
-	r, cs := recorder(&fakeArgo{apps: []kube.ArgoApplication{sureTesting(ended("Succeeded", rev1, time.Minute), "Healthy"), prod}}, nil)
+	prod := shopTesting(ended("Succeeded", rev2, time.Minute), "Healthy")
+	prod.Name, prod.Source = "shop", nil
+	prod.Destination = "shop"
+	r, cs := recorder(&fakeArgo{apps: []kube.ArgoApplication{shopTesting(ended("Succeeded", rev1, time.Minute), "Healthy"), prod}}, nil)
 	r.Pass(ctx)
-	if got := records(t, cs, ""); !slices.Equal(got, []string{"release-testing-sure-1111111"}) {
+	if got := records(t, cs, ""); !slices.Equal(got, []string{"release-testing-shop-1111111"}) {
 		t.Fatalf("records = %v", got)
 	}
-	cm, _ := cs.CoreV1().ConfigMaps("deck-testing").Get(ctx, "release-testing-sure-1111111", metav1.GetOptions{})
+	cm, _ := cs.CoreV1().ConfigMaps("deck-testing").Get(ctx, "release-testing-shop-1111111", metav1.GetOptions{})
 	if cm.Labels[RoleLabel] != RoleRelease || cm.Labels["app.kubernetes.io/instance"] != "" || len(cm.Annotations) != 0 {
 		t.Fatalf("labels = %v, annotations = %v; a record must not look like Argo CD's own", cm.Labels, cm.Annotations)
 	}
@@ -83,42 +83,42 @@ func TestPassRecordsOnlyItsOwnEnvironment(t *testing.T) {
 }
 
 func TestPassShowsThePeersReleasesWithoutWritingThem(t *testing.T) {
-	r, cs := recorder(&fakeArgo{apps: []kube.ArgoApplication{sureTesting(ended("Succeeded", rev1, time.Minute), "Healthy")}}, nil)
+	r, cs := recorder(&fakeArgo{apps: []kube.ArgoApplication{shopTesting(ended("Succeeded", rev1, time.Minute), "Healthy")}}, nil)
 	peer := rel(rev2, StateRollingOut, time.Hour, nil)
-	peer.ID, peer.Env, peer.Application = "production-sure-2222222", EnvProduction, "sure"
+	peer.ID, peer.Env, peer.Application = "production-shop-2222222", EnvProduction, "shop"
 	lying := rel(rev3, StateApplied, time.Hour, nil)
 	store := ConfigMaps{cs}
 	store.Save(ctx, "deck", peer, nil)
 	store.Save(ctx, "deck", lying, nil)
 	before := writes(cs)
 	r.Pass(ctx)
-	got := r.Releases([]string{"sure", "sure-testing"})
+	got := r.Releases([]string{"shop", "shop-testing"})
 	if len(got.Releases) != 2 || got.Releases[0].Env != EnvTesting || got.Releases[1].ID != peer.ID || got.Releases[1].State != StateRollingOut || got.Env != EnvTesting {
 		t.Fatalf("releases = %+v, want its own then the peer's production record, untouched", got.Releases)
 	}
 	if writes(cs) != before+1 {
 		t.Fatal("the peer's records must not be written")
 	}
-	if got := r.Releases([]string{"sure"}); len(got.Releases) != 1 {
+	if got := r.Releases([]string{"shop"}); len(got.Releases) != 1 {
 		t.Fatalf("releases of one application = %+v", got.Releases)
 	}
 }
 
 func TestPassSurvivesARestart(t *testing.T) {
-	argo := &fakeArgo{apps: []kube.ArgoApplication{sureTesting(running(rev1), "Healthy")}}
+	argo := &fakeArgo{apps: []kube.ArgoApplication{shopTesting(running(rev1), "Healthy")}}
 	r, cs := recorder(argo, nil)
 	r.Pass(ctx)
 	argo.apps[0].Operation = ended("Succeeded", rev1, time.Minute)
 	again := &Recorder{Argo: argo, Store: ConfigMaps{cs}, Env: EnvTesting, Namespace: "deck-testing", Now: r.Now}
 	again.Pass(ctx)
-	got := again.Releases([]string{"sure-testing"}).Releases
+	got := again.Releases([]string{"shop-testing"}).Releases
 	if len(got) != 1 || states(got[0]) != "rolling-out applied" {
 		t.Fatalf("releases = %+v, want the timeline to continue", got)
 	}
 }
 
 func TestPassKeepsWhatItCannotSave(t *testing.T) {
-	argo := &fakeArgo{apps: []kube.ArgoApplication{sureTesting(running(rev1), "Healthy")}}
+	argo := &fakeArgo{apps: []kube.ArgoApplication{shopTesting(running(rev1), "Healthy")}}
 	r, cs := recorder(argo, nil)
 	refuse := true
 	tries := 0
@@ -127,21 +127,21 @@ func TestPassKeepsWhatItCannotSave(t *testing.T) {
 		return refuse, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "configmaps"}, "x", errors.New("no"))
 	})
 	r.Pass(ctx)
-	got := r.Releases([]string{"sure-testing"})
+	got := r.Releases([]string{"shop-testing"})
 	if len(got.Releases) != 1 || !strings.Contains(strings.Join(got.Notices, " "), "records not saved") {
 		t.Fatalf("list = %+v, want the release and a notice", got)
 	}
 	argo.apps[0].Operation = ended("Succeeded", rev1, time.Minute)
 	refuse = false
 	r.Pass(ctx)
-	got = r.Releases([]string{"sure-testing"})
+	got = r.Releases([]string{"shop-testing"})
 	if len(got.Releases) != 1 || states(got.Releases[0]) != "rolling-out applied" || len(got.Notices) != 0 || len(records(t, cs, "deck-testing")) != 1 {
 		t.Fatalf("list = %+v, want the unsaved timeline continued and saved", got)
 	}
 }
 
 func TestPassStopsWritingAfterARefusal(t *testing.T) {
-	a, b := sureTesting(running(rev1), "Healthy"), sureTesting(running(rev2), "Healthy")
+	a, b := shopTesting(running(rev1), "Healthy"), shopTesting(running(rev2), "Healthy")
 	b.Name, b.Source = "web-testing", nil
 	r, cs := recorder(&fakeArgo{apps: []kube.ArgoApplication{a, b}}, nil)
 	tries := 0
@@ -156,7 +156,7 @@ func TestPassStopsWritingAfterARefusal(t *testing.T) {
 }
 
 func TestPassAConflictIsReadAgain(t *testing.T) {
-	argo := &fakeArgo{apps: []kube.ArgoApplication{sureTesting(running(rev1), "Healthy")}}
+	argo := &fakeArgo{apps: []kube.ArgoApplication{shopTesting(running(rev1), "Healthy")}}
 	r, cs := recorder(argo, nil)
 	r.Pass(ctx)
 	argo.apps[0].Operation = ended("Succeeded", rev1, time.Minute)
@@ -165,7 +165,7 @@ func TestPassAConflictIsReadAgain(t *testing.T) {
 		return conflict, nil, apierrors.NewConflict(schema.GroupResource{Resource: "configmaps"}, "x", errors.New("changed"))
 	})
 	r.Pass(ctx)
-	if len(r.unsaved) != 0 || len(r.Releases([]string{"sure-testing"}).Notices) != 0 {
+	if len(r.unsaved) != 0 || len(r.Releases([]string{"shop-testing"}).Notices) != 0 {
 		t.Fatal("a conflict means someone else wrote: read again, do not insist")
 	}
 	conflict = false
@@ -176,12 +176,12 @@ func TestPassAConflictIsReadAgain(t *testing.T) {
 }
 
 func TestPassKeepsTheViewWhenASourceFails(t *testing.T) {
-	argo := &fakeArgo{apps: []kube.ArgoApplication{sureTesting(running(rev1), "Healthy")}}
+	argo := &fakeArgo{apps: []kube.ArgoApplication{shopTesting(running(rev1), "Healthy")}}
 	r, cs := recorder(argo, nil)
 	r.Pass(ctx)
 	argo.err = errors.New("argo down")
 	r.Pass(ctx)
-	if got := r.Releases([]string{"sure-testing"}); len(got.Releases) != 1 || !strings.Contains(got.Notices[0], "argo down") {
+	if got := r.Releases([]string{"shop-testing"}); len(got.Releases) != 1 || !strings.Contains(got.Notices[0], "argo down") {
 		t.Fatalf("list = %+v", got)
 	}
 	argo.err = nil
@@ -189,25 +189,25 @@ func TestPassKeepsTheViewWhenASourceFails(t *testing.T) {
 		return a.GetNamespace() == "deck", nil, errors.New("peer down")
 	})
 	r.Pass(ctx)
-	if got := r.Releases([]string{"sure-testing"}); len(got.Releases) != 1 || !strings.Contains(got.Notices[0], "peer down") {
+	if got := r.Releases([]string{"shop-testing"}); len(got.Releases) != 1 || !strings.Contains(got.Notices[0], "peer down") {
 		t.Fatalf("list = %+v", got)
 	}
 	cs.PrependReactor("list", "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) { return true, nil, errors.New("api down") })
 	r.Pass(ctx)
-	if got := r.Releases([]string{"sure-testing"}); len(got.Releases) != 1 || !strings.Contains(got.Notices[0], "api down") {
+	if got := r.Releases([]string{"shop-testing"}); len(got.Releases) != 1 || !strings.Contains(got.Notices[0], "api down") {
 		t.Fatalf("list = %+v", got)
 	}
 }
 
 func TestPassFoldsASyncThatChangedNothing(t *testing.T) {
-	api := &commitsAPI{byPath: map[string]any{sureDir + "/testing": gitCommit("c1", 5*time.Hour, "me")}}
-	argo := &fakeArgo{apps: []kube.ArgoApplication{sureTesting(ended("Succeeded", rev1, time.Hour), "Healthy")}}
+	api := &commitsAPI{byPath: map[string]any{shopDir + "/testing": gitCommit("c1", 5*time.Hour, "me")}}
+	argo := &fakeArgo{apps: []kube.ArgoApplication{shopTesting(ended("Succeeded", rev1, time.Hour), "Healthy")}}
 	r, cs := recorder(argo, api)
 	r.Pass(ctx)
 	argo.apps[0].Operation = ended("Succeeded", rev2, time.Minute)
 	r.Pass(ctx)
 	r.Pass(ctx)
-	got := r.Releases([]string{"sure-testing"}).Releases
+	got := r.Releases([]string{"shop-testing"}).Releases
 	if len(got) != 1 || got[0].Revision != rev1 || states(got[0]) != "merged rolling-out applied synced-again" {
 		t.Fatalf("releases = %+v, want one that notes the second sync", got)
 	}
@@ -217,7 +217,7 @@ func TestPassFoldsASyncThatChangedNothing(t *testing.T) {
 }
 
 func TestPassDoesNotRewriteAFailedReleaseWithoutImages(t *testing.T) {
-	a := sureTesting(ended("Succeeded", rev1, time.Minute), "Degraded")
+	a := shopTesting(ended("Succeeded", rev1, time.Minute), "Degraded")
 	a.Images = []string{}
 	r, cs := recorder(&fakeArgo{apps: []kube.ArgoApplication{a}}, nil)
 	r.Pass(ctx)
@@ -236,13 +236,13 @@ func TestPassDeletesWhatExpired(t *testing.T) {
 	}
 	r.Pass(ctx)
 	got := records(t, cs, "deck-testing")
-	if len(got) != KeepPerApp || slices.Contains(got, "release-testing-sure-aaaaa") {
+	if len(got) != KeepPerApp || slices.Contains(got, "release-testing-shop-aaaaa") {
 		t.Fatalf("records = %v, want the oldest gone", got)
 	}
 }
 
 func TestLookupsAreBoundedAndRetriedLater(t *testing.T) {
-	a := sureTesting(ended("Succeeded", rev1, time.Minute), "Healthy")
+	a := shopTesting(ended("Succeeded", rev1, time.Minute), "Healthy")
 	for i := range lookupsPerPass + 2 {
 		a.History = append(a.History, kube.SyncRecord{Revision: strings.Repeat(string(rune('a'+i)), 12), DeployedAt: before(time.Duration(i+1) * time.Hour)})
 	}
@@ -266,9 +266,9 @@ func TestLookupsAreBoundedAndRetriedLater(t *testing.T) {
 }
 
 func TestLookupFailureIsANotice(t *testing.T) {
-	r, _ := recorder(&fakeArgo{apps: []kube.ArgoApplication{sureTesting(running(rev1), "Healthy")}}, &commitsAPI{fail: "/commits"})
+	r, _ := recorder(&fakeArgo{apps: []kube.ArgoApplication{shopTesting(running(rev1), "Healthy")}}, &commitsAPI{fail: "/commits"})
 	r.Pass(ctx)
-	if got := r.Releases([]string{"sure-testing"}); len(got.Releases) != 1 || len(got.Notices) != 1 || !strings.Contains(got.Notices[0], "who merged") {
+	if got := r.Releases([]string{"shop-testing"}); len(got.Releases) != 1 || len(got.Notices) != 1 || !strings.Contains(got.Notices[0], "who merged") {
 		t.Fatalf("list = %+v", got)
 	}
 }
@@ -325,11 +325,11 @@ func TestStoreSkipsWhatItCannotRead(t *testing.T) {
 }
 
 func TestRunRecordsUntilStopped(t *testing.T) {
-	r, _ := recorder(&fakeArgo{apps: []kube.ArgoApplication{sureTesting(running(rev1), "Healthy")}}, nil)
+	r, _ := recorder(&fakeArgo{apps: []kube.ArgoApplication{shopTesting(running(rev1), "Healthy")}}, nil)
 	stopped, cancel := context.WithCancel(ctx)
 	cancel()
 	r.Run(stopped, time.Hour)
-	if len(r.Releases([]string{"sure-testing"}).Releases) != 1 {
+	if len(r.Releases([]string{"shop-testing"}).Releases) != 1 {
 		t.Fatal("Run must record at once, not after the first interval")
 	}
 }

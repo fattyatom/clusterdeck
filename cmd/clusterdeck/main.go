@@ -129,8 +129,12 @@ func run(logger *slog.Logger) error {
 			Env: cfg.ReleasesEnv, Namespace: cfg.ReleasesNamespace, PeerNamespace: cfg.ReleasesPeerNamespace, Logger: logger,
 		}
 		if promotions != nil {
-			repo := &verify.Repo{GitHub: github, Owner: promotions.Owner, Name: promotions.Repo, Branch: cfg.InFlightBranch}
-			recorder.Checker = &verify.Checker{Health: health, Policies: &verify.CachedPolicy{Source: repo}, Commits: repo}
+			repo := &verify.Repo{GitHub: github, Owner: promotions.Owner, Name: promotions.Repo, Branch: cfg.InFlightBranch, PolicyPath: cfg.HealthPolicyPath}
+			checker := &verify.Checker{Health: health, Commits: repo}
+			if cfg.HealthPolicyPath != "" {
+				checker.Policies = &verify.CachedPolicy{Source: repo}
+			}
+			recorder.Checker = checker
 			recorder.Workloads, recorder.Statuses, recorder.PublicURL = cluster, github, cfg.PublicURL()
 			recorder.Cluster, recorder.Git = cluster, github
 		}

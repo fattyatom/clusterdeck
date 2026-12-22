@@ -33,7 +33,7 @@ func TestValidation(t *testing.T) {
 		"oidc and header":              {"AUTH_HEADER": "X-User", "OIDC_ISSUER_URL": "https://id", "OIDC_CLIENT_ID": "c", "OIDC_CLIENT_SECRET": "s", "OIDC_REDIRECT_URL": "https://d/auth/callback"},
 		"short session secret":         {"SESSION_SECRET": "short"},
 		"session ttl too short":        {"SESSION_TTL": "1m"},
-		"inflight repo not owner/name": {"INFLIGHT_REPO": "homelab", "GITHUB_TOKEN": "t"},
+		"inflight repo not owner/name": {"INFLIGHT_REPO": "infra", "GITHUB_TOKEN": "t"},
 		"bad soak":                     {"SOAK_SECONDS": "1h"},
 		"negative watch":               {"WATCH_SECONDS": "-1"},
 		"doco-cd url without scheme":   {"DOCO_CD_URL": "doco:8080", "DOCO_CD_API_KEY": "k"},
@@ -106,15 +106,28 @@ func TestGitHubAppNeedsIDAndKeyTogether(t *testing.T) {
 }
 
 func TestInFlight(t *testing.T) {
-	c, err := FromEnv(env(map[string]string{"INFLIGHT_REPO": "fattyatom/homelab", "GITHUB_TOKEN": "t", "SOAK_SECONDS": "1800"}))
+	c, err := FromEnv(env(map[string]string{"INFLIGHT_REPO": "acme/infra", "GITHUB_TOKEN": "t", "SOAK_SECONDS": "1800"}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := FromEnv(env(map[string]string{"INFLIGHT_REPO": "o/r"})); err != nil {
 		t.Fatalf("INFLIGHT_REPO without GitHub credentials must not stop the start: %v", err)
 	}
-	if c.InFlightRepo != "fattyatom/homelab" || c.InFlightBranch != "main" || c.SoakSeconds != 1800 || c.WatchSeconds != 3600 {
+	if c.InFlightRepo != "acme/infra" || c.InFlightBranch != "main" || c.SoakSeconds != 1800 || c.WatchSeconds != 3600 {
 		t.Fatalf("config = %+v", c)
+	}
+}
+
+func TestHealthPolicyPath(t *testing.T) {
+	for in, want := range map[string]string{"": "", "policy.json": "policy.json", " health/policy.json ": "health/policy.json"} {
+		if c, err := FromEnv(env(map[string]string{"HEALTH_POLICY_PATH": in})); err != nil || c.HealthPolicyPath != want {
+			t.Errorf("HEALTH_POLICY_PATH=%q: config = %+v, %v, want path %q", in, c, err, want)
+		}
+	}
+	for _, bad := range []string{"/health/policy.json", "../policy.json", "a/../b.json", "a//b.json", "a/", ".", "p.json?ref=x", "p.json#x", "a%2Fb.json"} {
+		if _, err := FromEnv(env(map[string]string{"HEALTH_POLICY_PATH": bad})); err == nil {
+			t.Errorf("HEALTH_POLICY_PATH=%q must be rejected", bad)
+		}
 	}
 }
 

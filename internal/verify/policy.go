@@ -9,8 +9,6 @@ import (
 	"strings"
 )
 
-const k3sRoot = "infrastructure/argocd/manifests/"
-
 const DefaultErrorFilter = "severity_text IN ('ERROR', 'FATAL') OR body REGEXP ' (ERR|FTL|PNC) '"
 
 var ErrContract = errors.New("policy.json contract cannot be used")
@@ -65,17 +63,12 @@ func (c Contract) MonitorName(env string) (string, error) {
 }
 
 func (c Contract) ArgoApplication(env string) (string, error) {
-	if !onK3s(c.App) {
-		return "", nil
-	}
 	template := c.Argo
 	if template == "" {
 		template = "{app}-{env}"
 	}
 	return render(template, c.App, env)
 }
-
-func onK3s(app string) bool { return strings.HasPrefix(app, k3sRoot) }
 
 var dashes = regexp.MustCompile(`-{2,}`)
 

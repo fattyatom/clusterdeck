@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	k3sApp    = "infrastructure/argocd/manifests/demo"
-	dockerApp = "dokploy/cloud/demo"
+	k3sApp    = "apps/demo"
+	dockerApp = "compose/demo"
 	newPod    = "11111111-2222-3333-4444-555555555555"
 	oldPod    = "66666666-7777-8888-9999-000000000000"
 	proof     = "body CONTAINS 'run completed'"
@@ -205,8 +205,8 @@ func TestRollout(t *testing.T) {
 		{name: "commit comparison fails at the deadline", edit: func(r *Release) { r.Argo.Revision = later }, commits: fakeCommits{err: errDown}, now: late, want: Unverifiable, reason: "could not tell"},
 		{name: "a missing start time is never a failure", edit: func(r *Release) { r.StartedAt, r.Workloads = time.Time{}, workload(PhaseFailed) }, now: late, want: Unverifiable, reason: "start time"},
 
-		{name: "docker needs no Argo CD", edit: func(r *Release) { r.App, r.Argo = dockerApp, nil }, now: early, want: Verifying},
-		{name: "docker without containers at the deadline", edit: func(r *Release) { r.App, r.Argo, r.Workloads = dockerApp, nil, nil }, now: late, want: Unverifiable, reason: "no containers"},
+		{name: "docker needs no Argo CD", edit: func(r *Release) { r.App, r.Compose, r.Argo = dockerApp, true, nil }, now: early, want: Verifying},
+		{name: "docker without containers at the deadline", edit: func(r *Release) { r.App, r.Compose, r.Argo, r.Workloads = dockerApp, true, nil, nil }, now: late, want: Unverifiable, reason: "no containers"},
 		{name: "a k3s app may have only CronJobs", edit: func(r *Release) { r.Workloads = nil }, now: early, want: Verifying},
 		{name: "unknown environment", edit: func(r *Release) { r.Env = "staging' OR 'a'='a" }, now: early, want: Unverifiable, reason: "environment"},
 	} {

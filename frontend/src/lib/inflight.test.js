@@ -41,7 +41,7 @@ test("stateTone maps gate states", () => {
 
 test("rowKey is unique per pull request or per app sync", () => {
   assert.equal(rowKey({ pr: 7 }), "pr-7");
-  assert.equal(rowKey({ kind: "sync", app: "sure", env: "testing" }), "sync-sure-testing");
+  assert.equal(rowKey({ kind: "sync", app: "shop", env: "testing" }), "sync-shop-testing");
 });
 
 const A = "sha256:f736285a1c0e9b4d7e3f2a6c8b5d1e0f9a7c3b2e4d6f8a0c1b3e5d7f9a2c4e6b8";

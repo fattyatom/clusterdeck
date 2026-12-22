@@ -19,10 +19,10 @@ const (
 
 func before(d time.Duration) *time.Time { t := now.Add(-d); return &t }
 
-func sureTesting(op *kube.ArgoOperation, health string) kube.ArgoApplication {
+func shopTesting(op *kube.ArgoOperation, health string) kube.ArgoApplication {
 	return kube.ArgoApplication{
-		Name: "sure-testing", Destination: "sure-testing", Health: health, Images: []string{"sure:2"}, Operation: op,
-		Source: &gitops.Source{RepoURL: "https://github.com/fattyatom/homelab.git", Path: "infrastructure/argocd/manifests/sure/testing"},
+		Name: "shop-testing", Destination: "shop-testing", Health: health, Images: []string{"shop:2"}, Operation: op,
+		Source: &gitops.Source{RepoURL: "https://github.com/acme/infra.git", Path: "apps/shop/testing"},
 	}
 }
 
@@ -43,7 +43,7 @@ func states(r Release) string {
 }
 
 func rel(rev string, state State, ago time.Duration, m *Merge) Release {
-	return Release{ID: ID(EnvTesting, "sure", rev), Env: EnvTesting, App: "sure", Application: "sure-testing", Revision: rev,
+	return Release{ID: ID(EnvTesting, "shop", rev), Env: EnvTesting, App: "shop", Application: "shop-testing", Revision: rev,
 		State: state, StartedAt: *before(ago), LastSyncAt: *before(ago), UpdatedAt: *before(ago),
 		Events: []Event{{At: *before(ago), State: string(state), Actor: ActorArgo}}, Merged: m}
 }
@@ -55,9 +55,9 @@ func TestIdentify(t *testing.T) {
 		in       kube.ArgoApplication
 		app, env string
 	}{
-		{"from the folder", kube.ArgoApplication{Name: "x", Source: src("manifests/sure/testing")}, "sure", "testing"},
-		{"production folder", kube.ArgoApplication{Name: "sure", Source: src("manifests/sure/production")}, "sure", "production"},
-		{"name suffix", kube.ArgoApplication{Name: "immich-testing"}, "immich", "testing"},
+		{"from the folder", kube.ArgoApplication{Name: "x", Source: src("manifests/shop/testing")}, "shop", "testing"},
+		{"production folder", kube.ArgoApplication{Name: "shop", Source: src("manifests/shop/production")}, "shop", "production"},
+		{"name suffix", kube.ArgoApplication{Name: "blog-testing"}, "blog", "testing"},
 		{"namespace suffix", kube.ArgoApplication{Name: "deck-testing-actions", Destination: "deck-testing", Source: src("manifests/deck/testing-actions")}, "deck-testing-actions", "testing"},
 		{"platform app", kube.ArgoApplication{Name: "cert-manager", Destination: "cert-manager"}, "cert-manager", "production"},
 	} {
@@ -69,7 +69,7 @@ func TestIdentify(t *testing.T) {
 
 func TestIDIsAConfigMapName(t *testing.T) {
 	for in, want := range map[[3]string]string{
-		{"testing", "sure", rev1}:                "testing-sure-1111111",
+		{"testing", "shop", rev1}:                "testing-shop-1111111",
 		{"production", "Cert_Manager", "v1.2+3"}: "production-cert-manager-v1.2-3",
 	} {
 		if got := ID(in[0], in[1], in[2]); got != want {
@@ -106,12 +106,12 @@ func TestObserveFirstSyncOfARevision(t *testing.T) {
 		{"progressing too long", ended("Succeeded", rev2, RolloutTimeout+time.Second), "Progressing", StateFailed, "10 minutes"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := Observe(sureTesting(tc.op, tc.health), []Release{rel(rev1, StateApplied, time.Hour, nil)}, now)
+			got := Observe(shopTesting(tc.op, tc.health), []Release{rel(rev1, StateApplied, time.Hour, nil)}, now)
 			if len(got) != 2 {
 				t.Fatalf("releases = %+v, want the old one and a new one", got)
 			}
 			r := got[1]
-			if r.ID != "testing-sure-2222222" || r.State != tc.want || !strings.Contains(r.Message, tc.msg) {
+			if r.ID != "testing-shop-2222222" || r.State != tc.want || !strings.Contains(r.Message, tc.msg) {
 				t.Fatalf("release = %s %s %q, want %s %q", r.ID, r.State, r.Message, tc.want, tc.msg)
 			}
 			if r.Events[0].State != string(StateRollingOut) || !r.Events[0].At.Equal(*tc.op.StartedAt) {
@@ -122,35 +122,35 @@ func TestObserveFirstSyncOfARevision(t *testing.T) {
 }
 
 func TestObserveDatesASyncItDidNotWatch(t *testing.T) {
-	got := Observe(sureTesting(ended("Succeeded", rev1, 72*time.Hour), "Healthy"), nil, now)[0]
+	got := Observe(shopTesting(ended("Succeeded", rev1, 72*time.Hour), "Healthy"), nil, now)[0]
 	if e := got.Events[1]; !e.At.Equal(*before(72 * time.Hour)) || got.UpdatedAt.After(e.At) {
 		t.Fatalf("applied at %s, want when the sync ended and not the time of the first look", e.At)
 	}
 }
 
 func TestObserveKeepsImagesOfWhatRan(t *testing.T) {
-	r := Observe(sureTesting(ended("Succeeded", rev1, time.Minute), "Healthy"), nil, now)[0]
-	if !reflect.DeepEqual(r.Images, []string{"sure:2"}) {
+	r := Observe(shopTesting(ended("Succeeded", rev1, time.Minute), "Healthy"), nil, now)[0]
+	if !reflect.DeepEqual(r.Images, []string{"shop:2"}) {
 		t.Fatalf("images = %v", r.Images)
 	}
-	if r := Observe(sureTesting(running(rev1), "Healthy"), nil, now)[0]; r.Images != nil {
+	if r := Observe(shopTesting(running(rev1), "Healthy"), nil, now)[0]; r.Images != nil {
 		t.Fatalf("images = %v while the old version still runs", r.Images)
 	}
 }
 
 func TestObserveFollowsRetriesThenBlocks(t *testing.T) {
 	op := running(rev1)
-	list := Observe(sureTesting(op, "Healthy"), nil, now)
+	list := Observe(shopTesting(op, "Healthy"), nil, now)
 	for n := int64(1); n <= 2; n++ {
 		op.RetryCount = n
-		list = Observe(sureTesting(op, "Healthy"), list, now)
-		list = Observe(sureTesting(op, "Healthy"), list, now)
+		list = Observe(shopTesting(op, "Healthy"), list, now)
+		list = Observe(shopTesting(op, "Healthy"), list, now)
 	}
 	if r := list[0]; states(r) != "rolling-out retrying retrying" || *r.Retry != (Retry{2, 10}) {
 		t.Fatalf("events = %s, retry = %+v; want one event per attempt", states(r), r.Retry)
 	}
 	op.Phase, op.FinishedAt = "Failed", &now
-	list = Observe(sureTesting(op, "Healthy"), list, now)
+	list = Observe(shopTesting(op, "Healthy"), list, now)
 	if len(list) != 1 || list[0].State != StateBlocked {
 		t.Fatalf("releases = %+v, want one, blocked", list)
 	}
@@ -158,12 +158,12 @@ func TestObserveFollowsRetriesThenBlocks(t *testing.T) {
 
 func TestObserveRecoversAFailedRelease(t *testing.T) {
 	op := ended("Succeeded", rev1, time.Minute)
-	list := Observe(sureTesting(op, "Degraded"), nil, now)
-	list = Observe(sureTesting(op, "Healthy"), list, now)
+	list := Observe(shopTesting(op, "Degraded"), nil, now)
+	list = Observe(shopTesting(op, "Healthy"), list, now)
 	if states(list[0]) != "rolling-out failed applied" {
 		t.Fatalf("events = %s", states(list[0]))
 	}
-	list = Observe(sureTesting(op, "Degraded"), list, now)
+	list = Observe(shopTesting(op, "Degraded"), list, now)
 	if list[0].State != StateApplied {
 		t.Fatalf("state = %s: a crash after the release settled is not the release's", list[0].State)
 	}
@@ -185,8 +185,8 @@ func TestObserveSyncAgainAtTheSameRevision(t *testing.T) {
 		{"failing", ended("Failed", rev1, time.Minute), StateBlocked, "applied blocked"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := Observe(sureTesting(tc.op, "Healthy"), known, now)
-			got = Observe(sureTesting(tc.op, "Healthy"), got, now)
+			got := Observe(shopTesting(tc.op, "Healthy"), known, now)
+			got = Observe(shopTesting(tc.op, "Healthy"), got, now)
 			if len(got) != 1 || got[0].State != tc.want || states(got[0]) != tc.evs {
 				t.Fatalf("releases = %+v, want one %s with events %q", got, tc.want, tc.evs)
 			}
@@ -199,14 +199,14 @@ func TestObserveSyncAgainAtTheSameRevision(t *testing.T) {
 
 func TestObserveGoingBackToAnOlderRevisionMakesItCurrent(t *testing.T) {
 	known := []Release{rel(rev1, StateSuperseded, 2*time.Hour, nil), rel(rev2, StateApplied, time.Hour, nil)}
-	got := Observe(sureTesting(ended("Succeeded", rev1, time.Minute), "Healthy"), known, now)
+	got := Observe(shopTesting(ended("Succeeded", rev1, time.Minute), "Healthy"), known, now)
 	if len(got) != 2 || got[1].Revision != rev1 || got[1].State != StateApplied {
 		t.Fatalf("releases = %+v, want %s last and applied", got, rev1)
 	}
 }
 
 func TestObserveReadsSyncsItMissed(t *testing.T) {
-	a := sureTesting(ended("Succeeded", rev3, time.Minute), "Healthy")
+	a := shopTesting(ended("Succeeded", rev3, time.Minute), "Healthy")
 	a.History = []kube.SyncRecord{{Revision: rev3, DeployedAt: before(time.Minute)}, {Revision: rev2, DeployedAt: before(time.Hour)}, {Revision: rev1, DeployedAt: before(5 * time.Hour)}, {Revision: ""}}
 	got := Observe(a, nil, now)
 	if len(got) != 3 || got[0].Revision != rev1 || got[1].Revision != rev2 || got[2].Revision != rev3 {
@@ -219,11 +219,11 @@ func TestObserveReadsSyncsItMissed(t *testing.T) {
 }
 
 func TestObserveWithoutAnOperation(t *testing.T) {
-	if got := Observe(sureTesting(nil, "Healthy"), nil, now); len(got) != 0 {
+	if got := Observe(shopTesting(nil, "Healthy"), nil, now); len(got) != 0 {
 		t.Fatalf("releases = %+v", got)
 	}
 	old := ended("Succeeded", rev1, 3*time.Hour)
-	if got := Observe(sureTesting(old, "Healthy"), []Release{rel(rev2, StateApplied, time.Hour, nil)}, now); len(got) != 1 {
+	if got := Observe(shopTesting(old, "Healthy"), []Release{rel(rev2, StateApplied, time.Hour, nil)}, now); len(got) != 1 {
 		t.Fatalf("releases = %+v: an operation older than the newest record is not new", got)
 	}
 }
@@ -283,8 +283,8 @@ func TestSettleMarksWhatARollbackReverted(t *testing.T) {
 
 func TestAttributePutsTheMergeFirst(t *testing.T) {
 	r := rel(rev1, StateApplied, time.Hour, nil)
-	r.Attribute(Merge{SHA: "c1", PR: 7, Title: "bump sure", By: "me", At: *before(2 * time.Hour)})
-	if states(r) != "merged applied" || r.Events[0].Detail != "#7 bump sure" || r.Events[0].Actor != "me" || r.Merged.PR != 7 {
+	r.Attribute(Merge{SHA: "c1", PR: 7, Title: "bump shop", By: "me", At: *before(2 * time.Hour)})
+	if states(r) != "merged applied" || r.Events[0].Detail != "#7 bump shop" || r.Events[0].Actor != "me" || r.Merged.PR != 7 {
 		t.Fatalf("release = %+v", r)
 	}
 }

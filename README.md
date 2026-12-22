@@ -350,10 +350,12 @@ Argo CD's sync history.
 
 ### Health checks
 
-With `INFLIGHT_REPO` and GitHub credentials, an applied release of that
-repository is watched for 15 minutes in testing or 30 in production, using the
-per-app rules in its `docker/pin-promoter/policy.json`: error lines in SigNoz,
-the Uptime Kuma monitor, a successful run for scheduled jobs, and the workloads.
+With `INFLIGHT_REPO`, GitHub credentials and `HEALTH_POLICY_PATH`, an applied
+release of that repository is watched for 15 minutes in testing or 30 in
+production, using the per-app rules in the `policy.json` at that path: error
+lines in SigNoz, the Uptime Kuma monitor, a successful run for scheduled jobs,
+and the workloads. Each app is keyed by the folder above its `testing/` and
+`production/` folders. Without `HEALTH_POLICY_PATH` no release can be verified.
 A release applied more than an hour before clusterdeck first saw it is not checked.
 
 | Shown as | Meaning | Commit status |
@@ -465,6 +467,7 @@ The binary reads environment variables; the chart sets them from values.
 | `DOCO_CD_URL`, `DOCO_CD_API_KEY` | empty: no Docker tab. The address without `/v1/api`, and a key ([permissions](#docker-apps)). With only one of them the tab stays off and a warning is logged |
 | `RELEASES_ENV` | empty: releases are not recorded; `testing` or `production` |
 | `RELEASES_NAMESPACE`, `RELEASES_PEER_NAMESPACE` | empty; where records are kept (needed with `RELEASES_ENV`), and where the other environment's clusterdeck keeps its own |
+| `HEALTH_POLICY_PATH` | empty: releases can't be verified; the path of the `policy.json` with the [health rules](#health-checks) in `INFLIGHT_REPO`, e.g. `health/policy.json` |
 | `SOAK_SECONDS`, `WATCH_SECONDS` | `3600`, `3600`; match the promoter's |
 | `HIDE_NAMESPACES` | `kube-system,kube-public,kube-node-lease` (Apps tab only) |
 | `BACKUP_SELECTOR`, `RESTORE_CHECK_SELECTOR`, `RESTORE_TEMPLATE_SELECTOR` | `clusterdeck.io/role=...` |

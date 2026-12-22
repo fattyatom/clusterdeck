@@ -20,7 +20,7 @@ function envRank(id) {
 }
 
 // envFor places an app in an environment. A namespace suffix names it directly
-// ("sure-testing" is testing). An unsuffixed namespace is production when the
+// ("shop-testing" is testing). An unsuffixed namespace is production when the
 // same application also runs in a suffixed one, and platform otherwise
 // (argocd, cert-manager, ...), since those have no environments at all.
 export function envFor(app, groupsWithEnvs) {
