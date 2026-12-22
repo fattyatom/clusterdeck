@@ -36,6 +36,7 @@ spec:
             - {name: CLUSTER_NAME, value: {{ .Values.clusterName | quote }}}
             - {name: AUTH_HEADER, value: {{ .Values.auth.header | quote }}}
             - {name: AUTH_ALLOWED_USERS, value: {{ join "," .Values.auth.allowedUsers | quote }}}
+            - {name: AUTH_VIEW_ONLY_USERS, value: {{ join "," .Values.auth.viewOnlyUsers | quote }}}
             {{- with .Values.auth.oidc }}
             {{- if .issuerURL }}
             - {name: OIDC_ISSUER_URL, value: {{ .issuerURL | quote }}}

@@ -8,6 +8,8 @@ clusterName: cluster
 auth:
   header: ""
   allowedUsers: []
+  # May sign in and see everything, logs included, but run no action. Wins over allowedUsers.
+  viewOnlyUsers: []
   oidc:
     issuerURL: ""
     clientID: ""

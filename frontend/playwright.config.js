@@ -1,10 +1,11 @@
 // End-to-end tests: the real built UI against hack/demo (a fake cluster that
-// runs the real server code). One demo process serves two ports: one with
-// actions on, one read-only. See .claude/skills/e2e/SKILL.md.
+// runs the real server code). One demo process serves three ports: one with
+// actions on, one read-only, one with actions on for a view-only user. See .claude/skills/e2e/SKILL.md.
 import { defineConfig, devices } from "@playwright/test";
 
 const port = Number(process.env.E2E_PORT || 18099);
 const readonlyPort = port + 1;
+const viewonlyPort = port + 2;
 const ci = !!process.env.CI;
 
 export default defineConfig({
@@ -25,10 +26,11 @@ export default defineConfig({
   projects: [
     { name: "actions", testIgnore: /readonly\.spec\.js/, use: { baseURL: `http://127.0.0.1:${port}` } },
     { name: "readonly", testMatch: /readonly\.spec\.js/, use: { baseURL: `http://127.0.0.1:${readonlyPort}` } },
+    { name: "viewonly", testMatch: /readonly\.spec\.js/, use: { baseURL: `http://127.0.0.1:${viewonlyPort}` } },
   ],
   webServer: {
     command: "npm run build --silent && go run ../hack/demo",
-    env: { LISTEN_ADDR: `127.0.0.1:${port}`, READONLY_LISTEN_ADDR: `127.0.0.1:${readonlyPort}` },
+    env: { LISTEN_ADDR: `127.0.0.1:${port}`, READONLY_LISTEN_ADDR: `127.0.0.1:${readonlyPort}`, VIEWONLY_LISTEN_ADDR: `127.0.0.1:${viewonlyPort}` },
     url: `http://127.0.0.1:${readonlyPort}/healthz`,
     reuseExistingServer: false,
     timeout: 180_000,

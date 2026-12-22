@@ -89,6 +89,20 @@ actions:
   namespaces: [shop, photos]
 ```
 
+### View-only users
+
+`auth.viewOnlyUsers` lists users who may sign in and see everything, pod logs
+included, but run no action: the page offers none and the server refuses them.
+They don't need to be in `allowedUsers`, and a user on both lists is view-only.
+The list restricts nobody else: with `allowedUsers` empty, everyone the
+provider lets in can still act.
+
+```yaml
+auth:
+  allowedUsers: [you@example.com]
+  viewOnlyUsers: [monitor@example.com]
+```
+
 ## Labels (the whole contract)
 
 | Object | Label | Optional annotations |
@@ -458,6 +472,7 @@ The binary reads environment variables; the chart sets them from values.
 | `CLUSTER_NAME` | `cluster` |
 | `KUBECONFIG` | in-cluster config |
 | `AUTH_HEADER`, `AUTH_ALLOWED_USERS` | empty: anonymous, read-only |
+| `AUTH_VIEW_ONLY_USERS` | empty; users who may sign in and look but run no action ([view-only users](#view-only-users)) |
 | `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URL` | empty: no login; all four or none, and not with `AUTH_HEADER` |
 | `OIDC_USER_CLAIM`, `OIDC_SCOPES` | `email`, `openid,email,profile` |
 | `SESSION_SECRET`, `SESSION_TTL`, `SESSION_MAX_AGE` | random per start, `168h` idle, `720h` absolute (at least `SESSION_TTL`) |

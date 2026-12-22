@@ -54,6 +54,7 @@ func TestFullConfig(t *testing.T) {
 		"ACTIONS_ENABLED":       "true",
 		"AUTH_HEADER":           "X-Forwarded-Email",
 		"AUTH_ALLOWED_USERS":    " a@x.io, b@x.io ,",
+		"AUTH_VIEW_ONLY_USERS":  " c@x.io, d@x.io ,",
 		"METRICS_PROVIDER":      "signoz",
 		"SIGNOZ_URL":            "http://signoz",
 		"SIGNOZ_API_KEY":        "k",
@@ -69,6 +70,9 @@ func TestFullConfig(t *testing.T) {
 	}
 	if !c.AutoRollback || c.AutoRollbackInterval.Seconds() != 30 || len(c.ActionsNamespaces) != 2 {
 		t.Fatalf("auto rollback config = %+v", c)
+	}
+	if len(c.ViewOnlyUsers) != 2 || c.ViewOnlyUsers[1] != "d@x.io" {
+		t.Fatalf("view-only users = %q", c.ViewOnlyUsers)
 	}
 	if !c.ActionsEnabled || len(c.AllowedUsers) != 2 || c.AllowedUsers[1] != "b@x.io" {
 		t.Fatalf("config = %+v", c)

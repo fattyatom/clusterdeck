@@ -43,6 +43,7 @@ type Options struct {
 	AuthHeader       string
 	Login            Login
 	AllowedUsers     []string
+	ViewOnlyUsers    []string
 	ActionsEnabled   bool
 	ActionNamespaces []string
 	AutoRollback     bool
@@ -55,11 +56,12 @@ type Options struct {
 }
 
 type Server struct {
-	cluster Provider
-	metrics metrics.Provider
-	opts    Options
-	allowed map[string]bool
-	mux     *http.ServeMux
+	cluster  Provider
+	metrics  metrics.Provider
+	opts     Options
+	allowed  map[string]bool
+	viewOnly map[string]bool
+	mux      *http.ServeMux
 }
 
 const (
@@ -86,10 +88,7 @@ func New(cluster Provider, provider metrics.Provider, opts Options) *Server {
 	if provider == nil {
 		provider = metrics.None{}
 	}
-	s := &Server{cluster: cluster, metrics: provider, opts: opts, allowed: map[string]bool{}, mux: http.NewServeMux()}
-	for _, u := range opts.AllowedUsers {
-		s.allowed[strings.ToLower(u)] = true
-	}
+	s := &Server{cluster: cluster, metrics: provider, opts: opts, allowed: lowerSet(opts.AllowedUsers), viewOnly: lowerSet(opts.ViewOnlyUsers), mux: http.NewServeMux()}
 
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
 	if opts.Login != nil {
@@ -121,6 +120,17 @@ func New(cluster Provider, provider metrics.Provider, opts Options) *Server {
 	return s
 }
 
+func lowerSet(users []string) map[string]bool {
+	set := map[string]bool{}
+	for _, u := range users {
+		set[strings.ToLower(u)] = true
+	}
+	return set
+}
+
+// isViewOnly wins over the allowlist, so a user on both lists cannot act.
+func (s *Server) isViewOnly(user string) bool { return s.viewOnly[strings.ToLower(user)] }
+
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-Frame-Options", "DENY")
@@ -151,7 +161,7 @@ func (s *Server) identify(r *http.Request) (string, int) {
 	if user == "" {
 		return "", http.StatusUnauthorized
 	}
-	if len(s.allowed) > 0 && !s.allowed[strings.ToLower(user)] {
+	if len(s.allowed) > 0 && !s.allowed[strings.ToLower(user)] && !s.isViewOnly(user) {
 		return "", http.StatusForbidden
 	}
 	return user, 0
@@ -194,6 +204,10 @@ func (s *Server) action(h func(http.ResponseWriter, *http.Request) (string, erro
 		user := userFrom(r)
 		if !s.opts.ActionsEnabled || user == anonymous {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "actions are disabled"})
+			return
+		}
+		if s.isViewOnly(user) {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "your account is view-only"})
 			return
 		}
 		if r.Header.Get(actionHeader) != actionValue {
@@ -244,7 +258,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) error {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"clusterName":      s.opts.ClusterName,
 		"user":             userFrom(r),
-		"actionsEnabled":   s.opts.ActionsEnabled && userFrom(r) != anonymous,
+		"actionsEnabled":   s.opts.ActionsEnabled && userFrom(r) != anonymous && !s.isViewOnly(userFrom(r)),
 		"actionNamespaces": s.actionNamespaces(),
 		"metricsProvider":  s.metrics.Name(),
 		"autoRollback":     s.opts.AutoRollback,
