@@ -30,6 +30,7 @@ const (
 	CIFallbackCheck  = "ci-ok-fallback"
 	WatchGrace       = 15 * time.Minute
 	DefaultCacheTTL  = 60 * time.Second
+	refreshTimeout   = 2 * time.Minute
 	maxBumpCommits   = 10
 	maxBumpCacheSize = 2000
 
@@ -101,10 +102,12 @@ type Promotions struct {
 	TTL    time.Duration
 	Now    func() time.Time
 
-	mu       sync.Mutex
-	cached   *PromotionRows
-	cachedAt time.Time
-	bumps    map[string]*time.Time
+	reading sync.Mutex // held while GitHub is asked; guards bumps
+	bumps   map[string]*time.Time
+
+	mu         sync.Mutex
+	cached     *PromotionRows
+	refreshing chan struct{} // closed when the background refresh ends; nil without one
 }
 
 type PromotionRows struct {
@@ -125,17 +128,61 @@ func (s *Promotions) now() time.Time {
 	return time.Now()
 }
 
-func (s *Promotions) Rows(ctx context.Context, apps []kube.ArgoApplication) *PromotionRows {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *Promotions) fresh(rows *PromotionRows) bool {
 	ttl := s.TTL
 	if ttl <= 0 {
 		ttl = DefaultCacheTTL
 	}
-	now := s.now()
-	if s.cached != nil && now.Sub(s.cachedAt) < ttl {
-		return s.cached
+	return rows != nil && s.now().Sub(rows.At) < ttl
+}
+
+func (s *Promotions) last() *PromotionRows {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cached
+}
+
+// Latest returns the last rows read, nil before the first read, and never waits
+// for GitHub: rows older than the TTL are refreshed in the background.
+func (s *Promotions) Latest(argo ArgoLister) (rows *PromotionRows, refreshing bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fresh(s.cached) {
+		return s.cached, false
 	}
+	if s.refreshing == nil {
+		done := make(chan struct{})
+		s.refreshing = done
+		go func() {
+			defer func() {
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				s.refreshing = nil
+				close(done)
+			}()
+			ctx, cancel := context.WithTimeout(context.Background(), refreshTimeout)
+			defer cancel()
+			apps, err := argo.ArgoApplications(ctx)
+			if err != nil {
+				apps = nil
+			}
+			s.Rows(ctx, apps)
+		}()
+	}
+	return s.cached, true
+}
+
+// Rows returns rows no older than the TTL, and waits for GitHub to get them.
+func (s *Promotions) Rows(ctx context.Context, apps []kube.ArgoApplication) *PromotionRows {
+	s.reading.Lock()
+	defer s.reading.Unlock()
+	if rows := s.last(); s.fresh(rows) {
+		return rows
+	}
+	// The rows are shared, so a viewer who leaves must not cut the read short.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), refreshTimeout)
+	defer cancel()
+	now := s.now()
 	argoByName := map[string]kube.ArgoApplication{}
 	for _, a := range apps {
 		argoByName[a.Name] = a
@@ -145,7 +192,9 @@ func (s *Promotions) Rows(ctx context.Context, apps []kube.ArgoApplication) *Pro
 	out.Open = s.openRows(ctx, now, argoByName, &n)
 	out.Merged = s.mergedRows(ctx, now, argoByName, &n)
 	out.Notices = n.list
-	s.cached, s.cachedAt = out, now
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cached = out
 	return out
 }
 
