@@ -17,6 +17,7 @@ type Config struct {
 	Kubeconfig              string
 	AuthHeader              string
 	AllowedUsers            []string
+	ViewOnlyUsers           []string
 	ActionsEnabled          bool
 	ActionsNamespaces       []string
 	AutoRollback            bool
@@ -84,6 +85,7 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 		Kubeconfig:              get("KUBECONFIG", ""),
 		AuthHeader:              get("AUTH_HEADER", ""),
 		AllowedUsers:            list(get("AUTH_ALLOWED_USERS", "")),
+		ViewOnlyUsers:           list(get("AUTH_VIEW_ONLY_USERS", "")),
 		ActionsNamespaces:       list(get("ACTIONS_NAMESPACES", "")),
 		HideNamespaces:          list(get("HIDE_NAMESPACES", "kube-system,kube-public,kube-node-lease")),
 		BackupSelector:          get("BACKUP_SELECTOR", "clusterdeck.io/role=backup"),

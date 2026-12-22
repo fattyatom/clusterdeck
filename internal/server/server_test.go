@@ -174,6 +174,50 @@ func TestActionsNeverRunAnonymously(t *testing.T) {
 	}
 }
 
+func TestViewOnlyUserSeesEverythingAndActsOnNothing(t *testing.T) {
+	for name, allowed := range map[string][]string{
+		"not on the allowlist":  {"boss@example.com"},
+		"on the allowlist too":  {"boss@example.com", "me@example.com"},
+		"no allowlist":          nil,
+		"allowlist, other case": {"boss@example.com", "ME@example.com"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, fc, _, _ := newServer(Options{Releases: &fakeReleases{}, AuthHeader: "X-Forwarded-Email", ActionsEnabled: true, AllowedUsers: allowed, ViewOnlyUsers: []string{"Me@Example.com"}})
+			if rec := do(s, "GET", "/api/overview", "", authed); rec.Code != http.StatusOK {
+				t.Fatalf("a view-only user must be able to look: %d", rec.Code)
+			}
+			var cfg map[string]any
+			json.Unmarshal(do(s, "GET", "/api/config", "", authed).Body.Bytes(), &cfg)
+			if cfg["user"] != "me@example.com" || cfg["actionsEnabled"] != false {
+				t.Fatalf("config = %v", cfg)
+			}
+			for _, path := range []string{
+				"/api/releases/r1/rollback", "/api/deployments/shop/web/rollback", "/api/argo/argocd/shop/rollback-pr",
+				"/api/cronjobs/shop/db-backup/run", "/api/restores/shop/restore-db/run", "/api/workloads/shop/deployment/web/restart",
+				"/api/pods/shop/web-1/restart", "/api/argo/argocd/shop/sync",
+			} {
+				rec := do(s, "POST", path, `{"confirm":"shop/restore-db"}`, authed)
+				if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "view-only") {
+					t.Errorf("%s: %d %s", path, rec.Code, rec.Body)
+				}
+			}
+			if fc.ranCronJob != "" || fc.restarted != "" || fc.podRestart != "" || fc.synced != "" || fc.rolledBack != "" || fc.rollbackPR != "" || fc.restore.user != "" {
+				t.Fatalf("a view-only user changed the cluster: %+v", fc)
+			}
+		})
+	}
+}
+
+func TestViewOnlyListLeavesOtherUsersAsTheyWere(t *testing.T) {
+	s, fc, _, _ := newServer(Options{AuthHeader: "X-Forwarded-Email", ActionsEnabled: true, AllowedUsers: []string{"me@example.com"}, ViewOnlyUsers: []string{"viewer@example.com"}})
+	if rec := do(s, "POST", "/api/cronjobs/shop/db-backup/run", "", authed); rec.Code != http.StatusOK || fc.ranCronJob == "" {
+		t.Fatalf("an allowed user can no longer act: %d", rec.Code)
+	}
+	if rec := do(s, "GET", "/api/overview", "", map[string]string{"X-Forwarded-Email": "other@example.com"}); rec.Code != http.StatusForbidden {
+		t.Fatalf("on neither list: %d", rec.Code)
+	}
+}
+
 func TestActionNeedsCSRFHeader(t *testing.T) {
 	s, fc, _, _ := newServer(Options{AuthHeader: "X-Forwarded-Email", ActionsEnabled: true})
 	rec := do(s, "POST", "/api/cronjobs/shop/db-backup/run", "", map[string]string{"X-Forwarded-Email": "me@example.com"})

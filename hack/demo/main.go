@@ -278,13 +278,13 @@ func main() {
 	recorder.Cluster, recorder.Git = cluster, git
 	go recorder.Run(context.Background(), 2*time.Second)
 	docker := demoDocker(now)
-	handler := func(actions bool) http.Handler {
+	handler := func(actions bool, viewOnly ...string) http.Handler {
 		h := server.New(demoLogs{cluster}, wave{}, server.Options{
-			ClusterName: "demo-cluster", AuthHeader: "X-Forwarded-Email", ActionsEnabled: actions, ActionNamespaces: cluster.ActionNamespaces, AutoRollback: true, GitRollback: true,
+			ClusterName: "demo-cluster", AuthHeader: "X-Forwarded-Email", ActionsEnabled: actions, ViewOnlyUsers: viewOnly, ActionNamespaces: cluster.ActionNamespaces, AutoRollback: true, GitRollback: true,
 			Static: web.FS(), Logger: slog.New(slog.NewTextHandler(os.Stderr, nil)), Releases: recorder, Docker: docker,
 		})
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			r.Header.Set("X-Forwarded-Email", "demo@example.com")
+			r.Header.Set("X-Forwarded-Email", demoUser)
 			h.ServeHTTP(w, r)
 		})
 	}
@@ -299,9 +299,18 @@ func main() {
 			log.Fatal(http.ListenAndServe(ro, handler(false)))
 		}()
 	}
+	// VIEWONLY_LISTEN_ADDR serves it with actions on, to a user who may only look (used by e2e).
+	if vo := os.Getenv("VIEWONLY_LISTEN_ADDR"); vo != "" {
+		go func() {
+			log.Printf("view-only demo on %s", vo)
+			log.Fatal(http.ListenAndServe(vo, handler(true, demoUser)))
+		}()
+	}
 	log.Printf("demo on %s", addr)
 	log.Fatal(http.ListenAndServe(addr, handler(true)))
 }
+
+const demoUser = "demo@example.com"
 
 type demoLogs struct{ *kube.Client }
 

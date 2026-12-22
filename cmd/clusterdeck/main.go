@@ -99,6 +99,7 @@ func run(logger *slog.Logger) error {
 		ClusterName:      cfg.ClusterName,
 		AuthHeader:       cfg.AuthHeader,
 		AllowedUsers:     cfg.AllowedUsers,
+		ViewOnlyUsers:    cfg.ViewOnlyUsers,
 		ActionsEnabled:   cfg.ActionsEnabled,
 		ActionNamespaces: cfg.ActionsNamespaces,
 		AutoRollback:     cfg.AutoRollback,
