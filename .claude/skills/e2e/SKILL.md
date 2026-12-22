@@ -32,7 +32,7 @@ cd frontend && npx playwright test -g "Run now"        # by title
 ## Writing a spec
 
 - One file per view or flow: `navigation`, `overview`, `apps`, `logs`,
-  `app-detail`, `releases`, `activity`, `backups`, `inflight`, `docker`, `load`, `readonly`.
+  `app-detail`, `releases`, `activity`, `backups`, `inflight`, `docker`, `load`, `dialogs`, `readonly`.
 - **Always import from `./fixtures.js`**, never `@playwright/test`:
   ```js
   import { test, expect, answer, dialog } from "./fixtures.js";
@@ -93,6 +93,7 @@ cd frontend && npx playwright test -g "Run now"        # by title
 | releases | both environments side by side; current release; timeline; no actions in the other environment; rollback with and without data, refused, cancelled; data restore alone; an application without workloads; a deploy shows in the timeline |
 | inflight | notices; PR links open in a new tab; waiting-on and change; digests shortened |
 | docker | apps with health, commit and services; failed deployment of a running app; jobs; runs; a refused section is a notice; no apps; no tab when not configured |
+| dialogs | a confirmation and a form stay open and locked while the request runs; answer and failure in the same dialog; the answer survives leaving the page; Escape and backdrop cancel |
 | load | charts; range toggles refetch; hover readout; Details table links to apps |
 | readonly | no action buttons anywhere; the API answers 403 to every action |
 

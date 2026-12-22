@@ -7,30 +7,20 @@ export function show(title, text, tone = "") {
   notice.open = true;
 }
 
-export async function act(label, fn) {
-  try {
-    const out = await fn();
-    show(label, out.result, "good");
-    return true;
-  } catch (e) {
-    show(`${label} failed`, e.message, "bad");
-    return false;
-  }
-}
+const NOTHING = { title: "", text: "", label: "Confirm", done: "", run: null };
+export const confirmation = $state({ open: false, ...NOTHING, resolve: null });
 
-export const confirmDialog = $state({ open: false, title: "", text: "", label: "Confirm", resolve: null });
-
-// ask shows an in-page confirmation and resolves true only if the user confirms it.
-export function ask(title, text, label = "Confirm") {
-  confirmDialog.resolve?.(false);
+// confirmAction asks, runs the action and shows its answer, all in one dialog.
+// It resolves true or false for how the action went, or null if it never ran.
+export function confirmAction(spec) {
+  confirmation.resolve?.(null);
   return new Promise((resolve) => {
-    Object.assign(confirmDialog, { open: true, title, text, label, resolve });
+    Object.assign(confirmation, NOTHING, spec, { open: true, resolve });
   });
 }
 
-export function settle(ok) {
-  const r = confirmDialog.resolve;
-  confirmDialog.resolve = null;
-  confirmDialog.open = false;
+export function settleConfirmation(ok) {
+  const r = confirmation.resolve;
+  confirmation.resolve = null;
   r?.(ok);
 }

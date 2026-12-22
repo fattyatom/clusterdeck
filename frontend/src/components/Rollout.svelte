@@ -1,34 +1,39 @@
 <script>
   import { post } from "../lib/api.js";
   import { fmtAgo, shortRev, autoRollbackText } from "../lib/format.js";
-  import { act, ask } from "../lib/notify.svelte.js";
+  import { confirmAction } from "../lib/notify.svelte.js";
   import Badge from "./Badge.svelte";
   import DataTable from "./DataTable.svelte";
 
   let { config, r, reload } = $props();
-  let busy = $state(false);
 
-  async function rollbackPR(r, revision) {
+  function rollbackPR(r, revision) {
     const src = r.manager.source;
-    if (!(await ask("Open rollback PR", `Open a pull request that restores ${src.path} in ${src.repoURL} to ${shortRev(revision)}?`, "Open PR"))) return;
-    busy = true;
-    await act("Rollback pull request", () => post(`/api/argo/${encodeURIComponent(r.manager.namespace)}/${encodeURIComponent(r.manager.application)}/rollback-pr`, { revision }));
-    busy = false;
+    return confirmAction({
+      title: "Open rollback PR",
+      text: `Open a pull request that restores ${src.path} in ${src.repoURL} to ${shortRev(revision)}?`,
+      label: "Open PR",
+      done: "Rollback pull request",
+      run: () => post(`/api/argo/${encodeURIComponent(r.manager.namespace)}/${encodeURIComponent(r.manager.application)}/rollback-pr`, { revision }),
+    });
   }
 
   async function rollback(r, revision) {
     const target = revision ? `revision ${revision}` : "the previous revision";
-    if (!(await ask("Roll back", `Roll back ${r.namespace}/${r.name} from revision ${r.revision} to ${target}?`, "Roll back"))) return;
-    busy = true;
-    await act("Rollback", () => post(`/api/deployments/${r.namespace}/${r.name}/rollback`, { revision: revision || 0 }));
-    busy = false;
-    reload();
+    const ran = await confirmAction({
+      title: "Roll back",
+      text: `Roll back ${r.namespace}/${r.name} from revision ${r.revision} to ${target}?`,
+      label: "Roll back",
+      done: "Rollback",
+      run: () => post(`/api/deployments/${r.namespace}/${r.name}/rollback`, { revision: revision || 0 }),
+    });
+    if (ran !== null) reload();
   }
 
   const icon = { done: "✓", active: "●", failed: "✕", pending: "○" };
-  const canAct = (r) => config.actionsEnabled && r.rollback.allowed && !busy;
+  const canAct = (r) => config.actionsEnabled && r.rollback.allowed;
   const prMode = (r) => r.rollback.mode === "pull-request";
-  const canPR = (r) => config.actionsEnabled && config.gitRollback && r.manager.source && !busy;
+  const canPR = (r) => config.actionsEnabled && config.gitRollback && r.manager.source;
 </script>
 
 <section class="card rollout">

@@ -16,14 +16,15 @@ skill) and unit tests for the logic behind it (here).
 - `src/views/*.svelte`: one per tab (`Overview`, `Apps` with its env sidebar,
   `InFlight`, `Backups`, `Load`), plus `AppPage` (one app: deploy, containers,
   backups), `AppReleases` (releases, rollout history and rollback) and `Activity`.
-- `src/components/*.svelte`: `Modal` (native `<dialog>`), `DataTable`, `Chart`,
+- `src/components/*.svelte`: `Modal` (native `<dialog>`),
+  `ActionDialog` (every dialog that changes something), `DataTable`, `Chart`,
   `LogViewer`, `RestoreDialog`, `Badge`, `UsageBar`.
 - `src/lib/*.js`: all logic, each with a `*.test.js` beside it.
   - `api.js`: `api(path)` and `post(path, body)`. They always send
     `X-Requested-With: clusterdeck`, throw on errors, and send the user to login on 401.
-  - `notify.svelte.js`: `ask(title, text, label)` for confirmations and
-    `act(label, fn)` to run an action and show its result. Never use
-    `window.confirm` or `alert`.
+  - `notify.svelte.js`: `confirmAction({ title, text, label, done, run })` asks,
+    runs the action and shows its answer in one dialog. It resolves `null` when
+    the user cancels. Never use `window.confirm` or `alert`.
   - `catalog.js`: groups apps into environments and app pages, and decides
     `canAct(config, namespace)`. Gate every action button on it, not on
     `config.actionsEnabled` alone.
@@ -65,7 +66,10 @@ part of the contract:
 - Toggles carry `aria-pressed`; groups of toggles have `role="group"` and an
   `aria-label` (see the Load time range and the log severity chips).
 - Inputs have a `<label for>` or `aria-label`.
-- Dialogs use `Modal`, whose title becomes the dialog's accessible name.
+- Dialogs use `Modal`, whose title becomes the dialog's accessible name. A
+  dialog that only shows something uses it directly. One that changes something
+  goes through `confirmAction`, or `ActionDialog` when it has a form, so it stays
+  open and locked while the request runs and shows the answer in place.
 - Tables use `DataTable` so rows and cells have roles.
 - When you rename visible text, update the e2e spec in the same change: the
   text is what users see, so the spec is right to depend on it.
