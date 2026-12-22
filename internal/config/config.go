@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"regexp"
 	"strconv"
@@ -200,4 +201,13 @@ func parseHeaders(v string) (map[string]string, error) {
 		out[name] = value
 	}
 	return out, nil
+}
+
+// PublicURL is where users reach clusterdeck, or "" when that is not known.
+func (c *Config) PublicURL() string {
+	u, err := url.Parse(c.OIDCRedirectURL)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
 }

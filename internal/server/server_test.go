@@ -514,7 +514,19 @@ func TestSignedOutPageStylesUnderCSP(t *testing.T) {
 	}
 }
 
-type fakeReleases struct{ asked []string }
+type fakeReleases struct {
+	asked  []string
+	rolled string
+	err    error
+}
+
+func (f *fakeReleases) Plan(id string) (release.Plan, error) {
+	return release.Plan{Release: id, Confirm: "testing/sure"}, f.err
+}
+func (f *fakeReleases) Rollback(_ context.Context, id string, req release.RollbackRequest, user string) (string, error) {
+	f.rolled = fmt.Sprintf("%s %+v by %s", id, req, user)
+	return "Merged pull request #9", f.err
+}
 
 func (f *fakeReleases) Releases(applications []string) release.List {
 	f.asked = applications
@@ -547,6 +559,52 @@ func TestReleasesEndpoints(t *testing.T) {
 		}
 		if rec := do(s, "GET", path, "", map[string]string{"X-Forwarded-Email": "other@example.com"}); rec.Code != http.StatusForbidden {
 			t.Fatalf("%s for someone not allowed: %d", path, rec.Code)
+		}
+	}
+}
+
+func TestReleaseRollback(t *testing.T) {
+	const path, body = "/api/releases/testing-sure-abc1234/rollback", `{"to":"testing-sure-0000001","data":true,"snapshot":"/backups/a.gz","confirm":"testing/sure"}`
+	fr := &fakeReleases{}
+	s, _, _, logs := newServer(Options{Releases: fr, AuthHeader: "X-Forwarded-Email", ActionsEnabled: true})
+	if rec := do(s, "GET", path, "", authed); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"release":"testing-sure-abc1234"`) {
+		t.Fatalf("plan: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(s, "GET", path, "", nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("plan without identity: %d", rec.Code)
+	}
+	if rec := do(s, "POST", path, body, map[string]string{"X-Forwarded-Email": "me@example.com"}); rec.Code != http.StatusForbidden || fr.rolled != "" {
+		t.Fatalf("without the action header: %d, rolled back %q", rec.Code, fr.rolled)
+	}
+	if rec := do(s, "POST", path, `{`, authed); rec.Code != http.StatusBadRequest || fr.rolled != "" {
+		t.Fatalf("bad body: %d, rolled back %q", rec.Code, fr.rolled)
+	}
+	rec := do(s, "POST", path, body, authed)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Merged pull request #9") || fr.rolled != "testing-sure-abc1234 {To:testing-sure-0000001 Data:true Snapshot:/backups/a.gz Confirm:testing/sure} by me@example.com" {
+		t.Fatalf("rollback: %d %s, %q", rec.Code, rec.Body, fr.rolled)
+	}
+	if !strings.Contains(logs.String(), path) || !strings.Contains(logs.String(), "me@example.com") {
+		t.Fatalf("a rollback must be audited: %s", logs)
+	}
+	for err, want := range map[error]int{kube.ErrInvalid: http.StatusBadRequest, kube.ErrForbidden: http.StatusForbidden} {
+		fr.err = err
+		if rec := do(s, "POST", path, body, authed); rec.Code != want {
+			t.Fatalf("%v: %d", err, rec.Code)
+		}
+		if rec := do(s, "GET", path, "", authed); rec.Code != want {
+			t.Fatalf("plan, %v: %d", err, rec.Code)
+		}
+	}
+
+	ro := &fakeReleases{}
+	s, _, _, _ = newServer(Options{Releases: ro, AuthHeader: "X-Forwarded-Email"})
+	if rec := do(s, "POST", path, body, authed); rec.Code != http.StatusForbidden || ro.rolled != "" {
+		t.Fatalf("read-only: %d, rolled back %q", rec.Code, ro.rolled)
+	}
+	s, _, _, _ = newServer(Options{AuthHeader: "X-Forwarded-Email", ActionsEnabled: true})
+	for _, method := range []string{"GET", "POST"} {
+		if rec := do(s, method, path, body, authed); rec.Code != http.StatusNotImplemented {
+			t.Fatalf("%s without a recorder: %d", method, rec.Code)
 		}
 	}
 }

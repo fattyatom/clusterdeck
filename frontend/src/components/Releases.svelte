@@ -1,9 +1,12 @@
 <script>
   import { api } from "../lib/api.js";
+  import { canAct } from "../lib/catalog.js";
   import { fmtAgo } from "../lib/format.js";
-  import { changeText, currentId, eventText, releasesPath, revisionLabel, stateOf } from "../lib/releases.js";
+  import { changeText, checkText, currentId, eventText, offerText, releasesPath, revisionLabel, signalIcon, stateOf } from "../lib/releases.js";
+  import RollbackDialog from "./RollbackDialog.svelte";
 
-  let { columns } = $props();
+  let { config, columns } = $props();
+  let asking = $state({ open: false, id: "" });
   let list = $state(null);
   let error = $state("");
   const path = $derived(releasesPath(columns));
@@ -42,6 +45,7 @@
             <ul class="releases" aria-label="{c.label} releases">
               {#each releases as r (r.id)}
                 {@const s = stateOf(r)}
+                {@const offer = list.offers?.[r.id]}
                 <li aria-label={r.id}>
                   <details>
                     <summary>
@@ -57,13 +61,22 @@
                         <li><span class="muted nowrap" title={e.at}>{fmtAgo(e.at)}</span> <strong>{eventText(e)}</strong> <span class="muted">by {e.actor}</span>{#if e.detail}<div class="small">{e.detail}</div>{/if}</li>
                       {/each}
                     </ol>
+                    {#if r.check?.signals?.length}
+                      <ul class="checks small" aria-label="Checks">
+                        {#each r.check.signals as c}<li><span aria-hidden="true">{signalIcon(c)}</span> {c.name}: {c.detail}</li>{/each}
+                      </ul>
+                    {/if}
                     {#if r.images?.length}<p class="small muted mono">{r.images.join(", ")}</p>{/if}
                   </details>
                   <div class="small muted">
                     {#if r.merged?.pr}<a href={r.merged.url} target="_blank" rel="noopener noreferrer">#{r.merged.pr}</a>{/if}
                     {#if r.merged?.by}merged by {r.merged.by}{/if}
                   </div>
+                  {#if r.state === "applied" && checkText(r.check)}<div class="small {s.tone}">{checkText(r.check)}</div>{/if}
                   {#if r.message}<div class="small {s.tone}">{r.message}</div>{/if}
+                  {#if offer && canAct(config, offer.namespace)}
+                    <button class="danger" onclick={() => (asking = { open: true, id: r.id })}>{offerText(offer)}</button>
+                  {/if}
                 </li>
               {/each}
             </ul>
@@ -73,6 +86,8 @@
         </div>
       {/each}
     </div>
-    <p class="small muted">Applied means Argo CD synced it and reports the app healthy. It is not checked against logs or uptime.</p>
+    <p class="small muted">Applied means Argo CD synced it and reports the app healthy. Checks then watch its logs and uptime for a while; "can't be verified" means they got no answer, not that something is wrong.</p>
   {/if}
 </section>
+
+<RollbackDialog bind:open={asking.open} id={asking.id} done={load} />

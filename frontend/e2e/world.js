@@ -44,6 +44,14 @@ export async function loadWorld(request) {
       return data;
     },
     releases: (applications) => get(`/api/releases?${new URLSearchParams(applications.map((a) => ["application", a]))}`),
+    // Every release of the last day's applications, and those with a rollback on offer.
+    async offers() {
+      const { releases } = await this.activity();
+      const list = await this.releases([...new Set(releases.map((r) => r.application))]);
+      const offered = list.releases.filter((r) => list.offers[r.id]).map((r) => ({ r, offer: list.offers[r.id] }));
+      need(offered, () => true, "a release that can be rolled back");
+      return { releases: list.releases, offered };
+    },
     rollouts: (ns, app) => get(`/api/rollouts/${encodeURIComponent(ns)}/${encodeURIComponent(app)}`),
     // Every Deployment's rollout, with the app it belongs to.
     async allRollouts() {

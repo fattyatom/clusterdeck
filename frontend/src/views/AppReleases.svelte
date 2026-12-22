@@ -44,7 +44,7 @@
 {:else}
   <h2>{title} {#if found}<span class="tag env-{found.env.id}">{found.env.label}</span>{/if}</h2>
   {#if columns.length && config.releases}
-    <Releases {columns} />
+    <Releases {config} {columns} />
   {:else if columns.length}
     <p class="small muted">Releases are not recorded on this clusterdeck: set RELEASES_ENV to turn them on.</p>
   {/if}

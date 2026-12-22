@@ -41,6 +41,14 @@ func (g *demoGit) OpenRollback(_ context.Context, req gitops.Request) (*gitops.P
 	return &gitops.PullRequest{Number: 40 + g.n, URL: fmt.Sprintf("https://github.com/example/infra/pull/%d", 40+g.n), Branch: gitops.BranchFor(req.App, req.FromRevision)}, nil
 }
 
+func (g *demoGit) OpenRestoreRollback(ctx context.Context, req gitops.RestoreRequest) (*gitops.PullRequest, error) {
+	return g.OpenRollback(ctx, req.Request)
+}
+
+func (g *demoGit) MergeRollback(context.Context, gitops.Source, *gitops.PullRequest) error {
+	return nil
+}
+
 func (g *demoGit) RolledBackSince(context.Context, gitops.Source, string, string) (bool, error) {
 	return false, nil
 }
@@ -236,8 +244,10 @@ func main() {
 			&unstructured.Unstructured{Object: map[string]any{"apiVersion": "metrics.k8s.io/v1beta1", "kind": "NodeMetrics",
 				"metadata": map[string]any{"name": name}, "usage": map[string]any{"cpu": use[0], "memory": use[1]}}}, "")
 	}
-	revisions := map[string][2]string{"shop": {"8d0e4b2aa1c30b7e", "3f2a9c1e5b7d44aa"}, "shop-testing": {"8d0e4b2aa1c30b7e", "5c1d7e9f0a2b63cc"}, "photos": {"8d0e4b2aa1c30b7e", "3f2a9c1e5b7d44aa"}}
-	for ns, st := range map[string][3]string{"shop": {"Synced", "Healthy", "auto"}, "shop-testing": {"OutOfSync", "Healthy", "auto"}, "photos": {"Synced", "Degraded", "heal"}} {
+	revisions := map[string][2]string{"shop": {"8d0e4b2aa1c30b7e", "3f2a9c1e5b7d44aa"}, "shop-testing": {"8d0e4b2aa1c30b7e", "5c1d7e9f0a2b63cc"}, "photos": {"8d0e4b2aa1c30b7e", "3f2a9c1e5b7d44aa"},
+		"forum-testing": {"1b9e5d70c3a2f864", "a6f0c2d4e8b19375"}, "docs-testing": {"9c4d1e2f3a5b6c7d", demoDocsRollback}}
+	for ns, st := range map[string][3]string{"shop": {"Synced", "Healthy", "auto"}, "shop-testing": {"OutOfSync", "Healthy", "auto"}, "photos": {"Synced", "Degraded", "heal"},
+		"forum-testing": {"Synced", "Healthy", "auto"}, "docs-testing": {"Synced", "Healthy", "auto"}} {
 		automated := map[string]any{"prune": true}
 		if st[2] == "heal" {
 			automated["selfHeal"] = true
@@ -263,9 +273,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	cluster.Git = &demoGit{}
-	cluster.ActionNamespaces = []string{"shop-testing", "photos", "blog"}
+	git := &demoGit{}
+	cluster.Git = git
+	cluster.ActionNamespaces = []string{"shop-testing", "photos", "blog", "forum-testing", "docs-testing"}
 	recorder := demoRecorder(cs, cluster, now)
+	recorder.Cluster, recorder.Git = cluster, git
 	go recorder.Run(context.Background(), 2*time.Second)
 	handler := func(actions bool) http.Handler {
 		h := server.New(demoLogs{cluster}, wave{}, server.Options{

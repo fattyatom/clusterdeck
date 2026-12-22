@@ -4,7 +4,7 @@
 import { test, expect, need } from "./fixtures.js";
 import { appsHref } from "../src/lib/format.js";
 
-const ACTION_BUTTONS = /^(Deploy|Restart|Rolling restart|Run now|Restore…|Roll back|Open rollback PR|Rollback PR)/;
+const ACTION_BUTTONS = /^(Deploy|Restart|Rolling restart|Run now|Restore…|Roll back|Restore data|Open rollback PR|Rollback PR)/;
 
 test("this server has actions off", async ({ world }) => {
   expect(world.config.actionsEnabled).toBe(false);
@@ -35,6 +35,15 @@ test("no rollout history offers a rollback", async ({ page, world }) => {
   }
 });
 
+test("no release offers a rollback, although the server knows of one", async ({ page, world }) => {
+  const { offered } = await world.offers();
+  for (const { r } of offered) {
+    await page.goto(`/#releases/${r.application}`);
+    await expect(page.getByRole("listitem", { name: r.id, exact: true })).toBeVisible();
+    await expect(page.locator("main").getByRole("button", { name: ACTION_BUTTONS })).toHaveCount(0);
+  }
+});
+
 test("Backups offers neither Run now nor Restore", async ({ page, world }) => {
   const j = need(world.jobs, () => true, "a backup job");
   await page.goto("/#backups");
@@ -49,7 +58,9 @@ test("the API refuses every kind of action", async ({ request, world }) => {
   const deployment = need(world.apps.flatMap((a) => a.workloads.filter((w) => w.kind === "Deployment").map((w) => [a.namespace, w.name])), () => true, "a Deployment");
   const job = need(world.jobs, () => true, "a backup job");
   const tmpl = need(world.templates, () => true, "a restore template");
+  const r = need((await world.activity()).releases, (r) => r.env === "testing" && r.state === "applied", "an applied release");
   const posts = [
+    [`/api/releases/${r.id}/rollback`, { to: r.id, confirm: `${r.env}/${r.app}` }],
     [`/api/cronjobs/${job.namespace}/${job.name}/run`, {}],
     [`/api/restores/${tmpl.namespace}/${tmpl.name}/run`, { confirm: `${tmpl.namespace}/${tmpl.name}` }],
     [`/api/argo/${argo.namespace}/${argo.application}/sync`, {}],

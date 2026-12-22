@@ -41,7 +41,9 @@ const (
 const (
 	KindPromotion = "promotion"
 	KindRollback  = "rollback"
-	KindSync      = "sync"
+	// KindRestore puts data back and leaves the release as it is.
+	KindRestore = "restore"
+	KindSync    = "sync"
 
 	WaitSoak   = "soak"
 	WaitHealth = "health"

@@ -187,7 +187,8 @@ The pull request restores the Application's `spec.source.path` to exactly what
 it was at the chosen synced commit: changed files go back, files added since
 are deleted, and nothing outside the path changes. It targets the
 Application's `targetRevision` branch (the default branch for `HEAD`).
-Nothing changes in the cluster until you merge it and Argo CD syncs.
+Nothing changes in the cluster until it is merged and Argo CD syncs. Only the
+Releases page merges it for you ([Rolling back a release](#rolling-back-a-release)).
 
 Its description lists, each cut at 30 entries with "… and N more":
 
@@ -214,8 +215,8 @@ Its description lists, each cut at 30 entries with "… and N more":
 clusterdeck authenticates in one of two ways. Either needs, on the
 repositories your Applications use, **Contents: read and write** and **Pull
 requests: read and write**. clusterdeck only creates branches named
-`clusterdeck/rollback-*`; protect your target branch so a rollback still
-needs a review to merge.
+`clusterdeck/rollback-*`, and merges only a pull request a person just confirmed on
+the Releases page; protect your target branch if a rollback must have a review.
 
 | Mode | Set | Pull requests and commits show | Notifications |
 |---|---|---|---|
@@ -328,7 +329,7 @@ Argo CD's sync history.
 | retrying n/limit | The sync failed and Argo CD is trying again |
 | blocked | The sync failed for good. It stays so until a new commit or a manual sync |
 | failed | Synced, but Argo CD reports the app `Degraded`, or not healthy after 10 minutes |
-| applied | Synced, and Argo CD reports the app healthy. Logs and uptime are not checked |
+| applied | Synced, and Argo CD reports the app healthy. Health checks follow (below) |
 | superseded | A newer release replaced it before it finished |
 | reverted | A later release rolled it back: a `pin-rollback` or clusterdeck rollback pull request |
 
@@ -345,6 +346,62 @@ Argo CD's sync history.
 - **Syncs that changed nothing:** when a sync applies a newer revision but the
   app's newest commit is the same, it is noted on the existing release. A change
   that lives only in a folder shared by several apps is noted this way too.
+
+### Health checks
+
+With `INFLIGHT_REPO` and GitHub credentials, an applied release of that
+repository is watched for 15 minutes in testing or 30 in production, using the
+per-app rules in its `docker/pin-promoter/policy.json`: error lines in SigNoz,
+the Uptime Kuma monitor, a successful run for scheduled jobs, and the workloads.
+A release applied more than an hour before clusterdeck first saw it is not checked.
+
+| Shown as | Meaning | Commit status |
+|---|---|---|
+| applied · checking | Under watch. A scheduled job can stay here for 26 hours, until it has run | `pending` |
+| applied · checks passed | No errors, and up for the whole watch | `success` |
+| applied · checks failed | Error lines, downtime, or a workload that broke | `failure` |
+| applied · can't be verified | No rules for the app, or no answer from SigNoz. It says nothing about the app | `error` |
+
+Nothing acts on a verdict: only a person starts a rollback. It is published on the
+merge commit as `clusterdeck/release-<env>`, for information only, and links to
+the app's Releases page when `OIDC_REDIRECT_URL` says where that is. When one
+commit releases several apps the status is the worst of them. This needs the
+GitHub App permission **Commit statuses: write**; without it the pages say so.
+
+### Rolling back a release
+
+The latest release has a **Roll back to …** button when an earlier one ran well:
+it was applied, not reverted, and its checks did not fail. "Can't be verified"
+counts as having run; the dialog then says it was never confirmed. Only releases of
+this clusterdeck's own environment have it, in namespaces where actions are allowed.
+
+Typing `<env>/<app>` is the approval: clusterdeck opens the pull request described
+under [Rollback by pull request](#rollback-by-pull-request) and squash-merges it.
+It refuses when the releases changed since the dialog opened, when git holds a newer
+change to the app, or when another rollback of the app is open. It leaves the pull
+request for you to merge when it was already open, when files the app uses outside its
+folder also changed, or when GitHub refuses, for example because of a required review.
+
+**Data.** An app with a `pre-release-backup` Job, an Argo CD `Sync` hook in an early
+wave, can have its data put back too. The Job logs what it did:
+
+```
+clusterdeck.snapshot file=<path> fingerprint=<fp> kind=<release|pre-restore|existing>
+clusterdeck.snapshot none fingerprint=<fp>
+```
+
+clusterdeck keeps that path on the release and offers the snapshot from before the first
+release being undone. With **Also restore the data** the pull request adds
+`restore-request.yaml`, and the app's `restore-hook` Job restores it and logs
+`clusterdeck.restored releaseId=<id> snapshot=<path>`. Everything written since the
+snapshot is lost, and the dialog says how long ago that was. A release rolled back without its
+data gets **Restore data…**, until the next release. When it is not known whether a
+release changed data without a snapshot, the data is not offered, and the dialog says why.
+
+This needs `INFLIGHT_REPO`, GitHub credentials that may merge, `ACTIONS_ENABLED`, and read
+access to Jobs and pod logs.
+
+### Records
 
 Each release is one ConfigMap, `release-<env>-<app>-<revision>`, labelled
 `clusterdeck.io/role=release`, in `RELEASES_NAMESPACE`. The newest 20 per app are

@@ -14,6 +14,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
 	"github.com/fattyatom/clusterdeck/internal/kube"
+	"github.com/fattyatom/clusterdeck/internal/verify"
 )
 
 var ErrNotConfigured = errors.New("releases are not recorded: set RELEASES_ENV and RELEASES_NAMESPACE")
@@ -38,14 +39,30 @@ type Recorder struct {
 	Logger        *slog.Logger
 	Now           func() time.Time
 
+	// Checker judges applied releases; without one they stay "applied".
+	Checker   Checker
+	Workloads Workloads
+	// Statuses publishes each verdict on the merge commit, linking to PublicURL.
+	Statuses  Statuses
+	PublicURL string
+	// Cluster reads the backup hooks. With Git, releases can be rolled back.
+	Cluster Cluster
+	Git     Git
+
+	acting  sync.Mutex
 	passing sync.Mutex
 	unsaved map[string]Release
 	asked   map[string]time.Time
+
+	statusRetryAt time.Time
+	statusNotice  string
 
 	mu      sync.Mutex
 	view    []Release
 	notices []string
 	at      time.Time
+	apps    map[string]kube.ArgoApplication
+	notes   map[string][]Event
 }
 
 type List struct {
@@ -53,6 +70,8 @@ type List struct {
 	Releases    []Release `json:"releases"`
 	Notices     []string  `json:"notices"`
 	GeneratedAt time.Time `json:"generatedAt"`
+	// Offers names, by release, the rollback a person may ask for here.
+	Offers map[string]Offer `json:"offers"`
 }
 
 // Activity is what is moving now, or did in the last day.
@@ -132,14 +151,21 @@ func (r *Recorder) Pass(ctx context.Context) {
 
 	var keep []Release
 	var gone []string
-	for _, list := range byApplication {
+	for name, list := range byApplication {
 		sortOldestFirst(list)
 		list, folded := Fold(list)
 		Settle(list)
 		list, expired := Expired(list)
-		keep = append(keep, list...)
+		byApplication[name] = list
 		gone = append(append(gone, folded...), expired...)
 	}
+	r.takeNotes(byApplication)
+	r.readHooks(ctx, now, owned, byApplication, &n)
+	r.runChecks(ctx, now, owned, byApplication)
+	for _, list := range byApplication {
+		keep = append(keep, list...)
+	}
+	r.publishStatuses(ctx, now, owned, keep, &n)
 
 	view := slices.Clone(keep)
 	if r.PeerNamespace != "" {
@@ -154,12 +180,13 @@ func (r *Recorder) Pass(ctx context.Context) {
 		}
 	}
 	sort.SliceStable(view, func(i, j int) bool { return view[i].StartedAt.After(view[j].StartedAt) })
+	r.mu.Lock()
+	r.apps = owned
+	r.mu.Unlock()
 	r.publish(view, n.list, now)
 
 	if err := r.save(ctx, keep, gone, saved); err != nil {
-		if r.Logger != nil {
-			r.Logger.Warn("release records not saved", "error", err.Error())
-		}
+		r.warn("release records not saved", "error", err.Error())
 		n.add("records not saved, so they are lost when clusterdeck restarts: " + err.Error())
 		r.publish(view, n.list, now)
 	}
@@ -269,7 +296,9 @@ func (r *Recorder) list(want func(Release) bool) List {
 
 // Releases returns the records of some Argo CD Applications, newest first.
 func (r *Recorder) Releases(applications []string) List {
-	return r.list(func(rel Release) bool { return slices.Contains(applications, rel.Application) })
+	out := r.list(func(rel Release) bool { return slices.Contains(applications, rel.Application) })
+	out.Offers = r.offers(applications)
+	return out
 }
 
 // Activity answers from memory: it never waits for GitHub or the cluster.
@@ -280,6 +309,9 @@ func (r *Recorder) Activity(context.Context) Activity {
 		case StateSuperseded:
 			return false
 		case StateApplied, StateReverted:
+			if rel.State == StateApplied && (rel.Check.open() || rel.Check != nil && rel.Check.State == verify.Failed) {
+				return true
+			}
 			return rel.UpdatedAt.After(since)
 		}
 		return true

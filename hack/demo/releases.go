@@ -13,6 +13,7 @@ import (
 
 	"github.com/fattyatom/clusterdeck/internal/kube"
 	"github.com/fattyatom/clusterdeck/internal/release"
+	"github.com/fattyatom/clusterdeck/internal/verify"
 )
 
 // demoPath is the folder of an Application, one per environment as in a real repository.
@@ -23,6 +24,13 @@ func demoPath(namespace string) string {
 	return "apps/" + namespace + "/production"
 }
 
+// demoCurrent is what an app's testing folder in git was last changed by.
+var demoCurrent = map[string]string{
+	"apps/shop/testing": "5c1d7e9f0a2b63cc", "apps/forum/testing": "c419", "apps/docs/testing": "c394",
+}
+
+const demoDocsRollback = "d2e3f4a5b6c7d8e9"
+
 // demoRecorder runs the real recorder for testing. Production's records are
 // seeded, as if the production clusterdeck had written them.
 func demoRecorder(core kubernetes.Interface, cluster *kube.Client, now time.Time) *release.Recorder {
@@ -31,15 +39,48 @@ func demoRecorder(core kubernetes.Interface, cluster *kube.Client, now time.Time
 	pr := func(n int, title, by, from, to string, min int) *release.Merge {
 		return &release.Merge{SHA: fmt.Sprintf("c%d", n), PR: n, URL: fmt.Sprintf("https://github.com/example/infra/pull/%d", n), Title: title, By: by, From: from, To: to, At: at(min)}
 	}
+	signal := func(name string, state verify.SignalState, detail string) verify.Signal {
+		return verify.Signal{Name: name, State: state, Detail: detail}
+	}
+	snapshot := func(app string, min int) *release.Backup {
+		return &release.Backup{State: release.BackupSaved, TakenAt: at(min), File: fmt.Sprintf("/backups/testing/%s/pre-release/release-0123456789ab-%s.sql.gz", app, at(min).Format("20060102T150405Z"))}
+	}
+	rollback := func(m *release.Merge) *release.Merge {
+		m.Kind = release.KindRollback
+		return m
+	}
+	check := func(state verify.State, soakEnds int, reasons []string, signals ...verify.Signal) *release.Check {
+		return &release.Check{State: state, SoakEndsAt: at(soakEnds), Reasons: reasons, Signals: append([]verify.Signal{signal("rollout", verify.SignalOK, "rolled out and healthy")}, signals...)}
+	}
 	for _, r := range []release.Release{
+		{Env: "production", App: "search", Application: "search", Revision: "a41c0de5b7d44aa3", State: release.StateApplied, Merged: pr(404, "promote(pin): search 3.1.0 → 3.2.0", "pin-promoter", "3.1.0", "3.2.0", 70),
+			Check:     check(verify.Failed, 38, []string{"4 error log lines from search since the rollout"}, signal("errors", verify.SignalBad, "4 error log lines from search since the rollout"), signal("monitor", verify.SignalOK, "Uptime Kuma search up")),
+			StartedAt: at(69), Events: []release.Event{{At: at(68), State: "applied", Actor: "argo"}, {At: at(61), State: release.EventCheckFailed, Actor: release.ActorClusterdeck, Detail: "4 error log lines from search since the rollout"}}},
+		{Env: "production", App: "wiki", Application: "wiki", Revision: "c93b7e0f1a2b3c4d", State: release.StateApplied, Merged: pr(402, "Raise the wiki's memory limit", "demo", "", "", 130),
+			Check:     check(verify.Unverifiable, 98, []string{"no health mapping in policy.json"}, signal("contract", verify.SignalUnknown, "no health mapping in policy.json")),
+			StartedAt: at(129), Events: []release.Event{{At: at(128), State: "applied", Actor: "argo"}, {At: at(88), State: release.EventCheckUnverifiable, Actor: release.ActorClusterdeck, Detail: "no health mapping in policy.json"}}},
+		{Env: "testing", App: "mail", Application: "mail-testing", Revision: "e07d15c2b3a49586", State: release.StateApplied, Merged: pr(416, "chore(deps): mail 5.0.1 → 5.0.2", "renovate", "", "", 9),
+			Check:     check(verify.Verifying, -240, nil, signal("errors", verify.SignalOK, "0 error log lines from mail since the rollout"), signal("monitor", verify.SignalOK, "Uptime Kuma mail-testing up")),
+			StartedAt: at(8), Events: []release.Event{{At: at(7), State: "applied", Actor: "argo"}}},
 		{Env: "production", App: "shop", Application: "shop", Revision: "3f2a9c1e5b7d44aa", State: release.StateApplied, Merged: pr(409, "promote(pin): shop 1.8.2 → 1.9.0", "pin-promoter", "1.8.2", "1.9.0", 23),
-			Images: []string{"ghcr.io/example/web:1.9.0", "ghcr.io/example/worker:1.9.0"}, StartedAt: at(22), Events: []release.Event{{At: at(20), State: "applied", Actor: "argo"}}},
+			Check:  check(verify.Good, 2, nil, signal("errors", verify.SignalOK, "0 error log lines from shop since the rollout"), signal("monitor", verify.SignalOK, "Uptime Kuma shop up")),
+			Images: []string{"ghcr.io/example/web:1.9.0", "ghcr.io/example/worker:1.9.0"}, StartedAt: at(22), Events: []release.Event{{At: at(20), State: "applied", Actor: "argo"}, {At: at(1), State: release.EventCheckGood, Actor: release.ActorClusterdeck}}},
 		{Env: "production", App: "shop", Application: "shop", Revision: "8d0e4b2aa1c30b7e", State: release.StateSuperseded, Merged: pr(401, "Raise the upload limit", "demo", "", "", 4320),
 			StartedAt: at(4319), Events: []release.Event{{At: at(22), State: "superseded", Actor: "argo", Detail: "replaced by production-shop-3f2a9c1"}}},
 		{Env: "production", App: "photos", Application: "photos", Revision: "3f2a9c1e5b7d44aa", State: release.StateFailed, Message: "Argo CD reports Degraded", Merged: pr(407, "promote(pin): photos 2.0.0 → 2.1.0", "pin-promoter", "2.0.0", "2.1.0", 27),
 			StartedAt: at(25), Events: []release.Event{{At: at(24), State: "failed", Actor: "argo", Detail: "Argo CD reports Degraded"}}},
 		{Env: "production", App: "blog", Application: "blog", Revision: "77bb01d2c3e4f506", State: release.StateReverted, Merged: pr(396, "promote(pin): blog 0.9 → 1.0", "pin-promoter", "0.9", "1.0", 190),
 			StartedAt: at(189), Events: []release.Event{{At: at(180), State: "applied", Actor: "argo"}, {At: at(170), State: "reverted", Actor: "pin-promoter", Detail: "rolled back by #397"}}},
+		{Env: "testing", App: "forum", Application: "forum-testing", Revision: "1b9e5d70c3a2f864", State: release.StateApplied, Merged: pr(390, "chore(deps): forum 4.1.0 → 4.1.1", "renovate", "4.1.0", "4.1.1", 2900),
+			Check:  check(verify.Good, 2880, nil, signal("errors", verify.SignalOK, "0 error log lines from forum since the rollout")),
+			Images: []string{"ghcr.io/example/forum:4.1.1"}, StartedAt: at(2899), Events: []release.Event{{At: at(2898), State: "applied", Actor: "argo"}}},
+		{Env: "testing", App: "forum", Application: "forum-testing", Revision: "a6f0c2d4e8b19375", State: release.StateApplied, Merged: pr(419, "chore(deps): forum 4.1.1 → 5.0.0", "renovate", "4.1.1", "5.0.0", 41),
+			Check:  check(verify.Failed, 25, []string{"12 error log lines from forum since the rollout"}, signal("errors", verify.SignalBad, "12 error log lines from forum since the rollout")),
+			Backup: snapshot("forum", 39), Images: []string{"ghcr.io/example/forum:5.0.0"}, StartedAt: at(40), Events: []release.Event{{At: at(39), State: release.EventBackedUp, Actor: release.ActorClusterdeck, Detail: "data before this release saved in " + snapshot("forum", 39).File}, {At: at(38), State: "applied", Actor: "argo"}, {At: at(31), State: release.EventCheckFailed, Actor: release.ActorClusterdeck, Detail: "12 error log lines from forum since the rollout"}}},
+		{Env: "testing", App: "docs", Application: "docs-testing", Revision: "9c4d1e2f3a5b6c7d", State: release.StateReverted, Merged: pr(392, "chore(deps): docs 2.3 → 3.0", "renovate", "2.3", "3.0", 200),
+			Backup: snapshot("docs", 198), StartedAt: at(199), Events: []release.Event{{At: at(197), State: "applied", Actor: "argo"}, {At: at(150), State: "reverted", Actor: "demo", Detail: "rolled back by #394"}}},
+		{Env: "testing", App: "docs", Application: "docs-testing", Revision: demoDocsRollback, State: release.StateApplied, Merged: rollback(pr(394, "Roll back docs-testing", "demo", "", "", 150)),
+			StartedAt: at(149), Events: []release.Event{{At: at(148), State: "applied", Actor: "argo"}}},
 		{Env: "testing", App: "reports", Application: "reports-testing", Revision: "5d6e7f8091a2b3c4", State: release.StateRetrying, Retry: &release.Retry{Count: 3, Limit: 10}, Message: "one or more synchronization tasks completed unsuccessfully (retried 3 times)",
 			Merged: pr(415, "Move reports to the new queue", "demo", "", "", 14), StartedAt: at(13), Events: []release.Event{{At: at(3), State: "retrying", Actor: "argo", Detail: "attempt 3"}}},
 	} {
@@ -93,7 +134,11 @@ func (h demoHub) Get(_ context.Context, p string, out any) error {
 			pull(409, "promote(pin): shop 1.8.2 → 1.9.0", "apps/shop/production/kustomization.yaml", "1.8.2", "1.9.0", map[string]any{"merged_at": at(23)}),
 		}
 	case rest == "/commits" && strings.HasSuffix(q.Get("path"), "/testing"):
-		v = []any{map[string]any{"sha": q.Get("sha"), "commit": map[string]any{"message": "Update shop testing", "author": map[string]any{"name": "Demo"}, "committer": map[string]any{"date": at(301)}}}}
+		sha := q.Get("sha")
+		if sha == "main" {
+			sha = demoCurrent[q.Get("path")]
+		}
+		v = []any{map[string]any{"sha": sha, "commit": map[string]any{"message": "Update shop testing", "author": map[string]any{"name": "Demo"}, "committer": map[string]any{"date": at(301)}}}}
 	case rest == "/commits", strings.HasSuffix(rest, "/pulls"):
 		v = []any{}
 	case strings.HasSuffix(rest, "/status"):

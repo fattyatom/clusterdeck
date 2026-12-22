@@ -15,7 +15,8 @@ clusterdeck is that page and nothing else. Three rules keep it small:
    Anything clusterdeck changes is a new Job (backup, restore), the
    `restartedAt` annotation that `kubectl rollout restart` and Argo CD's own
    restart action write, or a rollback to a pod template the cluster already
-   ran. It refuses a rollback the GitOps controller would undo.
+   ran. It refuses a rollback the GitOps controller would undo. In git it only
+   writes rollbacks, and merges one only when a person confirmed it.
 2. **It stores release records and nothing else.** No database, no PVC. State
    comes from the Kubernetes API and an optional metrics backend. The one
    exception is a ConfigMap per release in its own namespace, because Argo CD
@@ -98,9 +99,16 @@ running" means, and it works the same whether the commits since were merges,
 squashes or several unrelated changes. Files outside the path are left alone
 and listed, because a shared base usually serves other environments too.
 
-Automatic mode only opens the pull request. Merging stays a human decision,
-which keeps branch protection and review in charge of what reaches the
-cluster.
+Automatic mode only opens the pull request. Merging stays a human decision. On
+the Releases page that decision is typing the app's name: clusterdeck then
+merges the pull request it just opened, pinned to the commit it wrote. A second
+approval on GitHub would only slow down an outage. Branch protection still
+applies, and a rollback that leaves changed shared files behind waits for a look.
+
+Restoring data loses what was written since the snapshot, so it is part of the same
+confirmation, never automatic, and only offered when the snapshot is known to be
+from before the releases being undone. The restore itself is the app's own hook
+Job, asked for in git: clusterdeck never touches a volume.
 
 ## Not yet
 

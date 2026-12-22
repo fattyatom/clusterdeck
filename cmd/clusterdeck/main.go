@@ -25,6 +25,7 @@ import (
 	"github.com/fattyatom/clusterdeck/internal/metrics"
 	"github.com/fattyatom/clusterdeck/internal/release"
 	"github.com/fattyatom/clusterdeck/internal/server"
+	"github.com/fattyatom/clusterdeck/internal/verify"
 	"github.com/fattyatom/clusterdeck/web"
 )
 
@@ -82,9 +83,11 @@ func run(logger *slog.Logger) error {
 	}
 
 	var provider metrics.Provider = metrics.None{}
+	var health metrics.Health
 	switch cfg.MetricsProvider {
 	case "signoz":
-		provider = &metrics.SigNoz{URL: cfg.SigNozURL, APIKey: cfg.SigNozAPIKey, Filter: cfg.SigNozFilter, Headers: cfg.SigNozHeaders}
+		signoz := &metrics.SigNoz{URL: cfg.SigNozURL, APIKey: cfg.SigNozAPIKey, Filter: cfg.SigNozFilter, Headers: cfg.SigNozHeaders}
+		provider, health = signoz, signoz
 	case "prometheus":
 		provider = &metrics.Prometheus{URL: cfg.PrometheusURL}
 	}
@@ -117,6 +120,12 @@ func run(logger *slog.Logger) error {
 		recorder = &release.Recorder{
 			Argo: cluster, Promotions: promotions, Store: release.ConfigMaps{Core: core},
 			Env: cfg.ReleasesEnv, Namespace: cfg.ReleasesNamespace, PeerNamespace: cfg.ReleasesPeerNamespace, Logger: logger,
+		}
+		if promotions != nil {
+			repo := &verify.Repo{GitHub: github, Owner: promotions.Owner, Name: promotions.Repo, Branch: cfg.InFlightBranch}
+			recorder.Checker = &verify.Checker{Health: health, Policies: &verify.CachedPolicy{Source: repo}, Commits: repo}
+			recorder.Workloads, recorder.Statuses, recorder.PublicURL = cluster, github, cfg.PublicURL()
+			recorder.Cluster, recorder.Git = cluster, github
 		}
 		opts.Releases = recorder
 	}
