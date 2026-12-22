@@ -184,7 +184,7 @@ func stringList(v any) ([]string, bool) {
 	return out, true
 }
 
-// Edits text, not a parsed document: the homelab's promotion guard compares
+// Edits text, not a parsed document: a promotion guard may compare
 // these files line by line, so comments and layout have to survive.
 func addListItem(text, key, item string) (string, error) {
 	var before map[string]any

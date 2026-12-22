@@ -84,11 +84,11 @@ func newApp(t *testing.T) (*AppAuth, *fakeApp, *time.Time) {
 
 func TestAppTokenIsMintedPerRepoAndScoped(t *testing.T) {
 	a, f, _ := newApp(t)
-	tok, err := a.Token(context.Background(), "fattyatom", "homelab")
-	if err != nil || tok != "ghs_homelab" {
+	tok, err := a.Token(context.Background(), "acme", "infra")
+	if err != nil || tok != "ghs_infra" {
 		t.Fatalf("token = %q, %v", tok, err)
 	}
-	if len(f.repos) != 1 || f.repos[0] != "homelab" {
+	if len(f.repos) != 1 || f.repos[0] != "infra" {
 		t.Fatalf("token must be scoped to one repository, got %v", f.repos)
 	}
 	if other, _ := a.Token(context.Background(), "fattyatom", "other"); other != "ghs_other" {

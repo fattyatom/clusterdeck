@@ -3,6 +3,23 @@
 Go backend (`internal/`, `cmd/`) with a Svelte frontend (`frontend/`).
 `hack/demo` runs the real server against a fake cluster; e2e tests use it.
 
+## This repository is public
+
+Nothing here may describe a real installation of clusterdeck, whoever runs it.
+That covers code, comments, tests, fixtures, `hack/demo`, examples, docs, branch
+names, commit messages, and pull request titles, descriptions and comments.
+
+- Never write the name of a private repository, a real cluster, host, domain, IP,
+  person, monitor or deployed app, nor its folder layout, scripts, pull request
+  numbers, security setup or known weaknesses. Findings about an installation go
+  in that installation's own repository. Published text stays in the history
+  after an edit, so check it before you push or post.
+- Use made-up names: apps `shop`, `photos`, `blog`, `search`; repository
+  `acme/infra` or `example/infra`; folders `apps/<app>/<env>`; hosts under
+  `example.com`; cluster `my-cluster`.
+- Whatever depends on an installation is a setting with a neutral default, never
+  a constant. Record fixtures from a throwaway setup, not a live one.
+
 ## Test-driven development is mandatory
 
 Every PR must be safe to merge without a human reading it line by line, so

@@ -8,8 +8,6 @@ import (
 	"regexp"
 )
 
-const policyPath = "docker/pin-promoter/policy.json"
-
 var commitRE = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 type GitHub interface {
@@ -21,6 +19,8 @@ type Repo struct {
 	Owner  string
 	Name   string
 	Branch string
+	// PolicyPath is where the repository keeps its policy.json.
+	PolicyPath string
 }
 
 func (r *Repo) path(p string) string { return "/repos/" + r.Owner + "/" + r.Name + p }
@@ -34,7 +34,7 @@ func (r *Repo) Policy(ctx context.Context) (Policy, error) {
 		Encoding string `json:"encoding"`
 		Content  string `json:"content"`
 	}
-	if err := r.GitHub.Get(ctx, r.path("/contents/"+policyPath+"?ref="+url.QueryEscape(branch)), &file); err != nil {
+	if err := r.GitHub.Get(ctx, r.path("/contents/"+r.PolicyPath+"?ref="+url.QueryEscape(branch)), &file); err != nil {
 		return Policy{}, fmt.Errorf("policy.json: %w", err)
 	}
 	if file.Encoding != "base64" {

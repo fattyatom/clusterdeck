@@ -158,7 +158,7 @@ export function autoRollbackText(rollout, enabledInstall) {
 
 const ENV_SUFFIX = /-(testing|test|staging|stage|dev|qa|uat|preview|canary|sandbox|prod|production)$/;
 
-// envOf names the environment a namespace belongs to, read from its suffix ("nextexplorer-testing" → "testing").
+// envOf names the environment a namespace belongs to, read from its suffix ("shop-testing" → "testing").
 export function envOf(namespace) {
   return String(namespace ?? "").match(ENV_SUFFIX)?.[1] ?? "";
 }

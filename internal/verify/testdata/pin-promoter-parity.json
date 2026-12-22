@@ -12,9 +12,9 @@
     {"name": "no monitor samples", "total": 50, "errors": 0, "low": [], "high": [], "promoter": "fail", "clusterdeck": "unverifiable"}
   ],
   "names": [
-    {"app": "webfinger", "monitor": "{app}-{env}", "argo": "", "testing": ["webfinger-testing", "webfinger-testing"], "production": ["webfinger", "webfinger"]},
-    {"app": "sure", "monitor": "finance-{env}-internal", "argo": "", "testing": ["finance-testing-internal", "sure-testing"], "production": ["finance-internal", "sure"]},
-    {"app": "nextexplorer", "monitor": "file-{env}", "argo": "", "testing": ["file-testing", "nextexplorer-testing"], "production": ["file", "nextexplorer"]},
+    {"app": "search", "monitor": "{app}-{env}", "argo": "", "testing": ["search-testing", "search-testing"], "production": ["search", "search"]},
+    {"app": "shop", "monitor": "store-{env}-internal", "argo": "", "testing": ["store-testing-internal", "shop-testing"], "production": ["store-internal", "shop"]},
+    {"app": "photos", "monitor": "gallery-{env}", "argo": "", "testing": ["gallery-testing", "photos-testing"], "production": ["gallery", "photos"]},
     {"app": "x", "monitor": "{env}-{app}", "argo": "{env}-custom", "testing": ["testing-x", "testing-custom"], "production": ["x", "custom"]}
   ]
 }

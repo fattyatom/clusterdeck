@@ -80,6 +80,8 @@ type Release struct {
 	Deadline    time.Duration
 	Argo        *Argo
 	Workloads   []Workload
+	// Compose says no Argo CD deploys the app, so none is waited for.
+	Compose bool
 }
 
 type Signal struct {
@@ -196,7 +198,7 @@ func (k *check) rollout() State {
 }
 
 func (k *check) applied() (SignalState, string) {
-	if !onK3s(k.r.App) {
+	if k.r.Compose {
 		return SignalOK, ""
 	}
 	a := k.r.Argo
@@ -225,7 +227,7 @@ func (k *check) applied() (SignalState, string) {
 }
 
 func (k *check) running() (SignalState, string) {
-	if !onK3s(k.r.App) && len(k.r.Workloads) == 0 {
+	if k.r.Compose && len(k.r.Workloads) == 0 {
 		return SignalUnknown, "no containers reported"
 	}
 	var failed, unfinished []string
@@ -294,7 +296,7 @@ func (k *check) soak() State {
 
 func (k *check) contract() (Contract, bool) {
 	if k.Policies == nil {
-		k.add("contract", SignalUnknown, "no source for policy.json is configured")
+		k.add("contract", SignalUnknown, "no policy.json is configured: set HEALTH_POLICY_PATH")
 		return Contract{}, false
 	}
 	policy, err := k.Policies.Policy(k.ctx)
@@ -311,7 +313,7 @@ func (k *check) contract() (Contract, bool) {
 }
 
 func (k *check) stillRunning(overdue bool) {
-	if onK3s(k.r.App) && k.r.Argo == nil {
+	if !k.r.Compose && k.r.Argo == nil {
 		k.add("rollout", SignalUnknown, "Argo CD gave no answer")
 		return
 	}

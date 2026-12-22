@@ -130,7 +130,7 @@ func (h demoHub) Get(_ context.Context, p string, out any) error {
 		v = []any{pull(412, "promote(pin): photos 2.4.0 → 2.4.1", "apps/photos/production/kustomization.yaml", "2.4.0", "2.4.1", map[string]any{"created_at": at(12)})}
 	case rest == "/pulls":
 		v = []any{
-			pull(420, "promote(pin): cloud-mesh-ingress 1.31.9 → 1.31.10", "dokploy/cloud/cloud-mesh-ingress/production/compose.yaml", "1.31.9", "1.31.10", map[string]any{"merged_at": at(4)}),
+			pull(420, "promote(pin): storefront-gateway 1.31.9 → 1.31.10", "compose/storefront-gateway/production/compose.yaml", "1.31.9", "1.31.10", map[string]any{"merged_at": at(4)}),
 			pull(409, "promote(pin): shop 1.8.2 → 1.9.0", "apps/shop/production/kustomization.yaml", "1.8.2", "1.9.0", map[string]any{"merged_at": at(23)}),
 		}
 	case rest == "/commits" && strings.HasSuffix(q.Get("path"), "/testing"):
