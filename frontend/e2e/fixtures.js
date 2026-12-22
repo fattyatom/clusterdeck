@@ -48,7 +48,7 @@ export function dialog(page, title) {
   return page.getByRole("dialog", { name: title, exact: true });
 }
 
-// answer clicks a button in the in-page confirmation (lib/notify.svelte.js ask())
+// answer clicks a button in the in-page confirmation (lib/notify.svelte.js confirmAction())
 // after checking it asks the expected question.
 export async function answer(page, { title, text, button }) {
   const d = dialog(page, title);
@@ -56,6 +56,6 @@ export async function answer(page, { title, text, button }) {
   if (text) await expect(d).toContainText(text);
   const btn = d.getByRole("button", { name: button, exact: true });
   await btn.click();
-  // The result dialog can reuse the title (act("Run now", ...)), so wait for the button, not the title.
+  // The same dialog shows the answer, often under the same title, so wait for the button, not the title.
   await expect(btn).toBeHidden();
 }

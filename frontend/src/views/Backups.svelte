@@ -1,7 +1,7 @@
 <script>
   import { api, post } from "../lib/api.js";
   import { fmtAgo, tone } from "../lib/format.js";
-  import { act, ask } from "../lib/notify.svelte.js";
+  import { confirmAction } from "../lib/notify.svelte.js";
   import { canAct } from "../lib/catalog.js";
   import Badge from "../components/Badge.svelte";
   import DataTable from "../components/DataTable.svelte";
@@ -26,7 +26,13 @@
   load();
 
   async function runNow(j) {
-    if (await ask("Run now", `Run ${j.namespace}/${j.name} now?`, "Run now")) act("Run now", () => post(`/api/cronjobs/${j.namespace}/${j.name}/run`)).then(load);
+    const ran = await confirmAction({
+      title: "Run now",
+      text: `Run ${j.namespace}/${j.name} now?`,
+      label: "Run now",
+      run: () => post(`/api/cronjobs/${j.namespace}/${j.name}/run`),
+    });
+    if (ran !== null) load();
   }
 
   function openRestore(t) {
