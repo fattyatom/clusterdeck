@@ -60,6 +60,10 @@ type Activity struct {
 	List
 	Queued []Row `json:"queued"`
 	Merged []Row `json:"merged"`
+	// PullsAt is when Queued and Merged were read, if they were yet.
+	PullsAt *time.Time `json:"pullsAt,omitempty"`
+	// Refreshing says newer ones are on their way: ask again shortly.
+	Refreshing bool `json:"refreshing"`
 }
 
 func (r *Recorder) now() time.Time {
@@ -268,7 +272,8 @@ func (r *Recorder) Releases(applications []string) List {
 	return r.list(func(rel Release) bool { return slices.Contains(applications, rel.Application) })
 }
 
-func (r *Recorder) Activity(ctx context.Context) Activity {
+// Activity answers from memory: it never waits for GitHub or the cluster.
+func (r *Recorder) Activity(context.Context) Activity {
 	since := r.now().Add(-recentWindow)
 	out := Activity{Queued: []Row{}, Merged: []Row{}, List: r.list(func(rel Release) bool {
 		switch rel.State {
@@ -282,11 +287,12 @@ func (r *Recorder) Activity(ctx context.Context) Activity {
 	if !r.Promotions.Configured() {
 		return out
 	}
-	apps, err := r.Argo.ArgoApplications(ctx)
-	if err != nil {
-		apps = nil
+	rows, refreshing := r.Promotions.Latest(r.Argo)
+	out.Refreshing = refreshing
+	if rows == nil {
+		return out
 	}
-	rows := r.Promotions.Rows(ctx, apps)
+	out.PullsAt = &rows.At
 	out.Queued = append(out.Queued, rows.Open...)
 	out.Merged = append(out.Merged, rows.Merged...)
 	out.Notices = append(out.Notices, rows.Notices...)

@@ -3,11 +3,13 @@ package release
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -167,6 +169,102 @@ func TestRowsSplitOpenFromMerged(t *testing.T) {
 	n := len(api.calls)
 	if again := p.Rows(context.Background(), argo); again != got || len(api.calls) != n {
 		t.Fatalf("a second view within the TTL called GitHub again: %d -> %d", n, len(api.calls))
+	}
+}
+
+// slowAPI answers only once released, or fails when the caller gives up first.
+type slowAPI struct {
+	GitHub
+	release chan struct{}
+}
+
+func (s slowAPI) Get(ctx context.Context, p string, out any) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	<-s.release
+	return s.GitHub.Get(ctx, p, out)
+}
+
+type countingArgo struct {
+	fakeArgo
+	lists atomic.Int32
+}
+
+func (c *countingArgo) ArgoApplications(ctx context.Context) ([]kube.ArgoApplication, error) {
+	c.lists.Add(1)
+	return c.fakeArgo.ArgoApplications(ctx)
+}
+
+func settle(p *Promotions) {
+	p.mu.Lock()
+	done := p.refreshing
+	p.mu.Unlock()
+	if done != nil {
+		<-done
+	}
+}
+
+func TestLatestNeverWaitsForGitHub(t *testing.T) {
+	api, at := baseAPI(), now
+	p := promotions(api)
+	p.Now = func() time.Time { return at }
+	argo := &countingArgo{fakeArgo: fakeArgo{apps: []kube.ArgoApplication{{Name: "webfinger", Sync: "Synced", Health: "Healthy"}}}}
+	gate := make(chan struct{})
+	p.GitHub = slowAPI{p.GitHub, gate}
+
+	for range 3 {
+		if rows, refreshing := p.Latest(argo); rows != nil || !refreshing {
+			t.Fatalf("before the first read: rows = %+v, refreshing = %v; want none yet, and a refresh", rows, refreshing)
+		}
+	}
+	close(gate)
+	settle(p)
+	first, refreshing := p.Latest(argo)
+	if refreshing || first == nil || len(first.Open) != 1 || first.Open[0].Argo == nil {
+		t.Fatalf("after the refresh: rows = %+v, refreshing = %v; want #101 with its Argo CD state", first, refreshing)
+	}
+	if n := argo.lists.Load(); n != 1 {
+		t.Fatalf("three views at once started %d refreshes, want one", n)
+	}
+
+	n := len(api.calls)
+	at = now.Add(DefaultCacheTTL - time.Second)
+	if rows, refreshing := p.Latest(argo); rows != first || refreshing || len(api.calls) != n {
+		t.Fatalf("within the TTL: refreshing = %v, calls %d -> %d; want the cached rows and no reads", refreshing, n, len(api.calls))
+	}
+
+	gate = make(chan struct{})
+	p.GitHub = slowAPI{routedAPI{api}, gate}
+	at = now.Add(DefaultCacheTTL)
+	if rows, refreshing := p.Latest(argo); rows != first || !refreshing {
+		t.Fatalf("after the TTL: rows = %+v, refreshing = %v; want the last rows while it refreshes", rows, refreshing)
+	}
+	close(gate)
+	settle(p)
+	if rows, refreshing := p.Latest(argo); refreshing || !rows.At.Equal(at) {
+		t.Fatalf("after the second refresh: read at %v, refreshing = %v; want %v", rows.At, refreshing, at)
+	}
+}
+
+func TestLatestReadsPullRequestsWithoutArgoCD(t *testing.T) {
+	p := promotions(baseAPI())
+	p.Latest(&fakeArgo{err: errors.New("down")})
+	settle(p)
+	if rows, _ := p.Latest(&fakeArgo{}); rows == nil || len(rows.Open) != 1 || rows.Open[0].Argo != nil {
+		t.Fatalf("rows = %+v, want #101 without an Argo CD state", rows)
+	}
+}
+
+func TestRowsOutliveTheViewThatAskedForThem(t *testing.T) {
+	p := promotions(baseAPI())
+	open := make(chan struct{})
+	close(open)
+	p.GitHub = slowAPI{p.GitHub, open}
+	left, leave := context.WithCancel(context.Background())
+	leave()
+	if got := p.Rows(left, nil); len(got.Open) != 1 || len(got.Notices) != 0 {
+		t.Fatalf("open = %+v, notices = %v; want the shared cache filled although the viewer left", got.Open, got.Notices)
 	}
 }
 

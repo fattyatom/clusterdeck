@@ -1,18 +1,24 @@
+<script module>
+  // Kept while the app is open, so coming back to this tab shows it at once.
+  let last = null;
+</script>
+
 <script>
   import { api } from "../lib/api.js";
   import { fmtAgo, releasesHref } from "../lib/format.js";
   import { shortTag } from "../lib/inflight.js";
+  import { activityDelay, pullsText } from "../lib/activity.js";
   import { activityItems } from "../lib/releases.js";
   import DataTable from "../components/DataTable.svelte";
 
   let { config } = $props();
-  let data = $state(null);
+  let data = $state(last);
   let error = $state("");
   const items = $derived(data ? activityItems(data) : []);
 
   async function load() {
     try {
-      data = await api("/api/activity");
+      data = last = await api("/api/activity");
       error = "";
     } catch (e) {
       error = e.message;
@@ -21,11 +27,17 @@
 
   $effect(() => {
     if (!config.releases) return;
-    load();
-    const timer = setInterval(() => {
-      if (document.visibilityState === "visible") load();
-    }, 10000);
-    return () => clearInterval(timer);
+    let timer;
+    let left = false;
+    const next = () => {
+      if (!left) timer = setTimeout(tick, activityDelay(last));
+    };
+    const tick = () => (document.visibilityState === "visible" ? load().then(next) : next());
+    load().then(next);
+    return () => {
+      left = true;
+      clearTimeout(timer);
+    };
   });
 </script>
 
@@ -36,6 +48,7 @@
   {#if error}<p class="err">{error}</p>{/if}
   {#if data}
     {#each data.notices as n}<div class="callout warn small">{n}</div>{/each}
+    <p class="small muted" role="status">{pullsText(data)}</p>
     {#if items.length}
       <div class="activity">
         <DataTable head={["State", "App", "Change", "Detail", "When"]}>
@@ -56,7 +69,7 @@
           {/each}
         </DataTable>
       </div>
-    {:else}
+    {:else if data.pullsAt || !data.refreshing}
       <p class="muted">Nothing has moved in the last day, and no pull request is waiting.</p>
     {/if}
     <p class="small muted">What is under way or in trouble, pull requests on their way, and everything released in the last day.</p>

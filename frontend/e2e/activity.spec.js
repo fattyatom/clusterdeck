@@ -43,6 +43,44 @@ test("an app opens its releases", async ({ page, world }) => {
   await expect(page.getByRole("listitem", { name: r.id, exact: true })).toBeVisible();
 });
 
+test("releases show at once, and pull requests join them when GitHub has answered", async ({ page, world }) => {
+  const full = await world.activity();
+  const r = need(full.releases, () => true, "a recent release");
+  const q = need(full.queued, () => true, "an open promotion pull request");
+  let answered = false;
+  await page.route("**/api/activity", (route) =>
+    route.fulfill({ json: answered ? full : { ...full, queued: [], merged: [], pullsAt: undefined, refreshing: true } }));
+  await page.goto("/#activity");
+  await expect(line(page, r.id)).toBeVisible();
+  await expect(page.getByRole("status")).toHaveText("Reading pull requests from GitHub…");
+  await expect(line(page, `pr-${q.pr}`)).toHaveCount(0);
+  answered = true;
+  await expect(line(page, `pr-${q.pr}`)).toBeVisible();
+  await expect(page.getByRole("status")).toBeEmpty();
+});
+
+test("a day is not called quiet before pull requests were read", async ({ page }) => {
+  await page.route("**/api/activity", (route) =>
+    route.fulfill({ json: { env: "testing", releases: [], queued: [], merged: [], notices: [], refreshing: true } }));
+  await page.goto("/#activity");
+  await expect(page.getByRole("status")).toHaveText("Reading pull requests from GitHub…");
+  await expect(page.getByText("Nothing has moved in the last day")).toHaveCount(0);
+});
+
+test("coming back to the tab shows the last lines while new ones load", async ({ page, world }) => {
+  const { releases } = await world.activity();
+  const r = need(releases, () => true, "a recent release");
+  await page.goto("/#activity");
+  await expect(line(page, r.id)).toBeVisible();
+  await page.goto("/#overview");
+  await expect(line(page, r.id)).toHaveCount(0);
+  let asked = false;
+  await page.route("**/api/activity", () => (asked = true));
+  await page.goto("/#activity");
+  await expect(line(page, r.id)).toBeVisible();
+  await expect.poll(() => asked).toBe(true);
+});
+
 test("a quiet day says so, under any notice", async ({ page }) => {
   const notice = "records not saved, so they are lost when clusterdeck restarts";
   await page.route("**/api/activity", (route) => route.fulfill({ json: { env: "testing", releases: [], queued: [], merged: [], notices: [notice] } }));

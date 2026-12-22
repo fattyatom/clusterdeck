@@ -339,6 +339,9 @@ Argo CD's sync history.
   looks up the newest commit that touched the app's folder or the `base` folder
   beside it, and that commit's pull request. It asks for at most five releases
   per pass, so names fill in over a few minutes after the first start.
+- **Pull requests:** Activity answers from memory. When its pull requests are over
+  60 seconds old it shows the last ones and reads new ones from GitHub in the
+  background, so nothing is read while nobody has the page open.
 - **Syncs that changed nothing:** when a sync applies a newer revision but the
   app's newest commit is the same, it is noted on the existing release. A change
   that lives only in a folder shared by several apps is noted this way too.

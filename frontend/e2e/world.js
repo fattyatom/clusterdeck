@@ -7,6 +7,7 @@
 // The lib helpers are used only to *choose* subjects and to name things the
 // way the UI does (env ids, short revisions). What the page shows is asserted
 // against the raw API data.
+import { expect } from "@playwright/test";
 import { buildCatalog, canAct, pickEnv } from "../src/lib/catalog.js";
 
 export const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -36,7 +37,12 @@ export async function loadWorld(request) {
     allowed,
     defaultEnv: pickEnv(catalog, ""),
     get,
-    activity: () => get("/api/activity"),
+    // The server reads pull requests in the background: wait until it has them.
+    async activity() {
+      let data;
+      await expect.poll(async () => (data = await get("/api/activity")).refreshing, { message: "pull requests are read" }).toBe(false);
+      return data;
+    },
     releases: (applications) => get(`/api/releases?${new URLSearchParams(applications.map((a) => ["application", a]))}`),
     rollouts: (ns, app) => get(`/api/rollouts/${encodeURIComponent(ns)}/${encodeURIComponent(app)}`),
     // Every Deployment's rollout, with the app it belongs to.

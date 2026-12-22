@@ -287,7 +287,14 @@ func TestActivityShowsWhatMovesOrJustDid(t *testing.T) {
 		ConfigMaps{cs}.Save(ctx, "deck-testing", x, nil)
 	}
 	r.Pass(ctx)
+	if first := r.Activity(ctx); len(first.Releases) != 3 || !first.Refreshing || first.PullsAt != nil || first.Queued == nil || first.Merged == nil {
+		t.Fatalf("first view = %+v, want the releases at once and the pull requests on their way", first)
+	}
+	settle(r.Promotions)
 	got := r.Activity(ctx)
+	if got.Refreshing || got.PullsAt == nil || !got.PullsAt.Equal(now) {
+		t.Fatalf("refreshing = %v, pulls read at %v; want them read at %v", got.Refreshing, got.PullsAt, now)
+	}
 	var ids []string
 	for _, x := range got.Releases {
 		ids = append(ids, x.App)
@@ -302,7 +309,7 @@ func TestActivityShowsWhatMovesOrJustDid(t *testing.T) {
 
 func TestActivityWithoutGitHub(t *testing.T) {
 	r, _ := recorder(&fakeArgo{err: errors.New("x")}, nil)
-	if got := r.Activity(ctx); got.Queued == nil || got.Merged == nil || got.Releases == nil {
+	if got := r.Activity(ctx); got.Queued == nil || got.Merged == nil || got.Releases == nil || got.Refreshing {
 		t.Fatalf("activity = %+v, want empty lists, not null", got)
 	}
 }
