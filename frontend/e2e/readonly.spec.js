@@ -1,12 +1,13 @@
-// Runs against a second demo server with actions off (playwright.config.js
-// project "readonly"). Nothing that changes the cluster may be offered or
-// accepted, anywhere: every page and endpoint is derived from the server.
+// Runs twice (playwright.config.js): project "readonly" is a server with actions
+// off, "viewonly" a server with actions on whose user may only look. Nothing
+// that changes the cluster may be offered or accepted, anywhere: every page and
+// endpoint is derived from the server.
 import { test, expect, need } from "./fixtures.js";
 import { appsHref } from "../src/lib/format.js";
 
 const ACTION_BUTTONS = /^(Deploy|Restart|Rolling restart|Run now|Restore…|Roll back|Restore data|Open rollback PR|Rollback PR)/;
 
-test("this server has actions off", async ({ world }) => {
+test("actions are off for this user", async ({ world }) => {
   expect(world.config.actionsEnabled).toBe(false);
 });
 

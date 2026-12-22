@@ -15,6 +15,7 @@ auth, routing and JSON all work together in Chromium.
   `web/dist`), then starts `go run ../hack/demo` with:
   - `LISTEN_ADDR=127.0.0.1:18099`: actions on, used by project **actions** (every spec except `readonly.spec.js`)
   - `READONLY_LISTEN_ADDR=127.0.0.1:18100`: same cluster with actions off, used by project **readonly**
+  - `VIEWONLY_LISTEN_ADDR=127.0.0.1:18101`: actions on, but the user is view-only, used by project **viewonly**, which runs `readonly.spec.js` too
 - One worker, specs run in order: actions change the shared fake cluster.
 - No retries: a flaky test is a bug.
 - Traces and screenshots are kept for failures in `frontend/test-results/`
