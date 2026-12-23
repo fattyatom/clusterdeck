@@ -157,7 +157,7 @@ func (s *Service) rollBackStack(ctx context.Context, req Request) (*gitops.PullR
 	}
 	pr, err := s.git.RollBackStack(ctx, gitops.StackRequest{
 		Stacks: gitops.Stacks{RepoURL: "https://github.com/" + s.rules.Repo, Branch: s.rules.Branch, Config: s.rules.StackConfig},
-		Name:   req.Stack, From: req.From, To: req.To, User: req.User, Auto: req.Auto, Reason: req.Reason,
+		Name:   req.Stack, From: req.From, To: req.To, Backup: req.Snapshot, User: req.User, Auto: req.Auto, Reason: req.Reason,
 	})
 	return s.counted(gitops.StackApp(req.Stack), pr, err)
 }
@@ -180,11 +180,11 @@ func (r Request) check() error {
 		return refuse("the data of a stack is never restored automatically")
 	case r.Auto && r.DataOnly:
 		return refuse("an automatic rollback goes back to a version, never only to older data")
-	case r.Stack != "" && (r.Application != "" || data || !r.Merge):
-		return refuse("a stack is only rolled back alone, without its data, and to be merged")
+	case r.Stack != "" && (r.Application != "" || r.Release != "" || !r.Merge):
+		return refuse("a stack is only rolled back alone, without a release, and to be merged")
 	case r.Stack != "" && !stackName.MatchString(r.Stack):
 		return refuse("%q is not the name of a stack", r.Stack)
-	case r.Stack != "" && !commitID.MatchString(r.To):
+	case r.Stack != "" && !r.DataOnly && !commitID.MatchString(r.To):
 		return refuse("%q is not a commit to go back to", r.To)
 	case r.Stack == "" && !applicationName.MatchString(r.Application):
 		return refuse("%q is not the name of an application", r.Application)
@@ -194,7 +194,9 @@ func (r Request) check() error {
 		return refuse("%q is not a commit to go back from", r.From)
 	case data && !r.Merge:
 		return refuse("data is only restored by a rollback that is merged")
-	case data && (r.Release == "" || r.Snapshot == ""):
+	case r.Stack != "" && r.DataOnly && r.Snapshot == "":
+		return refuse("restoring data needs a backup")
+	case r.Stack == "" && data && (r.Release == "" || r.Snapshot == ""):
 		return refuse("restoring data needs a release and a snapshot")
 	case r.DataOnly && r.To != "":
 		return refuse("a request for only data names no version to go back to")

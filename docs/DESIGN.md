@@ -74,7 +74,9 @@ cluster. The break-glass path stays `kubectl`.
   takes an admission policy when it may ask for syncs. The service cannot tell
   whether a person really asked, so a clusterdeck that was taken over can still
   roll an app back to a version it recently ran, or a Docker app to one of the last
-  10 versions of its folder. The limits bound how often.
+  10 versions of its folder. It can also ask the restore step of a Docker app for a
+  backup, by time only. The step finds the backup itself, saves the current data
+  first, and leaves the app stopped when there is no such backup. The limits bound how often.
 - Write access exists only when `actions.enabled` is true: `create` on Jobs
   and Events, `patch` on Deployments, StatefulSets and DaemonSets, and
   `update` on Deployments (rollback), cluster-wide or only in

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/fattyatom/clusterdeck/internal/doco"
@@ -50,7 +51,8 @@ func demoDocker(now time.Time) *doco.Client {
 		container("production", "wiki", "db", "postgres:18", "running", "healthy", 0, older, 9*24*time.Hour),
 		container("production", "wiki", "wiki", "ghcr.io/example/wiki:7.3", "running", "unhealthy", 0, newer, 2*time.Hour))
 	s.SetProject("testing-wiki",
-		container("testing", "wiki", "wiki", "ghcr.io/example/wiki:7.4", "running", "starting", 0, newer, time.Minute))
+		container("testing", "wiki", "wiki", "ghcr.io/example/wiki:7.4", "running", "starting", 0, newer, time.Minute),
+		container("testing", "wiki", "backup", "ghcr.io/example/backup:1.2", "created", "", 0, newer, time.Minute, isJob, "true", "cd.doco.job.execution_mode", "one_off", "clusterdeck.io/role", "backup"))
 
 	stacks := []fake.Target{{Stack: "production-status"}, {Stack: "production-wiki"}, {Stack: "testing-status"}, {Stack: "testing-wiki"}}
 	run := func(id, trigger, status, message string, age time.Duration, targets ...fake.Target) fake.Run {
@@ -63,6 +65,11 @@ func demoDocker(now time.Time) *doco.Client {
 	s.AddRun(run("run-4", "poll", "failed", "self-update handover in progress", 2*time.Minute, stacks...))
 	cleanup := run("job-1", "scheduled_job", "failed", "container testing-status/cleanup exited with status 3", 7*time.Hour, fake.Target{Stack: "testing-status"})
 	s.AddRun(cleanup)
+	for i, status := range []string{"succeeded", "failed", "succeeded", "succeeded"} {
+		backup := run(fmt.Sprintf("backup-%d", i), "scheduled_job", status, "", time.Duration(3+6*i)*time.Hour, fake.Target{Stack: "testing-wiki"})
+		backup.Repository = "scheduled:testing-wiki-backup-1"
+		s.AddRun(backup)
+	}
 	s.SetJobs(
 		fake.Job{Name: "cleanup", Stack: "testing-status", Schedule: "0 4 * * *", ExecutionMode: "restart", Status: "exited (3)", Enabled: true, Valid: true, LastRunAt: at(7 * time.Hour), NextRunAt: at(-17 * time.Hour), LastRun: &cleanup},
 		fake.Job{Name: "cleanup", Stack: "production-status", Schedule: "0 4 * * *", ExecutionMode: "restart", Status: "exited (0)", Enabled: true, Valid: true, LastRunAt: at(7 * time.Hour), NextRunAt: at(-17 * time.Hour)},

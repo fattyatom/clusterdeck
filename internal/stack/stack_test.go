@@ -60,6 +60,14 @@ func (f *fakeGit) RollBackStack(_ context.Context, req gitops.StackRequest) (*gi
 
 type fakeDocker struct{ err error }
 
+var taken = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+
+const backup = "2026-01-02T03:04:05Z/2026-01-02T03:05:00Z"
+
+func (f fakeDocker) Backups(context.Context, string) ([]doco.Backup, error) {
+	return []doco.Backup{{Start: taken, End: taken.Add(55 * time.Second)}}, f.err
+}
+
 func (f fakeDocker) App(context.Context, string) (*doco.App, error) {
 	return &doco.App{Revision: "2222222"}, f.err
 }
@@ -147,6 +155,55 @@ func TestARollbackIsConfirmedAndAsksForWhatWasSeen(t *testing.T) {
 	}
 	if want := (gitops.StackRequest{Stacks: from, Name: "testing-shop", From: "3333333", To: "1111111", User: "me@example.com"}); len(git.wrote) != 1 || git.wrote[0] != want {
 		t.Fatalf("wrote %+v, want %+v", git.wrote, want)
+	}
+}
+
+func TestTheDataGoesBackToABackupOfTheList(t *testing.T) {
+	r, git := newRollbacks()
+	if list, err := r.Backups(ctx, "testing-shop"); err != nil || len(list) != 1 || list[0] != (Backup{ID: backup, At: taken}) {
+		t.Fatalf("%+v, %v", list, err)
+	}
+	for _, to := range []string{"1111111", ""} {
+		git.wrote = nil
+		req := ask()
+		req.To, req.Backup = to, backup
+		if said, err := r.RollBack(ctx, "testing-shop", req, "me"); err != nil || strings.Contains(said, "within a day") {
+			t.Fatalf("to %q: %q, %v", to, said, err)
+		}
+		if len(git.wrote) != 1 || git.wrote[0].Backup != backup || git.wrote[0].To != to {
+			t.Errorf("wrote %+v", git.wrote)
+		}
+	}
+	git.pr.Unmerged = "a review is required"
+	req := ask()
+	req.Backup = backup
+	if said, err := r.RollBack(ctx, "testing-shop", req, "me"); err != nil || !strings.Contains(said, "within a day") {
+		t.Errorf("left open: %q, %v, want it to say how long the request counts", said, err)
+	}
+}
+
+func TestDataRollbacksThatAreRefused(t *testing.T) {
+	r, git := newRollbacks()
+	req := ask()
+	req.Backup = "2026-01-01T03:04:05Z/2026-01-01T03:05:00Z"
+	if _, err := r.RollBack(ctx, "testing-shop", req, "me"); !errors.Is(err, kube.ErrInvalid) || !strings.Contains(err.Error(), "look again") || len(git.wrote) != 0 {
+		t.Errorf("a backup not on the list: %v, wrote %v", err, git.wrote)
+	}
+	req = ask()
+	req.To = ""
+	if _, err := r.RollBack(ctx, "testing-shop", req, "me"); !errors.Is(err, kube.ErrInvalid) || len(git.wrote) != 0 {
+		t.Errorf("nothing chosen: %v, wrote %v", err, git.wrote)
+	}
+	if _, err := r.Backups(ctx, "production-shop"); !errors.Is(err, kube.ErrInvalid) {
+		t.Errorf("backups of an app not on the list: %v", err)
+	}
+	r.Docker = fakeDocker{err: errors.New("down")}
+	req.Backup = backup
+	if _, err := r.RollBack(ctx, "testing-shop", req, "me"); err == nil || errors.Is(err, kube.ErrInvalid) || len(git.wrote) != 0 {
+		t.Errorf("doco-cd down: %v, wrote %v", err, git.wrote)
+	}
+	if _, err := r.RollBack(ctx, "testing-shop", ask(), "me"); err != nil {
+		t.Errorf("doco-cd down, without data: %v", err)
 	}
 }
 

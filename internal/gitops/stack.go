@@ -28,12 +28,14 @@ type Stacks struct {
 }
 
 // StackRequest is a rollback of a stack. From is the newest commit of its folder.
+// Without To only its data goes back, to Backup.
 type StackRequest struct {
 	Stacks
-	Name string
-	From string
-	To   string
-	User string
+	Name   string
+	From   string
+	To     string
+	Backup string
+	User   string
 	// Auto and Reason are of a rollback nobody asked for.
 	Auto   bool
 	Reason string
@@ -51,6 +53,8 @@ type StackVersion struct {
 	Blocked string `json:"blocked,omitempty"`
 	// Review says why a rollback to it is left for a person to merge.
 	Review string `json:"review,omitempty"`
+	// Restores says that its data can go back too.
+	Restores bool `json:"restores,omitempty"`
 }
 
 // StackApp is what a stack is called where applications of Argo CD are too, so
@@ -247,13 +251,18 @@ func (g *GitHub) look(ctx context.Context, repo string, from Stacks, head stack,
 	if err != nil {
 		return err
 	}
+	files, _, err := g.contents(ctx, repo, then.dir(), v.Revision)
+	if err != nil && !isStatus(err, http.StatusNotFound) {
+		return err
+	}
+	v.Restores = slices.ContainsFunc(files, func(e contentEntry) bool { return e.Name == StackRequestFile })
 	// The images only help to choose, so a version without them stays.
 	v.Images, _ = g.composed(ctx, repo, v.Revision, then, newRenderSet())
 	return nil
 }
 
 // RollBackStack puts the folder of a stack back to an earlier commit, and merges
-// that when nothing speaks against it. The data of the stack is left alone.
+// that when nothing speaks against it. The data is left alone without a backup.
 func (g *GitHub) RollBackStack(ctx context.Context, r StackRequest) (*PullRequest, error) {
 	repo, err := r.repo()
 	if err != nil {
@@ -268,10 +277,16 @@ func (g *GitHub) RollBackStack(ctx context.Context, r StackRequest) (*PullReques
 			return nil, err
 		}
 	}
+	request, err := r.request(time.Now())
+	if err != nil {
+		return nil, err
+	}
 	src := Source{RepoURL: r.RepoURL, Path: head.dir(), TargetRevision: r.Branch}
 	req := Request{App: StackApp(r.Name), Source: src, FromRevision: r.From, ToRevision: r.To, User: r.User, Auto: r.Auto, Reason: r.Reason}
-	pr, err := g.openRollback(ctx, req, func(ctx context.Context, repo string, base baseRef) (origin, error) {
-		return g.checkStack(ctx, repo, r, src.Path, base)
+	pr, err := g.openRollback(ctx, req, request != "", func(ctx context.Context, repo string, base baseRef) (origin, error) {
+		from, err := g.checkStack(ctx, repo, r, src.Path, base)
+		from.request, from.keep = request, r.keepRequest
+		return from, err
 	})
 	return g.merged(ctx, src, pr, err)
 }
@@ -284,16 +299,18 @@ func (g *GitHub) checkStack(ctx context.Context, repo string, r StackRequest, di
 	if len(versions) == 0 || versions[0].SHA != r.From {
 		return origin{}, fmt.Errorf("%w: git has a newer change to %s; look again", ErrInvalid, r.Name)
 	}
-	if !slices.ContainsFunc(versions, func(c commit) bool { return c.SHA == r.To }) {
+	if r.To != "" && !slices.ContainsFunc(versions, func(c commit) bool { return c.SHA == r.To }) {
 		return origin{}, fmt.Errorf("%w: %s is not among the last %d versions of %s; roll back further with a pull request of your own", ErrInvalid, short(r.To), maxVersions, r.Name)
 	}
 	head, err := g.stackAt(ctx, repo, r.Name, base.head, r.Stacks)
 	if err != nil {
 		return origin{}, err
 	}
-	then, err := g.stackAt(ctx, repo, r.Name, r.To, r.Stacks)
-	if err != nil {
-		return origin{}, err
+	then := head
+	if r.To != "" {
+		if then, err = g.stackAt(ctx, repo, r.Name, r.To, r.Stacks); err != nil {
+			return origin{}, err
+		}
 	}
 	review, err := head.changedSince(then, r.Config)
 	if err != nil {
@@ -304,8 +321,15 @@ func (g *GitHub) checkStack(ctx context.Context, repo string, r StackRequest, di
 	}
 	return origin{
 		intro: func(dir string, req Request) string {
-			return fmt.Sprintf("doco-cd deploys **%s** from this repository, so a rollback has to go through git.\n\n", r.Name) +
-				fmt.Sprintf("This restores `%s` to how it was at `%s`. Its newest change so far is `%s`. **The data in its volumes stays as it is.** ", dir, short(req.ToRevision), short(req.FromRevision))
+			intro := fmt.Sprintf("doco-cd deploys **%s** from this repository, so a rollback has to go through git.\n\n", r.Name) + r.describeData(dir)
+			if req.ToRevision == "" {
+				return intro + "Its version and settings stay as they are. "
+			}
+			intro += fmt.Sprintf("This restores `%s` to how it was at `%s`. Its newest change so far is `%s`. ", dir, short(req.ToRevision), short(req.FromRevision))
+			if r.Backup == "" {
+				intro += "**The data in its volumes stays as it is.** "
+			}
+			return intro
 		},
 		files:  "Compose files",
 		keys:   "`extends`, `include`, `env_file`, mounts and the like",

@@ -1,6 +1,6 @@
 <script>
   import { api, post } from "../lib/api.js";
-  import { firstTarget, imagesText, mergeText, targetsOf, versionNote } from "../lib/docker.js";
+  import { STAY, dataWarning, firstTarget, imagesText, mergeText, restores, rollbackBody, targetsOf, versionNote } from "../lib/docker.js";
   import { fmtAgo, shortRev } from "../lib/format.js";
   import ActionDialog from "./ActionDialog.svelte";
 
@@ -8,28 +8,44 @@
   let versions = $state(null);
   let error = $state("");
   let to = $state("");
+  let backups = $state(null);
+  let backupsError = $state("");
+  let backup = $state("");
   let confirmText = $state("");
   const path = $derived(`/api/docker/${encodeURIComponent(stack)}`);
   const targets = $derived(targetsOf(versions));
+  const withData = $derived(!!versions?.[0]?.restores);
+  const restorable = $derived(restores(versions, to));
+  const body = $derived(versions && rollbackBody(versions, to, backup, confirmText));
+  const warning = $derived(dataWarning(to, body?.backup));
   const target = $derived(targets.find((v) => v.revision === to));
 
   $effect(() => {
     if (!open) return;
     let current = true;
-    versions = null;
-    error = to = confirmText = "";
+    versions = backups = null;
+    error = backupsError = to = backup = confirmText = "";
     api(`${path}/versions`).then(
       (list) => {
         if (!current) return;
         versions = list;
-        to = firstTarget(list);
+        to = firstTarget(list) || (list[0]?.restores ? STAY : "");
+        if (!list[0]?.restores) return;
+        api(`${path}/backups`).then(
+          (taken) => current && (backups = taken),
+          (e) => current && (backupsError = e.message),
+        );
       },
       (e) => current && (error = e.message),
     );
     return () => (current = false);
   });
 
-  const run = () => post(`${path}/rollback`, { from: versions[0].revision, to, confirm: confirmText });
+  $effect(() => {
+    if (!restorable) backup = "";
+  });
+
+  const run = () => post(`${path}/rollback`, body);
 </script>
 
 <ActionDialog
@@ -39,7 +55,7 @@
   label="Roll back"
   working="Rolling back…"
   note="Working in git. This takes a few seconds and carries on if you leave this page."
-  ready={!!target && confirmText === stack}
+  ready={!!body && confirmText === stack}
   {run}
   onsettled={() => done?.()}
 >
@@ -47,11 +63,17 @@
     <p class="err">{error}</p>
   {:else if !versions}
     <p class="muted">Loading…</p>
-  {:else if !targets.length}
+  {:else if !targets.length && !withData}
     <p>There is no earlier version of {stack} in git.</p>
   {:else}
     <fieldset class="fields versions">
       <legend>Go back to</legend>
+      {#if withData}
+        <label>
+          <input type="radio" name="version" value={STAY} bind:group={to} />
+          <span>Stay on the current version <span class="muted small">and only bring back the data</span></span>
+        </label>
+      {/if}
       {#each targets as v (v.revision)}
         <label>
           <input type="radio" name="version" value={v.revision} disabled={!!v.blocked} bind:group={to} />
@@ -63,8 +85,27 @@
         </label>
       {/each}
     </fieldset>
-    <div class="callout warn">Only the app's version and settings go back. Its data stays as it is now, and an older version may not be able to read data that a newer one changed.</div>
-    {#if target}<p class="muted">{mergeText(target)}</p>{/if}
+    {#if withData}
+      <fieldset class="fields versions">
+        <legend>Data</legend>
+        <label>
+          <input type="radio" name="data" value="" bind:group={backup} />
+          <span>Keep the data as it is now</span>
+        </label>
+        {#each backups ?? [] as b (b.id)}
+          <label>
+            <input type="radio" name="data" value={b.id} disabled={!restorable} bind:group={backup} />
+            <span>Backup from {new Date(b.at).toLocaleString()} <span class="muted small">{fmtAgo(b.at)}</span></span>
+          </label>
+        {/each}
+      </fieldset>
+      {#if backupsError}<p class="err small">The backups could not be read: {backupsError}</p>
+      {:else if !backups}<p class="muted small">Loading the backups…</p>
+      {:else if !backups.length}<p class="muted small">doco-cd remembers no backup of this app. It forgets them when it restarts, so look again after the next one.</p>
+      {:else if !restorable}<p class="muted small">That version can't restore a backup, so its data stays as it is.</p>{/if}
+    {/if}
+    {#if warning}<div class="callout warn">{warning}</div>{/if}
+    <p class="muted">{body ? mergeText(target) : withData ? "Pick an earlier version, a backup, or both." : "Pick an earlier version."}</p>
     <label for="stack-confirm">Type <strong class="mono">{stack}</strong> to confirm</label>
     <input id="stack-confirm" autocomplete="off" placeholder={stack} bind:value={confirmText} />
   {/if}

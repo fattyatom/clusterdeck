@@ -9,7 +9,10 @@ import (
 	"github.com/fattyatom/clusterdeck/internal/gitops"
 )
 
-const deployFile = ".doco-cd.testing.yml"
+const (
+	deployFile = ".doco-cd.testing.yml"
+	backup     = "2026-01-02T03:04:05Z/2026-01-02T03:05:00Z"
+)
 
 func stackWorld() *world {
 	w := newWorld()
@@ -38,21 +41,42 @@ func TestAStackIsRolledBackInTheServicesOwnDeploymentFile(t *testing.T) {
 	}
 }
 
+func TestTheDataOfAStackGoesBackToo(t *testing.T) {
+	for name, to := range map[string]string{"with a version": earlier, "alone": ""} {
+		w := stackWorld()
+		req := askStack()
+		req.To, req.Snapshot, req.DataOnly = to, backup, to == ""
+		if _, err := w.RollBack(ctx, req); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := w.git.stacks[0]; got.Backup != backup || got.To != to || got.From != current {
+			t.Errorf("%s: asked git for %+v", name, got)
+		}
+		if !strings.Contains(w.log.String(), backup) {
+			t.Errorf("%s: log = %s, want the backup", name, w.log)
+		}
+	}
+}
+
 func TestStackRequestsThatAreRefused(t *testing.T) {
 	for name, tc := range map[string]struct {
 		change func(*Request)
 		says   string
 	}{
-		"an application too":     {func(r *Request) { r.Application = "shop-testing" }, "alone"},
-		"with data":              {func(r *Request) { r.Release, r.Snapshot = "testing-shop-3333333", dump }, "without its data"},
-		"only data":              {func(r *Request) { r.DataOnly = true }, "without its data"},
-		"nobody asked":           {func(r *Request) { r.Auto = true }, "automatic"},
-		"left open":              {func(r *Request) { r.Merge = false }, "merged"},
-		"no user":                {func(r *Request) { r.User = "" }, "user"},
-		"a name that is a path":  {func(r *Request) { r.Stack = "../shop" }, "not the name"},
-		"a target that is a ref": {func(r *Request) { r.To = "main" }, "not a commit"},
-		"no target":              {func(r *Request) { r.To = "" }, "not a commit"},
-		"a start that is a ref":  {func(r *Request) { r.From = "main" }, "not a commit"},
+		"an application too":                      {func(r *Request) { r.Application = "shop-testing" }, "alone"},
+		"with a release":                          {func(r *Request) { r.Release, r.Snapshot = "testing-shop-3333333", dump }, "without a release"},
+		"only data, of a backup it does not name": {func(r *Request) { r.DataOnly, r.To = true, "" }, "needs a backup"},
+		"only data, and a version":                {func(r *Request) { r.DataOnly, r.Snapshot = true, backup }, "names no version"},
+		"nobody asked":                            {func(r *Request) { r.Auto = true }, "automatic"},
+		"nobody asked, with data":                 {func(r *Request) { r.Auto, r.Snapshot = true, backup }, "never restored automatically"},
+		"data, left open":                         {func(r *Request) { r.Merge, r.Snapshot = false, backup }, "merged"},
+		"data, no target":                         {func(r *Request) { r.To, r.Snapshot = "", backup }, "not a commit"},
+		"left open":                               {func(r *Request) { r.Merge = false }, "merged"},
+		"no user":                                 {func(r *Request) { r.User = "" }, "user"},
+		"a name that is a path":                   {func(r *Request) { r.Stack = "../shop" }, "not the name"},
+		"a target that is a ref":                  {func(r *Request) { r.To = "main" }, "not a commit"},
+		"no target":                               {func(r *Request) { r.To = "" }, "not a commit"},
+		"a start that is a ref":                   {func(r *Request) { r.From = "main" }, "not a commit"},
 	} {
 		w := stackWorld()
 		req := askStack()
@@ -99,5 +123,16 @@ func TestTheClientNamesOnlyTheStack(t *testing.T) {
 	}
 	if len(service.asked) != 1 || service.asked[0] != askStack() {
 		t.Fatalf("asked %+v, want %+v", service.asked, askStack())
+	}
+	for to, only := range map[string]bool{earlier: false, "": true} {
+		service.asked = nil
+		if _, err := c.RollBackStack(ctx, gitops.StackRequest{Name: "testing-shop", From: current, To: to, Backup: backup, User: "me@example.com"}); err != nil {
+			t.Fatal(err)
+		}
+		want := askStack()
+		want.To, want.Snapshot, want.DataOnly = to, backup, only
+		if service.asked[0] != want {
+			t.Errorf("asked %+v, want %+v", service.asked[0], want)
+		}
 	}
 }

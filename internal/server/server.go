@@ -31,6 +31,7 @@ type Docker interface {
 type Stacks interface {
 	Names(ctx context.Context) ([]string, error)
 	Versions(ctx context.Context, name string) ([]gitops.StackVersion, error)
+	Backups(ctx context.Context, name string) ([]stack.Backup, error)
 	RollBack(ctx context.Context, name string, req stack.Request, user string) (string, error)
 }
 
@@ -119,6 +120,7 @@ func New(cluster Provider, provider metrics.Provider, opts Options) *Server {
 	s.mux.Handle("GET /api/rollouts/{ns}/{app}", s.read(s.handleRollouts))
 	s.mux.Handle("GET /api/docker", s.read(s.handleDocker))
 	s.mux.Handle("GET /api/docker/{stack}/versions", s.read(s.handleStackVersions))
+	s.mux.Handle("GET /api/docker/{stack}/backups", s.read(s.handleStackBackups))
 	s.mux.Handle("POST /api/docker/{stack}/rollback", s.action(s.handleStackRollback))
 	s.mux.Handle("GET /api/releases", s.read(s.handleReleases))
 	s.mux.Handle("GET /api/releases/{id}/rollback", s.read(s.handleRollbackPlan))
@@ -527,6 +529,18 @@ func (s *Server) handleStackVersions(w http.ResponseWriter, r *http.Request) err
 		return err
 	}
 	writeJSON(w, http.StatusOK, versions)
+	return nil
+}
+
+func (s *Server) handleStackBackups(w http.ResponseWriter, r *http.Request) error {
+	if s.opts.Stacks == nil {
+		return stack.ErrNotConfigured
+	}
+	backups, err := s.opts.Stacks.Backups(r.Context(), r.PathValue("stack"))
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, backups)
 	return nil
 }
 

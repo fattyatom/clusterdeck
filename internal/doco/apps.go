@@ -30,6 +30,7 @@ const (
 	labelAutostart = "cd.doco.deployment.autostart"
 	labelOneShot   = "cd.doco.deployment.one_shot"
 	labelJob       = "cd.doco.job.enabled"
+	labelJobMode   = "cd.doco.job.execution_mode"
 	labelEphemeral = "cd.doco.job.ephemeral"
 	labelOneOff    = "com.docker.compose.oneoff"
 	labelDependsOn = "com.docker.compose.depends_on"
@@ -100,6 +101,14 @@ func (c *Client) Apps(ctx context.Context) ([]App, error) {
 
 // App reads one project. A project doco-cd does not manage is ErrNotFound.
 func (c *Client) App(ctx context.Context, stack string) (*App, error) {
+	own, err := c.containers(ctx, stack)
+	if err != nil {
+		return nil, err
+	}
+	return describe(stack, own), nil
+}
+
+func (c *Client) containers(ctx context.Context, stack string) ([]container, error) {
 	if !stackPattern.MatchString(stack) {
 		return nil, fmt.Errorf("%w: that is not a project name", ErrNotFound)
 	}
@@ -116,7 +125,7 @@ func (c *Client) App(ctx context.Context, stack string) (*App, error) {
 	if len(own) == 0 {
 		return nil, fmt.Errorf("%w: doco-cd does not manage project %s", ErrNotFound, stack)
 	}
-	return describe(stack, own), nil
+	return own, nil
 }
 
 func describe(stack string, containers []container) *App {

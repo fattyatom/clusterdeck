@@ -26,7 +26,8 @@ type Request struct {
 	// what the service lists as such.
 	Auto   bool   `json:"auto,omitempty"`
 	Reason string `json:"reason,omitempty"`
-	// Release and Snapshot put data back too, or alone with DataOnly.
+	// Release and Snapshot put data back too, or alone with DataOnly. For a stack
+	// Snapshot is a gitops.Backup, and there is no release.
 	Release  string `json:"release,omitempty"`
 	Snapshot string `json:"snapshot,omitempty"`
 	DataOnly bool   `json:"dataOnly,omitempty"`

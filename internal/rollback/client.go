@@ -59,7 +59,7 @@ func (c *Client) RollBack(ctx context.Context, req gitops.RestoreRequest) (*gito
 }
 
 func (c *Client) RollBackStack(ctx context.Context, r gitops.StackRequest) (*gitops.PullRequest, error) {
-	return c.ask(ctx, Request{Stack: r.Name, From: r.From, To: r.To, User: r.User, Auto: r.Auto, Reason: r.Reason, Merge: true})
+	return c.ask(ctx, Request{Stack: r.Name, From: r.From, To: r.To, Snapshot: r.Backup, DataOnly: r.To == "", User: r.User, Auto: r.Auto, Reason: r.Reason, Merge: true})
 }
 
 func request(r gitops.RestoreRequest) Request {

@@ -35,6 +35,7 @@ type Writer interface {
 
 type Docker interface {
 	App(ctx context.Context, stack string) (*doco.App, error)
+	Backups(ctx context.Context, stack string) ([]doco.Backup, error)
 }
 
 type Rollbacks struct {
@@ -53,11 +54,19 @@ type Rollbacks struct {
 }
 
 // Request repeats what the person saw: From is the newest version of the list
-// they chose To from.
+// they chose To from. Backup is the id of one, or "" to leave the data alone.
+// With a Backup, To may be "" to leave the version alone.
 type Request struct {
 	From    string `json:"from"`
 	To      string `json:"to"`
+	Backup  string `json:"backup"`
 	Confirm string `json:"confirm"`
+}
+
+// Backup is one that the data of an app can go back to.
+type Backup struct {
+	ID string    `json:"id"`
+	At time.Time `json:"at"`
 }
 
 func refuse(format string, args ...any) error {
@@ -127,6 +136,22 @@ func (r *Rollbacks) Versions(ctx context.Context, name string) ([]gitops.StackVe
 	return versions, asked(err)
 }
 
+// Backups lists what the data of a stack can go back to, newest first.
+func (r *Rollbacks) Backups(ctx context.Context, name string) ([]Backup, error) {
+	if err := r.offered(ctx, name); err != nil {
+		return nil, err
+	}
+	taken, err := r.Docker.Backups(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Backup, 0, len(taken))
+	for _, b := range taken {
+		out = append(out, Backup{ID: gitops.Backup(b.Start, b.End), At: b.Start})
+	}
+	return out, nil
+}
+
 // RollBack opens the pull request a person confirmed, and has it merged.
 func (r *Rollbacks) RollBack(ctx context.Context, name string, req Request, user string) (string, error) {
 	if user == "" {
@@ -142,11 +167,27 @@ func (r *Rollbacks) RollBack(ctx context.Context, name string, req Request, user
 	if req.Confirm != name {
 		return "", refuse("type %s to confirm", name)
 	}
-	pr, err := r.Writer.RollBackStack(ctx, gitops.StackRequest{Stacks: r.From, Name: name, From: req.From, To: req.To, User: user})
+	if req.Backup == "" && req.To == "" {
+		return "", refuse("pick a version or a backup to go back to")
+	}
+	if req.Backup != "" {
+		backups, err := r.Backups(ctx, name)
+		if err != nil {
+			return "", err
+		}
+		if !slices.ContainsFunc(backups, func(b Backup) bool { return b.ID == req.Backup }) {
+			return "", refuse("that backup is not among the last ones of %s any more; look again", name)
+		}
+	}
+	pr, err := r.Writer.RollBackStack(ctx, gitops.StackRequest{Stacks: r.From, Name: name, From: req.From, To: req.To, Backup: req.Backup, User: user})
 	if err != nil {
 		return "", asked(err)
 	}
-	return outcome(pr), nil
+	said := outcome(pr)
+	if req.Backup != "" && pr.Unmerged != "" && !pr.Existing {
+		said += " Merge it within a day: after that the data stays as it is."
+	}
+	return said, nil
 }
 
 func outcome(pr *gitops.PullRequest) string {

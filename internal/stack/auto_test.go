@@ -39,6 +39,8 @@ type deck struct {
 
 func (d *deck) App(context.Context, string) (*doco.App, error) { a := d.app; return &a, d.down }
 
+func (d *deck) Backups(context.Context, string) ([]doco.Backup, error) { return nil, d.down }
+
 func (d *deck) StackNames(context.Context, gitops.Stacks) ([]string, error) {
 	return []string{"testing-shop", "testing-blog"}, nil
 }
