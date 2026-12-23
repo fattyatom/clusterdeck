@@ -14,11 +14,14 @@ skill) and unit tests for the logic behind it (here).
   `#apps/<env>/<app>`, `#releases/<application>`, `#rollouts/<ns>/<app>`, `#overview`, …), the shared
   result and confirm dialogs.
 - `src/views/*.svelte`: one per tab (`Overview`, `Apps` with its env sidebar,
-  `Docker`, `Backups`, `Load`), plus `AppPage` (one app: deploy, containers,
-  backups), `AppReleases` (releases, rollout history and rollback) and `Activity`.
-- `src/components/*.svelte`: `Modal` (native `<dialog>`),
-  `ActionDialog` (every dialog that changes something), `DataTable`, `Chart`,
-  `LogViewer`, `RestoreDialog`, `Badge`, `UsageBar`.
+  `Activity`, `Docker`, `Backups`, `Load`), plus `AppPage` (one app: deploy, containers,
+  backups) and `AppReleases` (releases, rollout history and rollback).
+- `src/components/*.svelte`:
+  - shared by several pages: `Modal` (native `<dialog>`), `ActionDialog` (every
+    dialog that changes something), `DataTable`, `Badge`, `Output` (an action's
+    answer, with links), `RestoreDialog`
+  - for one page: `Chart` (Load), `UsageBar` (Overview), `LogViewer` (AppPage),
+    `Releases`, `Rollout` and `RollbackDialog` (AppReleases)
 - `src/lib/*.js`: all logic, each with a `*.test.js` beside it.
   - `api.js`: `api(path)` and `post(path, body)`. They always send
     `X-Requested-With: clusterdeck`, throw on errors, and send the user to login on 401.
@@ -28,7 +31,22 @@ skill) and unit tests for the logic behind it (here).
   - `catalog.js`: groups apps into environments and app pages, and decides
     `canAct(config, namespace)`. Gate every action button on it, not on
     `config.actionsEnabled` alone.
-  - `format.js`, `releases.js`, `logs.js`: pure formatting and decisions.
+  - `format.js`: units, times, the router and its `*Href` helpers, and `tone(status)`,
+    the colour of a state.
+  - `releases.js`, `activity.js`, `logs.js`, `docker.js`: the decisions of one area each.
+  - `action.js`: turns an action's result or error into what the dialog shows.
+
+## Where new code goes
+
+- **Look for it first.** Search `components/` and `lib/` before writing markup or a
+  helper. Extend what is there with a prop or a case, rather than writing a second one.
+- **The second use makes it shared.** A table, row or button handler that a second view
+  needs moves to `components/`, or to `lib/` when it is logic. Never copy it between views.
+- **One place decides what a state looks like.** Show a state with `Badge` and `tone()`.
+  Give a new state a tone there, not a colour in the view.
+- **Views don't build addresses.** A link to another page uses an `*Href` helper in `lib/`,
+  tested against `parseRoute`, so both directions stay in step.
+- **`format.js` is for formatting.** Logic about one area goes in that area's file.
 
 ## Keep `.svelte` files thin
 
