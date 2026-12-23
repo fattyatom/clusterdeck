@@ -105,7 +105,7 @@ func demoRollbackService(cs *fake.Clientset, cluster *kube.Client) *rollback.Cli
 	git := &demoGit{}
 	// No interval and a high limit, so the same rollback can be tried over and over.
 	service := rollback.NewService(cluster, git, rollback.Rules{
-		Repo: "example/infra", Branch: "main", StackConfig: ".doco-cd.testing.yml", ArgoNamespace: "argocd", Namespaces: cluster.ActionNamespaces, HourlyLimit: 1000,
+		Repo: "example/infra", Branch: "main", StackConfig: ".doco-cd.testing.yml", AutoApps: []string{"calendar-testing"}, ArgoNamespace: "argocd", Namespaces: cluster.ActionNamespaces, HourlyLimit: 1000,
 	}, logger)
 	callers := &rollback.Callers{Core: cs, User: account, Audience: audience, Logger: logger}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")

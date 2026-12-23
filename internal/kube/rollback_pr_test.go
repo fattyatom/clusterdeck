@@ -209,6 +209,11 @@ func TestAutoRollbackByPR(t *testing.T) {
 			}
 		})
 	}
+	covered := setup(&fakeGit{})
+	covered.ReleasedApps = []string{"shop"}
+	if res, err := covered.AutoRollback(ctx, nil); err != nil || len(res) != 0 {
+		t.Fatalf("an application whose releases are rolled back whole: %+v, %v", res, err)
+	}
 	if g := (&fakeGit{landed: true}); len(func() []gitops.Request { setup(g).AutoRollback(ctx, nil); return g.opened }()) != 0 {
 		t.Fatal("no pull request may be opened after a rollback landed")
 	}

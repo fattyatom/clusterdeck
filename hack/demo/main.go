@@ -226,9 +226,9 @@ func main() {
 				"metadata": map[string]any{"name": name}, "usage": map[string]any{"cpu": use[0], "memory": use[1]}}}, "")
 	}
 	revisions := map[string][2]string{"shop": {"8d0e4b2aa1c30b7e", "3f2a9c1e5b7d44aa"}, "shop-testing": {"8d0e4b2aa1c30b7e", "5c1d7e9f0a2b63cc"}, "photos": {"8d0e4b2aa1c30b7e", "3f2a9c1e5b7d44aa"},
-		"forum-testing": {"1b9e5d70c3a2f864", "a6f0c2d4e8b19375"}, "docs-testing": {"9c4d1e2f3a5b6c7d", demoDocsRollback}, "tasks-testing": {"", demoTasksCurrent}, "notes": {"8d0e4b2aa1c30b7e", "3f2a9c1e5b7d44aa"}}
+		"forum-testing": {"1b9e5d70c3a2f864", "a6f0c2d4e8b19375"}, "docs-testing": {"9c4d1e2f3a5b6c7d", demoDocsRollback}, "tasks-testing": {"", demoTasksCurrent}, "calendar-testing": {demoCalendarGood, demoCalendarBad}, "notes": {"8d0e4b2aa1c30b7e", "3f2a9c1e5b7d44aa"}}
 	for ns, st := range map[string][3]string{"shop": {"Synced", "Healthy", "auto"}, "shop-testing": {"OutOfSync", "Healthy", "auto"}, "photos": {"Synced", "Degraded", "heal"},
-		"forum-testing": {"Synced", "Healthy", "auto"}, "docs-testing": {"Synced", "Healthy", "auto"}, "tasks-testing": {"Synced", "Healthy", "auto"}, "notes": {"Synced", "Degraded", "auto"}} {
+		"forum-testing": {"Synced", "Healthy", "auto"}, "docs-testing": {"Synced", "Healthy", "auto"}, "tasks-testing": {"Synced", "Healthy", "auto"}, "calendar-testing": {"Synced", "Healthy", "auto"}, "notes": {"Synced", "Degraded", "auto"}} {
 		automated := map[string]any{"prune": true}
 		if st[2] == "heal" {
 			automated["selfHeal"] = true
@@ -257,11 +257,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	cluster.ActionNamespaces = []string{"shop-testing", "photos", "blog", "forum-testing", "docs-testing", "tasks-testing"}
+	cluster.ActionNamespaces = []string{"shop-testing", "photos", "blog", "forum-testing", "docs-testing", "tasks-testing", "calendar-testing"}
 	git := demoRollbackService(cs, cluster)
 	cluster.Git = git
 	recorder := demoRecorder(cs, cluster, now)
-	recorder.Cluster, recorder.Git = cluster, git
+	recorder.Cluster, recorder.Git, recorder.Auto = cluster, git, []string{"calendar-testing"}
 	go recorder.Run(context.Background(), 2*time.Second)
 	docker := demoDocker(now)
 	stacks := &stack.Rollbacks{Reader: &demoGit{}, Writer: git, Docker: docker}
@@ -269,6 +269,7 @@ func main() {
 		h := server.New(demoLogs{cluster}, wave{}, server.Options{
 			ClusterName: "demo-cluster", AuthHeader: "X-Forwarded-Email", ActionsEnabled: actions, ViewOnlyUsers: viewOnly, ActionNamespaces: cluster.ActionNamespaces, AutoRollback: true, GitRollback: true,
 			Static: web.FS(), Logger: slog.New(slog.NewTextHandler(os.Stderr, nil)), Releases: recorder, Docker: docker, Stacks: stacks,
+			AutoRollbackApps: append([]string{"docker/testing-status", "docker/testing-wiki"}, recorder.Auto...), AutoStacks: demoNotes(now),
 		})
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			r.Header.Set("X-Forwarded-Email", demoUser)

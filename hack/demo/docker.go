@@ -5,7 +5,18 @@ import (
 
 	"github.com/fattyatom/clusterdeck/internal/doco"
 	"github.com/fattyatom/clusterdeck/internal/doco/fake"
+	"github.com/fattyatom/clusterdeck/internal/stack"
 )
+
+// demoNotes shows an app that would not be rolled back by itself, and one that never had to be.
+func demoNotes(now time.Time) func() map[string]*stack.Note {
+	return func() map[string]*stack.Note {
+		return map[string]*stack.Note{
+			"testing-status": nil,
+			"testing-wiki":   {At: now.Add(-20 * time.Minute), Text: "Not rolled back automatically: no version was seen running well since clusterdeck started."},
+		}
+	}
+}
 
 func demoDocker(now time.Time) *doco.Client {
 	const key = "demo"

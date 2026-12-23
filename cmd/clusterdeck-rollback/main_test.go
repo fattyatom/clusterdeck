@@ -84,7 +84,7 @@ func TestSettingsReachTheService(t *testing.T) {
 	addr := l.Addr().String()
 	l.Close()
 	env := settings(t, api.URL)
-	env["LISTEN_ADDR"], env["GITHUB_API_URL"] = addr, hub.URL
+	env["LISTEN_ADDR"], env["GITHUB_API_URL"], env["ROLLBACK_AUTO_APPS"] = addr, hub.URL, "docker/testing-shop"
 	for k, v := range env {
 		t.Setenv(k, v)
 	}
@@ -135,6 +135,20 @@ func TestSettingsReachTheService(t *testing.T) {
 	}
 	if len(github) == 0 || !strings.HasPrefix(github[0], "GET /repos/acme/infra/") || !strings.HasSuffix(github[0], "Bearer t") {
 		t.Errorf("GitHub was asked %v, want acme/infra read with the token first", github)
+	}
+
+	for name, want := range map[string]int{"testing-shop": 502, "testing-blog": 422} {
+		body := fmt.Sprintf(`{"stack":%q,"from":"3333333","to":"2222222","auto":true,"merge":true}`, name)
+		req, _ := http.NewRequest("POST", "http://"+addr+"/v1/rollbacks", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer clusterdeck")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != want {
+			t.Errorf("%s without a person = %d, want %d: only testing-shop is listed", name, res.StatusCode, want)
+		}
 	}
 
 	github = nil

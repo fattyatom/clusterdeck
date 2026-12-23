@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { activityItems, gates, waitText, changeText, checkText, currentId, eventText, findGroup, releaseColumns, releasesPath, revisionLabel, signalIcon, stateOf, unlistedColumns, offerText, planText, rollbackRequest } from "./releases.js";
+import { activityItems, autoText, gates, waitText, changeText, checkText, currentId, eventText, findGroup, releaseColumns, releasesPath, revisionLabel, signalIcon, stateOf, unlistedColumns, offerText, planText, rollbackRequest } from "./releases.js";
 import { buildCatalog } from "./catalog.js";
 
 const at = (min) => new Date(Date.UTC(2026, 11, 21, 12, 0) - min * 60000).toISOString();
@@ -278,4 +278,17 @@ test("an app Argo CD has not settled is a line among what moves", () => {
   assert.deepEqual([by.slow.text, by.slow.tone], ["not healthy", "warn"]);
   assert.equal(by.drifted.application, "drifted-testing");
   assert.equal(by.drifted.revision, "3f2a9c1");
+});
+
+test("autoText names the applications that are rolled back without a person", () => {
+  const columns = [{ applications: ["shop-testing", "shop-jobs-testing"] }, { applications: ["shop"] }];
+  assert.equal(autoText(columns, []), "");
+  assert.equal(autoText(columns, undefined), "");
+  assert.equal(autoText(columns, ["blog-testing", "docker/shop-testing"]), "");
+  assert.match(autoText(columns, ["shop-testing"]), /^A release of shop-testing that fails is rolled back without asking/);
+  assert.match(autoText(columns, ["shop-jobs-testing", "shop-testing"]), /^A release of shop-testing, shop-jobs-testing that fails/);
+});
+
+test("eventText names a rollback that was left to a person", () => {
+  assert.equal(eventText({ state: "rollback-held" }), "not rolled back automatically");
 });

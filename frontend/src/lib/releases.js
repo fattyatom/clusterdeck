@@ -82,6 +82,7 @@ const EVENTS = {
   "backed-up": "data saved",
   "data-restored": "data restored",
   "rollback-asked": "rollback asked for",
+  "rollback-held": "not rolled back automatically",
   "check-good": CHECKS.good.text,
   "check-failed": CHECKS.failed.text,
   "check-unverifiable": CHECKS.unverifiable.text,
@@ -89,6 +90,13 @@ const EVENTS = {
 
 export function eventText(event) {
   return EVENTS[event.state] ?? stateOf(event).text;
+}
+
+// autoText says which of a page's applications are rolled back without a person, or "".
+export function autoText(columns, autoApps) {
+  const apps = columns.flatMap((c) => c.applications).filter((a) => autoApps?.includes(a));
+  if (!apps.length) return "";
+  return `A release of ${apps.join(", ")} that fails is rolled back without asking, once, if the version before it passed its checks. Otherwise the timeline says why not.`;
 }
 
 export const offerText = (offer) => (offer.kind === "restore" ? "Restore data…" : `Roll back to ${revisionLabel(offer.to)}…`);

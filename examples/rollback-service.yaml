@@ -137,6 +137,8 @@ spec:
             - {name: ROLLBACK_NAMESPACES, value: "shop-testing,photos-testing"}
             # Only for apps that doco-cd deploys:
             # - {name: DOCO_CD_DEPLOY_CONFIG, value: .doco-cd.testing.yml}
+            # What may be merged without a person, in testing only.
+            # - {name: ROLLBACK_AUTO_APPS, value: "shop-testing,docker/testing-wiki"}
             - {name: ROLLBACK_CALLER, value: "system:serviceaccount:clusterdeck:clusterdeck"}
             - name: GITHUB_APP_ID
               valueFrom:

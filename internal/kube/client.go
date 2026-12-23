@@ -49,6 +49,9 @@ type Client struct {
 	Now     func() time.Time
 
 	ActionNamespaces []string
+	// ReleasedApps are Argo CD applications whose failed releases are rolled back
+	// whole, so AutoRollback leaves their Deployments alone.
+	ReleasedApps []string
 
 	hidden          map[string]bool
 	cronRoles       map[string]labels.Selector

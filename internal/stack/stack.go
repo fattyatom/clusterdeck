@@ -146,11 +146,15 @@ func (r *Rollbacks) RollBack(ctx context.Context, name string, req Request, user
 	if err != nil {
 		return "", asked(err)
 	}
+	return outcome(pr), nil
+}
+
+func outcome(pr *gitops.PullRequest) string {
 	switch {
 	case pr.Existing:
-		return fmt.Sprintf("Pull request #%d already takes this app back, so nothing was merged. Check it and merge it there: %s", pr.Number, pr.URL), nil
+		return fmt.Sprintf("Pull request #%d already takes this app back, so nothing was merged. Check it and merge it there: %s", pr.Number, pr.URL)
 	case pr.Unmerged != "":
-		return fmt.Sprintf("Opened pull request #%d, but it is not merged: %s. Nothing changes until you merge it: %s", pr.Number, pr.Unmerged, pr.URL), nil
+		return fmt.Sprintf("Opened pull request #%d, but it is not merged: %s. Nothing changes until you merge it: %s", pr.Number, pr.Unmerged, pr.URL)
 	}
-	return fmt.Sprintf("Merged pull request #%d. doco-cd applies it the next time it looks at git, usually within a few minutes: %s", pr.Number, pr.URL), nil
+	return fmt.Sprintf("Merged pull request #%d. doco-cd applies it the next time it looks at git, usually within a few minutes: %s", pr.Number, pr.URL)
 }

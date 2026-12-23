@@ -46,7 +46,7 @@ func TestStackRequestsThatAreRefused(t *testing.T) {
 		"an application too":     {func(r *Request) { r.Application = "shop-testing" }, "alone"},
 		"with data":              {func(r *Request) { r.Release, r.Snapshot = "testing-shop-3333333", dump }, "without its data"},
 		"only data":              {func(r *Request) { r.DataOnly = true }, "without its data"},
-		"nobody asked":           {func(r *Request) { r.Auto = true }, "for a person"},
+		"nobody asked":           {func(r *Request) { r.Auto = true }, "automatic"},
 		"left open":              {func(r *Request) { r.Merge = false }, "merged"},
 		"no user":                {func(r *Request) { r.User = "" }, "user"},
 		"a name that is a path":  {func(r *Request) { r.Stack = "../shop" }, "not the name"},

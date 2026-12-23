@@ -30,6 +30,9 @@ actions:
   autoRollback:
     enabled: false
     interval: 30s
+    # Rolled back in git without a person, in testing only: Argo CD applications
+    # by name, stacks of doco-cd as docker/<stack>.
+    apps: []
 
 hideNamespaces: [kube-system, kube-public, kube-node-lease]
 

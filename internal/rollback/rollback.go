@@ -22,7 +22,8 @@ type Request struct {
 	From  string `json:"from"`
 	To    string `json:"to,omitempty"`
 	User  string `json:"user,omitempty"`
-	// Auto and Reason are of a rollback nobody asked for, which is never merged.
+	// Auto and Reason are of a rollback nobody asked for. It is only merged for
+	// what the service lists as such.
 	Auto   bool   `json:"auto,omitempty"`
 	Reason string `json:"reason,omitempty"`
 	// Release and Snapshot put data back too, or alone with DataOnly.

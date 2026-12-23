@@ -2,7 +2,7 @@
   import { api } from "../lib/api.js";
   import { canAct } from "../lib/catalog.js";
   import { fmtAgo } from "../lib/format.js";
-  import { changeText, checkText, currentId, eventText, offerText, releasesPath, revisionLabel, signalIcon, stateOf } from "../lib/releases.js";
+  import { autoText, changeText, checkText, currentId, eventText, offerText, releasesPath, revisionLabel, signalIcon, stateOf } from "../lib/releases.js";
   import RollbackDialog from "./RollbackDialog.svelte";
 
   let { config, columns } = $props();
@@ -10,6 +10,7 @@
   let list = $state(null);
   let error = $state("");
   const path = $derived(releasesPath(columns));
+  const auto = $derived(autoText(columns, config.autoRollbackApps));
 
   async function load() {
     try {
@@ -35,6 +36,7 @@
     {#if !error}<p class="muted">Loading…</p>{/if}
   {:else}
     {#each list.notices as n}<div class="callout warn small">{n}</div>{/each}
+    {#if auto}<p class="small muted">{auto}</p>{/if}
     <div class="release-columns">
       {#each columns as c (c.id)}
         {@const releases = list.releases.filter((r) => c.applications.includes(r.application))}
