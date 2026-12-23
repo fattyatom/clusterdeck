@@ -22,6 +22,8 @@ type RollbackService struct {
 	Branch              string
 	Namespaces          []string
 	DocoCDDeployConfig  string
+	// AutoApps may be rolled back without a person, named as in Config.
+	AutoApps []string
 	// Caller is the account of the clusterdeck that may ask.
 	Caller        string
 	Audience      string
@@ -60,6 +62,9 @@ func RollbackServiceFromEnv(getenv func(string) string) (*RollbackService, error
 		ArgoNamespace:       get("ARGOCD_NAMESPACE", "argocd"),
 	}
 	var err error
+	if c.AutoApps, err = autoApps("ROLLBACK_AUTO_APPS", get("ROLLBACK_AUTO_APPS", ""), c.DocoCDDeployConfig); err != nil {
+		return nil, err
+	}
 	if c.AppInterval, err = time.ParseDuration(get("ROLLBACK_APP_INTERVAL", "10m")); err != nil || c.AppInterval < 0 {
 		return nil, fmt.Errorf("ROLLBACK_APP_INTERVAL must be a duration like 10m, or 0s for none")
 	}

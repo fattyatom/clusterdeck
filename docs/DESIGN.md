@@ -110,16 +110,23 @@ running" means, and it works the same whether the commits since were merges,
 squashes or several unrelated changes. Files outside the path are left alone
 and listed, because a shared base usually serves other environments too.
 
-Automatic mode only opens the pull request. Merging stays a human decision. On
-the Releases page that decision is typing the app's name: clusterdeck then
+Automatic mode on a Deployment only opens the pull request, and merging it stays a human
+decision. On the Releases page that decision is typing the app's name: clusterdeck then
 merges the pull request it just opened, pinned to the commit it wrote. A second
 approval on GitHub would only slow down an outage. Branch protection still
 applies, and a rollback that leaves changed shared files behind waits for a look.
 
 Restoring data loses what was written since the snapshot, so it is part of the same
-confirmation, never automatic, and only offered when the snapshot is known to be
+confirmation, and only offered when the snapshot is known to be
 from before the releases being undone. The restore itself is the app's own hook
 Job, asked for in git: clusterdeck never touches a volume.
+
+Merging without a person is for testing only, where a wrong rollback costs little and a
+broken app blocks what is to be promoted. It is a list of apps on both sides, so taking over
+clusterdeck does not widen it, and the code that merges refuses any folder not named
+`testing` whatever the lists say. It goes back only to a version that is known to have run
+well, and once a day per app: a rollback that does not help points to a cause a second one
+would not repair. When in doubt it does nothing and says why.
 
 ## Not yet
 

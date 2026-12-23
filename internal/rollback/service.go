@@ -38,6 +38,9 @@ type Rules struct {
 	// StackConfig is the deployment file of doco-cd whose stacks may be rolled
 	// back. Without one no stack is.
 	StackConfig string
+	// AutoApps are what may be rolled back without a person: applications by
+	// name, stacks as gitops.StackApp names them. Without any, nothing is.
+	AutoApps []string
 	// AppInterval is the least time between two rollbacks of an application.
 	AppInterval time.Duration
 	// HourlyLimit is how many rollbacks an hour may have in total, at least 1.
@@ -50,6 +53,10 @@ const (
 	// workTime bounds one rollback, which goes on when the request is given up:
 	// stopping halfway can leave a pull request open that was to be merged.
 	workTime = 2 * time.Minute
+	// An app that fails again within a day, or many that fail at once, point to
+	// something a rollback does not repair.
+	autoInterval    = 24 * time.Hour
+	autoHourlyLimit = 2
 )
 
 var (
@@ -72,13 +79,15 @@ type Service struct {
 	logger *slog.Logger
 	now    func() time.Time
 
-	acting sync.Mutex // guards opened, for the whole of a rollback
+	acting sync.Mutex // guards what follows, for the whole of a rollback
 	opened []opening
+	alone  bool // the rollback under way is merged without a person
 }
 
 type opening struct {
-	app string
-	at  time.Time
+	app   string
+	at    time.Time
+	alone bool
 }
 
 func NewService(apps Apps, git Git, rules Rules, logger *slog.Logger) *Service {
@@ -114,6 +123,17 @@ func (s *Service) rollBack(ctx context.Context, req Request) (*gitops.PullReques
 	if err := req.check(); err != nil {
 		return nil, err
 	}
+	app := req.Application
+	if req.Stack != "" {
+		app = gitops.StackApp(req.Stack)
+	}
+	s.alone = req.Auto && req.Merge
+	if s.alone && !slices.Contains(s.rules.AutoApps, app) {
+		return nil, refuse("automatic rollback is not allowed for %s", app)
+	}
+	if req.Auto {
+		req.User, req.Reason = "clusterdeck", oneLine(req.Reason)
+	}
 	if req.Stack != "" {
 		return s.rollBackStack(ctx, req)
 	}
@@ -121,10 +141,7 @@ func (s *Service) rollBack(ctx context.Context, req Request) (*gitops.PullReques
 	if err != nil {
 		return nil, err
 	}
-	git := gitops.Request{App: req.Application, Source: src, FromRevision: req.From, ToRevision: req.To, User: req.User}
-	if req.Auto {
-		git.Auto, git.User, git.Reason = true, "clusterdeck", oneLine(req.Reason)
-	}
+	git := gitops.Request{App: req.Application, Source: src, FromRevision: req.From, ToRevision: req.To, User: req.User, Auto: req.Auto, Reason: req.Reason}
 	var pr *gitops.PullRequest
 	if req.Merge {
 		pr, err = s.git.RollBack(ctx, gitops.RestoreRequest{Request: git, ReleaseID: req.Release, Snapshot: req.Snapshot, DataOnly: req.DataOnly})
@@ -140,7 +157,7 @@ func (s *Service) rollBackStack(ctx context.Context, req Request) (*gitops.PullR
 	}
 	pr, err := s.git.RollBackStack(ctx, gitops.StackRequest{
 		Stacks: gitops.Stacks{RepoURL: "https://github.com/" + s.rules.Repo, Branch: s.rules.Branch, Config: s.rules.StackConfig},
-		Name:   req.Stack, From: req.From, To: req.To, Backup: req.Snapshot, User: req.User,
+		Name:   req.Stack, From: req.From, To: req.To, Backup: req.Snapshot, User: req.User, Auto: req.Auto, Reason: req.Reason,
 	})
 	return s.counted(gitops.StackApp(req.Stack), pr, err)
 }
@@ -150,7 +167,7 @@ func (s *Service) counted(app string, pr *gitops.PullRequest, err error) (*gitop
 		return nil, err
 	}
 	if !pr.Existing {
-		s.opened = append(s.opened, opening{app: app, at: s.now()})
+		s.opened = append(s.opened, opening{app: app, at: s.now(), alone: s.alone})
 	}
 	return pr, nil
 }
@@ -159,16 +176,18 @@ func (s *Service) counted(app string, pr *gitops.PullRequest, err error) (*gitop
 func (r Request) check() error {
 	data := r.Release != "" || r.Snapshot != "" || r.DataOnly
 	switch {
-	case r.Stack != "" && (r.Application != "" || r.Release != "" || r.Auto || !r.Merge):
-		return refuse("a stack is only rolled back alone, without a release, and for a person who has it merged")
+	case r.Auto && r.Stack != "" && data:
+		return refuse("the data of a stack is never restored automatically")
+	case r.Auto && r.DataOnly:
+		return refuse("an automatic rollback goes back to a version, never only to older data")
+	case r.Stack != "" && (r.Application != "" || r.Release != "" || !r.Merge):
+		return refuse("a stack is only rolled back alone, without a release, and to be merged")
 	case r.Stack != "" && !stackName.MatchString(r.Stack):
 		return refuse("%q is not the name of a stack", r.Stack)
 	case r.Stack != "" && !r.DataOnly && !commitID.MatchString(r.To):
 		return refuse("%q is not a commit to go back to", r.To)
 	case r.Stack == "" && !applicationName.MatchString(r.Application):
 		return refuse("%q is not the name of an application", r.Application)
-	case r.Auto && r.Merge:
-		return refuse("an automatic rollback is only opened, never merged")
 	case !r.Auto && (len(r.User) > maxUser || !userName.MatchString(r.User)):
 		return refuse("the user must be a name or an address of at most %d bytes", maxUser)
 	case !commitID.MatchString(r.From):
@@ -225,7 +244,12 @@ func (s *Service) source(ctx context.Context, req Request) (gitops.Source, error
 // what was opened counts, so a failure can be tried again at once.
 func (s *Service) withinLimits(app string) error {
 	now := s.now()
-	s.opened = slices.DeleteFunc(s.opened, func(o opening) bool { return now.Sub(o.at) >= max(time.Hour, s.rules.AppInterval) })
+	s.opened = slices.DeleteFunc(s.opened, func(o opening) bool { return now.Sub(o.at) >= max(autoInterval, s.rules.AppInterval) })
+	if s.alone {
+		if err := s.withinAutoLimits(app, now); err != nil {
+			return err
+		}
+	}
 	var hour []opening
 	for _, o := range s.opened {
 		if wait := s.rules.AppInterval - now.Sub(o.at); o.app == app && wait > 0 {
@@ -238,6 +262,22 @@ func (s *Service) withinLimits(app string) error {
 	if len(hour) >= s.rules.HourlyLimit {
 		wait := time.Hour - now.Sub(hour[len(hour)-s.rules.HourlyLimit].at)
 		return refuse("there were %d rollbacks within an hour, which is the limit; try again in %s, or use GitHub", len(hour), wait.Round(time.Second))
+	}
+	return nil
+}
+
+func (s *Service) withinAutoLimits(app string, now time.Time) error {
+	recent := 0
+	for _, o := range s.opened {
+		if o.app == app && now.Sub(o.at) < autoInterval {
+			return refuse("%s was already rolled back within 24 hours, so a person has to look at it", app)
+		}
+		if o.alone && now.Sub(o.at) < time.Hour {
+			recent++
+		}
+	}
+	if recent >= autoHourlyLimit {
+		return refuse("there were %d automatic rollbacks within an hour, which points to a cause outside the apps", recent)
 	}
 	return nil
 }

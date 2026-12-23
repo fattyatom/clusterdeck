@@ -81,7 +81,7 @@
       <p class="small muted">{r.rollback.reason}</p>
     {/if}
     {#if !config.actionsEnabled}<p class="small muted">Actions are off, so rollback is read-only here.</p>{/if}
-    <p class="small muted">{autoRollbackText(r, config.autoRollback)}</p>
+    <p class="small muted">{autoRollbackText(r, config.autoRollback, config.autoRollbackApps)}</p>
     {#if r.lastAutoRollback}
       <p class="small warn">Auto-rolled back {fmtAgo(r.lastAutoRollback.at)}: revision {r.lastAutoRollback.from} failed and the previous template was restored as revision {r.lastAutoRollback.to}.</p>
     {/if}

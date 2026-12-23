@@ -57,13 +57,18 @@ type Options struct {
 	ActionsEnabled   bool
 	ActionNamespaces []string
 	AutoRollback     bool
+	// AutoRollbackApps are rolled back in git without a person.
+	AutoRollbackApps []string
 	GitRollback      bool
 	Releases         Releases
 	Docker           Docker
 	Stacks           Stacks
-	Static           fs.FS
-	Logger           *slog.Logger
-	Now              func() time.Time
+	// AutoStacks names the stacks that are rolled back without a person, with
+	// what was last done about each.
+	AutoStacks func() map[string]*stack.Note
+	Static     fs.FS
+	Logger     *slog.Logger
+	Now        func() time.Time
 }
 
 type Server struct {
@@ -276,6 +281,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) error {
 		"actionNamespaces": s.actionNamespaces(),
 		"metricsProvider":  s.metrics.Name(),
 		"autoRollback":     s.opts.AutoRollback,
+		"autoRollbackApps": append([]string{}, s.opts.AutoRollbackApps...),
 		"gitRollback":      s.opts.GitRollback,
 		"releases":         s.opts.Releases != nil,
 		"docker":           s.opts.Docker != nil,
@@ -496,8 +502,12 @@ func (s *Server) handleDocker(w http.ResponseWriter, r *http.Request) error {
 	}
 	out := struct {
 		*doco.Report
-		Rollbacks []string `json:"rollbacks"`
-	}{rep, []string{}}
+		Rollbacks []string               `json:"rollbacks"`
+		Auto      map[string]*stack.Note `json:"auto"`
+	}{rep, []string{}, map[string]*stack.Note{}}
+	if s.opts.AutoStacks != nil {
+		out.Auto = s.opts.AutoStacks()
+	}
 	if s.opts.Stacks != nil {
 		if names, err := s.opts.Stacks.Names(r.Context()); err != nil {
 			s.opts.Logger.Error("stacks not read from git", "error", err.Error())

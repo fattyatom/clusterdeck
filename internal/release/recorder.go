@@ -49,7 +49,12 @@ type Recorder struct {
 	Cluster Cluster
 	Git     Git
 
+	// Auto names the applications whose failed releases are rolled back without
+	// a person. It only works in testing.
+	Auto []string
+
 	acting  sync.Mutex
+	tried   map[string]time.Time // when an automatic rollback was last tried, by release
 	passing sync.Mutex
 	unsaved map[string]Release
 	asked   map[string]time.Time
@@ -101,7 +106,7 @@ func (r *Recorder) Run(ctx context.Context, every time.Duration) {
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()
 	for {
-		r.Pass(ctx)
+		r.pass(ctx)
 		select {
 		case <-ctx.Done():
 			return
@@ -110,9 +115,16 @@ func (r *Recorder) Run(ctx context.Context, every time.Duration) {
 	}
 }
 
+func (r *Recorder) pass(ctx context.Context) {
+	if r.Pass(ctx) {
+		r.RollBackFailed(ctx)
+	}
+}
+
 // Pass brings every release up to date once. What it could not read or save
-// becomes a notice: the pages keep showing the last known state.
-func (r *Recorder) Pass(ctx context.Context) {
+// becomes a notice: the pages keep showing the last known state, and read is
+// false when that is old news.
+func (r *Recorder) Pass(ctx context.Context) (read bool) {
 	r.passing.Lock()
 	defer r.passing.Unlock()
 	now := r.now()
@@ -121,12 +133,12 @@ func (r *Recorder) Pass(ctx context.Context) {
 	apps, err := r.Argo.ArgoApplications(ctx)
 	if err != nil {
 		r.keep("Argo CD Applications could not be read: " + err.Error())
-		return
+		return false
 	}
 	stored, err := r.Store.List(ctx, r.Namespace)
 	if err != nil {
 		r.keep("release records could not be read: " + err.Error())
-		return
+		return false
 	}
 
 	saved := map[string]Stored{}
@@ -194,6 +206,7 @@ func (r *Recorder) Pass(ctx context.Context) {
 		n.add("records not saved, so they are lost when clusterdeck restarts: " + err.Error())
 		r.publish(view, n.list, now)
 	}
+	return true
 }
 
 // attribute asks GitHub which merge the releases without one came from, newest

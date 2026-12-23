@@ -1,3 +1,5 @@
+import { fmtAgo } from "./format.js";
+
 // appRows sorts by app and then environment, so an app's environments sit together.
 export function appRows(apps) {
   return [...(apps ?? [])].sort((a, b) => a.app.localeCompare(b.app) || (a.env ?? "").localeCompare(b.env ?? ""));
@@ -71,3 +73,11 @@ export function mergeText(v) {
 }
 
 export const imagesText = (images) => (images ?? []).map((i) => i.replace(/@sha256:.*$/, "")).join(", ");
+
+// autoNote says what is known of an app that is rolled back without a person:
+// undefined is an app that is not, null one that nothing was done about yet.
+export function autoNote(note, now = Date.now()) {
+  if (note === undefined) return "";
+  if (!note) return "Rolled back automatically when a new version stops running well.";
+  return `${fmtAgo(note.at, now)}: ${note.text}`;
+}

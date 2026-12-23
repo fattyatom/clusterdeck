@@ -2,6 +2,7 @@ package config
 
 import (
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -23,25 +24,32 @@ func TestDefaults(t *testing.T) {
 
 func TestValidation(t *testing.T) {
 	cases := map[string]map[string]string{
-		"actions without identity":     {"ACTIONS_ENABLED": "true"},
-		"bad bool":                     {"ACTIONS_ENABLED": "yes please"},
-		"signoz without key":           {"METRICS_PROVIDER": "signoz", "SIGNOZ_URL": "http://s"},
-		"prometheus without url":       {"METRICS_PROVIDER": "prometheus"},
-		"unknown provider":             {"METRICS_PROVIDER": "datadog"},
-		"auto rollback alone":          {"AUTO_ROLLBACK_ENABLED": "true"},
-		"interval too short":           {"AUTO_ROLLBACK_INTERVAL": "1s"},
-		"oidc half set":                {"OIDC_ISSUER_URL": "https://id", "OIDC_CLIENT_ID": "c"},
-		"oidc and header":              {"AUTH_HEADER": "X-User", "OIDC_ISSUER_URL": "https://id", "OIDC_CLIENT_ID": "c", "OIDC_CLIENT_SECRET": "s", "OIDC_REDIRECT_URL": "https://d/auth/callback"},
-		"short session secret":         {"SESSION_SECRET": "short"},
-		"session ttl too short":        {"SESSION_TTL": "1m"},
-		"releases repo not owner/name": {"RELEASES_REPO": "infra", "GITHUB_TOKEN": "t"},
-		"bad soak":                     {"SOAK_SECONDS": "1h"},
-		"negative watch":               {"WATCH_SECONDS": "-1"},
-		"doco-cd file elsewhere":       {"DOCO_CD_DEPLOY_CONFIG": "../x.yml"},
-		"doco-cd file with a query":    {"DOCO_CD_DEPLOY_CONFIG": "x.yml?ref=next"},
-		"doco-cd url without scheme":   {"DOCO_CD_URL": "doco:8080", "DOCO_CD_API_KEY": "k"},
-		"doco-cd url without host":     {"DOCO_CD_URL": "http://", "DOCO_CD_API_KEY": "k"},
-		"doco-cd url with a query":     {"DOCO_CD_URL": "http://doco?a=b", "DOCO_CD_API_KEY": "k"},
+		"actions without identity":                          {"ACTIONS_ENABLED": "true"},
+		"bad bool":                                          {"ACTIONS_ENABLED": "yes please"},
+		"signoz without key":                                {"METRICS_PROVIDER": "signoz", "SIGNOZ_URL": "http://s"},
+		"prometheus without url":                            {"METRICS_PROVIDER": "prometheus"},
+		"unknown provider":                                  {"METRICS_PROVIDER": "datadog"},
+		"auto rollback alone":                               {"AUTO_ROLLBACK_ENABLED": "true"},
+		"apps rolled back alone, but not enabled":           without(autoEnv, "AUTO_ROLLBACK_ENABLED"),
+		"apps rolled back alone in production":              with(autoEnv, "RELEASES_ENV", "production"),
+		"apps rolled back alone without releases":           without(without(autoEnv, "RELEASES_ENV"), "RELEASES_NAMESPACE"),
+		"apps rolled back alone without git":                without(autoEnv, "RELEASES_REPO"),
+		"a stack rolled back alone, unknown to clusterdeck": without(autoEnv, "DOCO_CD_DEPLOY_CONFIG"),
+		"apps rolled back alone without the service":        without(autoEnv, "ROLLBACK_SERVICE_URL"),
+		"an app rolled back alone that is a path":           with(autoEnv, "AUTO_ROLLBACK_APPS", "apps/shop/testing"),
+		"interval too short":                                {"AUTO_ROLLBACK_INTERVAL": "1s"},
+		"oidc half set":                                     {"OIDC_ISSUER_URL": "https://id", "OIDC_CLIENT_ID": "c"},
+		"oidc and header":                                   {"AUTH_HEADER": "X-User", "OIDC_ISSUER_URL": "https://id", "OIDC_CLIENT_ID": "c", "OIDC_CLIENT_SECRET": "s", "OIDC_REDIRECT_URL": "https://d/auth/callback"},
+		"short session secret":                              {"SESSION_SECRET": "short"},
+		"session ttl too short":                             {"SESSION_TTL": "1m"},
+		"releases repo not owner/name":                      {"RELEASES_REPO": "infra", "GITHUB_TOKEN": "t"},
+		"bad soak":                                          {"SOAK_SECONDS": "1h"},
+		"negative watch":                                    {"WATCH_SECONDS": "-1"},
+		"doco-cd file elsewhere":                            {"DOCO_CD_DEPLOY_CONFIG": "../x.yml"},
+		"doco-cd file with a query":                         {"DOCO_CD_DEPLOY_CONFIG": "x.yml?ref=next"},
+		"doco-cd url without scheme":                        {"DOCO_CD_URL": "doco:8080", "DOCO_CD_API_KEY": "k"},
+		"doco-cd url without host":                          {"DOCO_CD_URL": "http://", "DOCO_CD_API_KEY": "k"},
+		"doco-cd url with a query":                          {"DOCO_CD_URL": "http://doco?a=b", "DOCO_CD_API_KEY": "k"},
 	}
 	for name, e := range cases {
 		if _, err := FromEnv(env(e)); err == nil {
@@ -292,5 +300,29 @@ func TestBadDocoCDURLIsNotQuoted(t *testing.T) {
 	_, err := FromEnv(env(map[string]string{"DOCO_CD_URL": "ftp://user:hunter2@doco", "DOCO_CD_API_KEY": "k"}))
 	if err == nil || strings.Contains(err.Error(), "hunter2") {
 		t.Fatalf("err = %v, want one without the URL", err)
+	}
+}
+
+var autoEnv = map[string]string{
+	"ACTIONS_ENABLED": "true", "AUTH_HEADER": "X-User", "AUTO_ROLLBACK_ENABLED": "true", "AUTO_ROLLBACK_APPS": "shop-testing, docker/testing-wiki,",
+	"RELEASES_ENV": "testing", "RELEASES_NAMESPACE": "deck", "RELEASES_REPO": "acme/infra", "DOCO_CD_DEPLOY_CONFIG": ".doco-cd.testing.yml",
+	"ROLLBACK_SERVICE_URL": "http://rollback:8080", "GITHUB_TOKEN": "t",
+}
+
+func with(e map[string]string, key, value string) map[string]string {
+	e = maps.Clone(e)
+	e[key] = value
+	return e
+}
+
+func without(e map[string]string, key string) map[string]string { return with(e, key, "") }
+
+func TestAppsThatAreRolledBackAlone(t *testing.T) {
+	c, err := FromEnv(env(autoEnv))
+	if err != nil || !slices.Equal(c.AutoRollbackApps, []string{"shop-testing", "docker/testing-wiki"}) {
+		t.Fatalf("%v, %v", c, err)
+	}
+	if c, err := FromEnv(env(without(without(autoEnv, "AUTO_ROLLBACK_APPS"), "RELEASES_REPO"))); err != nil || len(c.AutoRollbackApps) != 0 {
+		t.Fatalf("no list: %v, %v", c, err)
 	}
 }

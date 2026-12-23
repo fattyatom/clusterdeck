@@ -36,6 +36,9 @@ type StackRequest struct {
 	To     string
 	Backup string
 	User   string
+	// Auto and Reason are of a rollback nobody asked for.
+	Auto   bool
+	Reason string
 }
 
 // StackVersion is a commit that changed the folder of a stack.
@@ -269,12 +272,17 @@ func (g *GitHub) RollBackStack(ctx context.Context, r StackRequest) (*PullReques
 	if err != nil {
 		return nil, err
 	}
+	if r.Auto {
+		if err := aloneIn(head.dir()); err != nil {
+			return nil, err
+		}
+	}
 	request, err := r.request(time.Now())
 	if err != nil {
 		return nil, err
 	}
 	src := Source{RepoURL: r.RepoURL, Path: head.dir(), TargetRevision: r.Branch}
-	req := Request{App: StackApp(r.Name), Source: src, FromRevision: r.From, ToRevision: r.To, User: r.User}
+	req := Request{App: StackApp(r.Name), Source: src, FromRevision: r.From, ToRevision: r.To, User: r.User, Auto: r.Auto, Reason: r.Reason}
 	pr, err := g.openRollback(ctx, req, request != "", func(ctx context.Context, repo string, base baseRef) (origin, error) {
 		from, err := g.checkStack(ctx, repo, r, src.Path, base)
 		from.request, from.keep = request, r.keepRequest

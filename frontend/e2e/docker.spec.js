@@ -246,3 +246,14 @@ test("an app with one version, or versions that can't be read, says so", async (
   await expect(dialog(page, "Roll back")).toContainText("github: HTTP 502");
   await expect(dialog(page, "Roll back").getByRole("button", { name: "Roll back", exact: true })).toBeDisabled();
 });
+
+test("an app that is rolled back automatically says so, and what was last done", async ({ page, world }) => {
+  const { apps, auto } = await world.docker();
+  const quiet = need(apps, (a) => auto[a.stack] === null, "an automatic Docker app nothing was done about");
+  const noted = need(apps, (a) => auto[a.stack], "an automatic Docker app with a note");
+  const manual = need(apps, (a) => !(a.stack in auto), "a Docker app only a person rolls back");
+  await page.goto("/#docker");
+  await expect(row(page, quiet.stack)).toContainText("Rolled back automatically when a new version stops running well.");
+  await expect(row(page, noted.stack)).toContainText(auto[noted.stack].text);
+  await expect(row(page, manual.stack)).not.toContainText("automatically");
+});

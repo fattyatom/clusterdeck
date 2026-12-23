@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { STAY, dataWarning, restores, rollbackBody, appRows, firstTarget, imagesText, jobText, mergeText, scheduleText, serviceText, stacksText, targetsOf, versionNote } from "./docker.js";
+import { autoNote, STAY, dataWarning, restores, rollbackBody, appRows, firstTarget, imagesText, jobText, mergeText, scheduleText, serviceText, stacksText, targetsOf, versionNote } from "./docker.js";
 
 test("appRows puts the environments of an app together", () => {
   const apps = [
@@ -75,6 +75,13 @@ test("mergeText says who merges", () => {
 test("imagesText leaves out the digests", () => {
   assert.equal(imagesText(["example/shop:2.1@sha256:0123abcd", "redis:8"]), "example/shop:2.1, redis:8");
   assert.equal(imagesText(undefined), "");
+});
+
+test("autoNote says that an app is rolled back by itself, and what was last done", () => {
+  const now = Date.parse("2026-12-21T12:00:00Z");
+  assert.equal(autoNote(undefined, now), "");
+  assert.equal(autoNote(null, now), "Rolled back automatically when a new version stops running well.");
+  assert.equal(autoNote({ at: "2026-12-21T11:40:00Z", text: "Merged #9." }, now), "20m ago: Merged #9.");
 });
 
 const restorable = [{ revision: "ccc", restores: true }, { revision: "bbb", restores: true }, { revision: "aaa" }];

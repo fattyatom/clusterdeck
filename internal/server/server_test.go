@@ -736,6 +736,15 @@ func TestDockerSaysWhatCanBeRolledBack(t *testing.T) {
 	if got := get(Options{Stacks: &fakeStacks{}}); !strings.Contains(got, `"rollbacks":["testing-web"]`) {
 		t.Errorf("got %s", got)
 	}
+	notes := func() map[string]*stack.Note {
+		return map[string]*stack.Note{"testing-web": {Text: "Merged #9"}, "testing-blog": nil}
+	}
+	if got := get(Options{AutoStacks: notes}); !strings.Contains(got, `"testing-web":{"at":"0001-01-01T00:00:00Z","text":"Merged #9"}`) || !strings.Contains(got, `"testing-blog":null`) {
+		t.Errorf("rolled back by itself: %s", got)
+	}
+	if got := get(Options{}); !strings.Contains(got, `"auto":{}`) {
+		t.Errorf("nothing by itself: %s", got)
+	}
 	if got := get(Options{}); !strings.Contains(got, `"rollbacks":[]`) || strings.Contains(got, "Rollbacks:") {
 		t.Errorf("not configured: %s", got)
 	}
