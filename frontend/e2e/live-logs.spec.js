@@ -7,7 +7,7 @@ test("Live asks again every five seconds, and stops when the viewer closes", asy
   let asked = 0;
   page.on("request", (r) => r.url().includes("/logs?") && asked++);
   await page.clock.install();
-  await page.goto(`/${appPageHref(world.apps, app)}`);
+  await page.goto(`/${appPageHref(app)}`);
   await page.getByRole("button", { name: /^Logs/ }).first().click();
   const d = dialog(page, "Logs");
   await page.clock.runFor(300);
@@ -34,7 +34,7 @@ test("Live asks again every five seconds, and stops when the viewer closes", asy
 test("a custom range that ends before it starts is refused and sends nothing", async ({ page, world }) => {
   const app = need(world.apps, (a) => a.workloads.some((w) => w.pods.length), "an app with a pod");
   await page.clock.install();
-  await page.goto(`/${appPageHref(world.apps, app)}`);
+  await page.goto(`/${appPageHref(app)}`);
   await page.getByRole("button", { name: /^Logs/ }).first().click();
   const d = dialog(page, "Logs");
   const bounded = [];
@@ -61,7 +61,7 @@ test("a pod with two containers offers the logs of each", async ({ page, world }
   const pod = { ...w.pods[0], containers: ["main-e2e", "sidecar-e2e"] };
   const apps = world.apps.map((a) => (a === app ? { ...a, workloads: a.workloads.map((x) => (x === w ? { ...x, pods: [pod] } : x)) } : a));
   await page.route("**/api/apps", (route) => route.fulfill({ json: apps }));
-  await page.goto(`/${appPageHref(world.apps, app)}`);
+  await page.goto(`/${appPageHref(app)}`);
   const asks = (c) => page.waitForRequest((r) => r.url().includes(`container=${c}`));
   let req = asks("sidecar-e2e");
   await page.getByRole("button", { name: "Logs: sidecar-e2e" }).click();

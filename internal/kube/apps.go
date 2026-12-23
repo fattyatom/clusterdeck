@@ -49,6 +49,8 @@ type App struct {
 	Name      string       `json:"name"`
 	Namespace string       `json:"namespace"`
 	PartOf    string       `json:"partOf,omitempty"`
+	Env       string       `json:"env"`
+	Group     string       `json:"group"`
 	Healthy   bool         `json:"healthy"`
 	Restarts  int32        `json:"restarts"`
 	Workloads []Workload   `json:"workloads"`
@@ -163,6 +165,7 @@ func (c *Client) Apps(ctx context.Context) ([]App, error) {
 		}
 		return out[i].Name < out[j].Name
 	})
+	place(out)
 	return out, nil
 }
 

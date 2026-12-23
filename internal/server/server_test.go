@@ -24,6 +24,7 @@ import (
 	"github.com/fattyatom/clusterdeck/internal/gitops"
 	"github.com/fattyatom/clusterdeck/internal/kube"
 	"github.com/fattyatom/clusterdeck/internal/metrics"
+	"github.com/fattyatom/clusterdeck/internal/platform"
 	"github.com/fattyatom/clusterdeck/internal/release"
 	"github.com/fattyatom/clusterdeck/internal/stack"
 )
@@ -41,13 +42,16 @@ type fakeCluster struct {
 	rollbackPR string
 	logQuery   kube.LogQuery
 	readErr    error
+	appsErr    error
 	forbidNS   string // actions in this namespace fail as the scoped kube client would
 }
 
 func (f *fakeCluster) Overview(context.Context) (*kube.Overview, error) {
 	return &kube.Overview{Namespaces: 3}, f.readErr
 }
-func (f *fakeCluster) Apps(context.Context) ([]kube.App, error) { return []kube.App{{Name: "a"}}, nil }
+func (f *fakeCluster) Apps(context.Context) ([]kube.App, error) {
+	return []kube.App{{Name: "a"}}, f.appsErr
+}
 func (f *fakeCluster) ScheduledJobs(context.Context) ([]kube.ScheduledJob, error) {
 	return []kube.ScheduledJob{}, nil
 }
@@ -540,6 +544,7 @@ func TestSignedOutPageStylesUnderCSP(t *testing.T) {
 }
 
 type fakeReleases struct {
+	list   release.List
 	asked  []string
 	rolled string
 	during func(context.Context)
@@ -559,6 +564,9 @@ func (f *fakeReleases) Rollback(ctx context.Context, id string, req release.Roll
 
 func (f *fakeReleases) Releases(applications []string) release.List {
 	f.asked = applications
+	if f.list.Releases != nil {
+		return f.list
+	}
 	return release.List{Env: "testing", Releases: []release.Release{{ID: "testing-shop-abc1234"}}, Notices: []string{}}
 }
 func (f *fakeReleases) Activity(context.Context) release.Activity {
@@ -674,6 +682,10 @@ func TestReleasesNotConfigured(t *testing.T) {
 
 type fakeDocker struct{ err error }
 
+func (f fakeDocker) Apps(context.Context) ([]doco.App, error) {
+	return []doco.App{{Stack: "testing-web", App: "web", Env: "testing", Health: doco.Healthy}}, f.err
+}
+
 func (f fakeDocker) Report(context.Context) (*doco.Report, error) {
 	if f.err != nil {
 		return nil, f.err
@@ -708,6 +720,9 @@ type fakeStacks struct {
 func (f *fakeStacks) Names(context.Context) ([]string, error) { return []string{"testing-web"}, f.err }
 func (f *fakeStacks) Versions(_ context.Context, name string) ([]gitops.StackVersion, error) {
 	return []gitops.StackVersion{{Revision: "abc1234", Title: name}}, f.err
+}
+func (f *fakeStacks) Releases(_ context.Context, name string) ([]platform.Release, error) {
+	return []platform.Release{{ID: "abc1234", Platform: platform.Docker, ReleasedAs: "docker/" + name, At: time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)}}, f.err
 }
 func (f *fakeStacks) Backups(_ context.Context, name string) ([]stack.Backup, error) {
 	return []stack.Backup{{ID: "backup-of-" + name}}, f.err

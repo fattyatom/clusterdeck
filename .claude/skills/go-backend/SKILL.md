@@ -12,6 +12,7 @@ Read `tdd` first; this skill is the Go half of its inner loop.
 | Package | Owns | Test seam |
 |---|---|---|
 | `internal/server` | HTTP routes, auth, CSRF header, action audit log, JSON errors | `Provider` (every backend), `KubeExtras` (optional, Kubernetes only; 501 without it), `Releases`, `Docker` and `metrics.Provider` interfaces; `newServer()` and `do()` helpers in `server_test.go` with `fakeCluster` |
+| `internal/platform` | what both platforms share: the shapes `App`, `Container` and `Release`, and every rule that names an app and its environment | pure functions |
 | `internal/kube` | reading the cluster, rollouts, rollback, backups, restore, logs | `k8s.io/client-go/kubernetes/fake` and `dynamic/fake` clientsets |
 | `internal/gitops` | GitHub App auth, rollback pull requests with or without data, merging them, release commit statuses | `httptest.NewServer` standing in for the GitHub API |
 | `internal/metrics` | SigNoz and Prometheus queries for the charts; SigNoz log counts and uptime for the health checks | `httptest.NewServer` |
@@ -36,6 +37,10 @@ in `cmd/` or a handler body.
   releases, not in `kube`.
 - **Reading and changing are separate files.** Don't add an action to a file that lists
   things, or a second concern to a file already past about 400 lines.
+- **One place names environments.** Use `platform.PlaceAll`, `Split`, `FromFolder` or
+  `FromApplication`. Don't read a `-testing` suffix or a folder anywhere else.
+- **Each package fills in the shared shapes itself**, in a `Shared()` method in its
+  `shared.go`. `platform` imports no other package of ours.
 - **Handlers only translate:** parse the request, call one method, write the answer.
 
 ## Writing the test first

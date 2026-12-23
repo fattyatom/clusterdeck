@@ -110,7 +110,7 @@
                 {:else if !apps}<span class="muted small">loading…</span>
                 {:else if byNamespace.get(r.label)?.length}
                   {#each byNamespace.get(r.label) as a (a.name)}
-                    <a class="button" href={appPageHref(apps, a)} title="Open {a.name} in {a.namespace}">{a.name} →</a>
+                    <a class="button" href={appPageHref(a)} title="Open {a.name} in {a.namespace}">{a.name} →</a>
                   {/each}
                 {:else}<span class="muted small">no apps</span>{/if}
               </div></td>

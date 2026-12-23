@@ -95,8 +95,8 @@ test("activityItems says when a merge has not reached Argo CD", () => {
   assert.equal(detail([], { ...m, argo: null, watch_remaining_s: null }), "");
 });
 
-const card = (namespace, name, application) => ({ namespace, name, healthy: true, workloads: [], argo: application ? [{ namespace: "argocd", application }] : [] });
-const catalog = buildCatalog([card("shop", "web", "shop"), card("shop-testing", "web", "shop-testing"), card("argocd", "argocd", "")]);
+const card = (namespace, name, application, env, group = namespace) => ({ namespace, name, env, group, healthy: true, workloads: [], argo: application ? [{ namespace: "argocd", application }] : [] });
+const catalog = buildCatalog([card("shop", "web", "shop", "production"), card("shop-testing", "web", "shop-testing", "testing", "shop"), card("argocd", "argocd", "", "platform")]);
 
 test("findGroup resolves an Argo CD application or a namespaced app", () => {
   assert.equal(findGroup(catalog, { application: "shop-testing" }).env.id, "testing");

@@ -4,7 +4,6 @@ package release
 
 import (
 	"fmt"
-	"path"
 	"regexp"
 	"slices"
 	"sort"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/fattyatom/clusterdeck/internal/kube"
+	"github.com/fattyatom/clusterdeck/internal/platform"
 )
 
 type State string
@@ -22,14 +22,14 @@ const (
 	StateRetrying   State = "retrying"
 	StateBlocked    State = "blocked"
 	StateFailed     State = "failed"
-	StateApplied    State = "applied"
-	StateSuperseded State = "superseded"
+	StateApplied    State = platform.Applied
+	StateSuperseded State = platform.Superseded
 	StateReverted   State = "reverted"
 )
 
 const (
-	EnvTesting    = "testing"
-	EnvProduction = "production"
+	EnvTesting    = platform.Testing
+	EnvProduction = platform.Production
 
 	BackendArgo = "argo"
 	ActorArgo   = "argo"
@@ -108,22 +108,13 @@ func (s State) Active() bool {
 	return s == StateBackingUp || s == StateRollingOut || s == StateRetrying
 }
 
-// Identify names the app and environment an Argo CD Application stands for:
-// from the folder it applies, or else from a "-testing" suffix. A folder beside
-// the app's own, such as testing-actions, names the environment only when the
-// Application's name does too: testing-tools may be an app.
+// Identify names the app and environment an Argo CD Application stands for.
 func Identify(a kube.ArgoApplication) (app, env string) {
-	beside := false
+	folder := ""
 	if a.Source != nil {
-		if app, env = AppEnv(a.Source.Path); app != "" {
-			return app, env
-		}
-		beside = strings.HasPrefix(path.Base(a.Source.Path), EnvTesting+"-") && strings.Contains(a.Name, "-"+EnvTesting+"-")
+		folder = a.Source.Path
 	}
-	if beside || strings.HasSuffix(a.Name, "-"+EnvTesting) || strings.HasSuffix(a.Destination, "-"+EnvTesting) {
-		return strings.TrimSuffix(a.Name, "-"+EnvTesting), EnvTesting
-	}
-	return a.Name, EnvProduction
+	return platform.FromApplication(a.Name, a.Destination, folder)
 }
 
 var (

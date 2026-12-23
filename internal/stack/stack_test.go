@@ -33,6 +33,7 @@ type fakeGit struct {
 	err      error
 	writeErr error
 	during   func()
+	versions []gitops.StackVersion
 	deadline time.Time
 	limited  bool
 }
@@ -48,6 +49,9 @@ func (f *fakeGit) StackNames(ctx context.Context, s gitops.Stacks) ([]string, er
 
 func (f *fakeGit) StackVersions(_ context.Context, _ gitops.Stacks, name, deployed string) ([]gitops.StackVersion, error) {
 	f.deployed = deployed
+	if f.versions != nil {
+		return f.versions, f.err
+	}
 	return []gitops.StackVersion{{Revision: "3333333", Title: name}}, f.err
 }
 

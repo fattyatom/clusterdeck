@@ -162,25 +162,12 @@ export function autoRollbackText(rollout, enabledInstall, autoApps = []) {
   return `Auto-rollback is on: a failing revision is rolled back after ${rollout.rollback.grace}, or as soon as its progress deadline passes.`;
 }
 
-const ENV_SUFFIX = /-(testing|test|staging|stage|dev|qa|uat|preview|canary|sandbox|prod|production)$/;
-
-// envOf names the environment a namespace belongs to, read from its suffix ("shop-testing" → "testing").
-export function envOf(namespace) {
-  return String(namespace ?? "").match(ENV_SUFFIX)?.[1] ?? "";
-}
-
-// appGroup is the application an app card belongs to across environments: its
-// app.kubernetes.io/part-of label, or else its namespace without the environment suffix.
-export function appGroup(app) {
-  return app.partOf || String(app.namespace ?? "").replace(ENV_SUFFIX, "");
-}
-
 // matchesApp says whether an app card matches a filter: every word must appear in its
 // name, namespace, group, Argo CD applications or workload names (case-insensitive).
 export function matchesApp(app, query) {
   const words = String(query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return true;
-  const hay = [app.name, app.namespace, appGroup(app), ...(app.argo ?? []).map((s) => s.application), ...(app.workloads ?? []).map((w) => w.name)]
+  const hay = [app.name, app.namespace, app.group, ...(app.argo ?? []).map((s) => s.application), ...(app.workloads ?? []).map((w) => w.name)]
     .join(" ")
     .toLowerCase();
   return words.every((w) => hay.includes(w));

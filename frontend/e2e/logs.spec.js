@@ -13,7 +13,7 @@ async function subject(world) {
 
 test.beforeEach(async ({ page, world }) => {
   const { app, pod } = await subject(world);
-  await page.goto(`/${appPageHref(world.apps, app)}`);
+  await page.goto(`/${appPageHref(app)}`);
   await page.getByRole("row", { name: new RegExp(`^${pod.name}\\b`) }).getByRole("button", { name: /^Logs/ }).first().click();
   await expect(dialog(page, "Logs").locator(".log-line").first()).toBeVisible();
 });

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/fattyatom/clusterdeck/internal/gitops"
+	"github.com/fattyatom/clusterdeck/internal/platform"
 )
 
 type branchCommit struct {
@@ -42,7 +43,7 @@ func (s *Promotions) Owns(src *gitops.Source) bool {
 func (s *Promotions) MergeFor(ctx context.Context, src gitops.Source, revision string) (*Merge, error) {
 	dir := strings.Trim(src.Path, "/")
 	dirs := []string{dir}
-	if _, env := AppEnv(dir); env != "" && path.Base(dir) == env {
+	if _, env := platform.FromFolder(dir); env != "" && path.Base(dir) == env {
 		dirs = append(dirs, path.Join(path.Dir(dir), "base"))
 	}
 	var last *branchCommit

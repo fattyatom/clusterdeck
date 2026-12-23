@@ -368,3 +368,9 @@ func TestComposeFilesThatCannotBeFollowed(t *testing.T) {
 		}
 	}
 }
+
+func TestAStackIsNotTakenForAnApplicationOfItsName(t *testing.T) {
+	if got := StackApp("testing-shop"); got != "docker/testing-shop" {
+		t.Fatalf("StackApp = %q", got)
+	}
+}

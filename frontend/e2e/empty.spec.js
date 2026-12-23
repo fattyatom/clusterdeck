@@ -23,14 +23,14 @@ test("an app without backups names the label that adds one", async ({ page, worl
   const app = need(world.apps, () => true, "an app");
   await reply(page, "/api/backups", []);
   await reply(page, "/api/restores", []);
-  await page.goto(`/${appPageHref(world.apps, app)}`);
+  await page.goto(`/${appPageHref(app)}`);
   await expect(page.getByText(`No backup or restore-check CronJob in ${app.namespace}`)).toContainText("clusterdeck.io/role=backup");
 });
 
 test("a workload scaled to nothing says it has no pods", async ({ page, world }) => {
   const app = need(world.apps, (a) => a.workloads.some((w) => w.pods.length), "an app with a pod");
   await reply(page, "/api/apps", world.apps.map((a) => (a === app ? { ...a, workloads: a.workloads.map((w) => ({ ...w, ready: 0, desired: 0, pods: [] })) } : a)));
-  await page.goto(`/${appPageHref(world.apps, app)}`);
+  await page.goto(`/${appPageHref(app)}`);
   await expect(page.getByText("No pods.").first()).toBeVisible();
   await expect(page.getByRole("button", { name: /^Logs/ })).toHaveCount(0);
 });

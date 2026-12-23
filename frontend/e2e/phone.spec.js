@@ -13,7 +13,7 @@ test("no view scrolls sideways", async ({ page, world }) => {
   const views = [
     ["#overview", ".kpis"],
     ["#apps", ".app-tile"],
-    [appPageHref(world.apps, app), ".wl"],
+    [appPageHref(app), ".wl"],
     [`#rollouts/${app.namespace}/${app.name}`, "section.rollout"],
     ["#activity", ".activity"],
     ["#docker", "main table"],
@@ -44,7 +44,7 @@ test("the app list opens from its button and closes once an app is chosen", asyn
 
 test("the log viewer fits the screen", async ({ page, world }) => {
   const app = need(world.apps, (a) => a.workloads.some((w) => w.pods.length), "an app with a pod");
-  await page.goto(`/${appPageHref(world.apps, app)}`);
+  await page.goto(`/${appPageHref(app)}`);
   await page.getByRole("button", { name: /^Logs/ }).first().click();
   const d = dialog(page, "Logs");
   await expect(d.locator(".log-line").first()).toBeVisible();

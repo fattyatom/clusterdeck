@@ -389,19 +389,6 @@ func TestParseMeta(t *testing.T) {
 	}
 }
 
-func TestAppEnv(t *testing.T) {
-	for p, want := range map[string][2]string{
-		"apps/shop/production/kustomization.yaml":  {"shop", "production"},
-		"compose/login/testing/docker-compose.yml": {"login", "testing"},
-		"README.md": {"", ""},
-	} {
-		app, env := AppEnv(p)
-		if app != want[0] || env != want[1] {
-			t.Errorf("%s → %s/%s", p, app, env)
-		}
-	}
-}
-
 func TestRowForRollbackAndFolder(t *testing.T) {
 	s := promotions(baseAPI())
 	p := pull{Number: 5, Title: "rollback(pin): x"}
