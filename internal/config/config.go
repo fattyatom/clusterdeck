@@ -73,14 +73,6 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 		}
 		return def
 	}
-	var warnings []string
-	// renamed reads a setting that had another name in the last release.
-	renamed := func(key, old, def string) string {
-		if get(old, "") != "" {
-			warnings = append(warnings, old+" is now "+key+"; the old name stops working in the next release")
-		}
-		return get(key, get(old, def))
-	}
 	c := &Config{
 		ListenAddr:               get("LISTEN_ADDR", ":8080"),
 		ClusterName:              get("CLUSTER_NAME", "cluster"),
@@ -106,8 +98,8 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 		RollbackServiceTokenFile: get("ROLLBACK_SERVICE_TOKEN_FILE", "/var/run/secrets/rollback-service/token"),
 		DocoCDURL:                get("DOCO_CD_URL", ""),
 		DocoCDAPIKey:             get("DOCO_CD_API_KEY", ""),
-		ReleasesRepo:             renamed("RELEASES_REPO", "INFLIGHT_REPO", ""),
-		ReleasesBranch:           renamed("RELEASES_BRANCH", "INFLIGHT_BRANCH", "main"),
+		ReleasesRepo:             get("RELEASES_REPO", ""),
+		ReleasesBranch:           get("RELEASES_BRANCH", "main"),
 		HealthPolicyPath:         get("HEALTH_POLICY_PATH", ""),
 		ReleasesEnv:              get("RELEASES_ENV", ""),
 		ReleasesNamespace:        get("RELEASES_NAMESPACE", ""),
@@ -158,7 +150,6 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 	if p := c.HealthPolicyPath; p != "" && (p == "." || path.Clean(p) != p || strings.HasPrefix(p, "/") || strings.HasPrefix(p, "../") || strings.ContainsAny(p, "?#%")) {
 		return nil, fmt.Errorf("HEALTH_POLICY_PATH must be a file path inside RELEASES_REPO, like health/policy.json, got %q", p)
 	}
-	c.Warnings = warnings
 	if c.ReleasesRepo != "" && c.ReleasesEnv == "" {
 		c.Warnings = append(c.Warnings, "RELEASES_REPO does nothing without RELEASES_ENV: releases are not recorded")
 	}

@@ -35,7 +35,6 @@ func TestValidation(t *testing.T) {
 		"short session secret":         {"SESSION_SECRET": "short"},
 		"session ttl too short":        {"SESSION_TTL": "1m"},
 		"releases repo not owner/name": {"RELEASES_REPO": "infra", "GITHUB_TOKEN": "t"},
-		"old repo not owner/name":      {"INFLIGHT_REPO": "infra", "GITHUB_TOKEN": "t"},
 		"bad soak":                     {"SOAK_SECONDS": "1h"},
 		"negative watch":               {"WATCH_SECONDS": "-1"},
 		"doco-cd url without scheme":   {"DOCO_CD_URL": "doco:8080", "DOCO_CD_API_KEY": "k"},
@@ -116,13 +115,11 @@ func TestReleasesRepo(t *testing.T) {
 	for name, tc := range map[string]struct {
 		in           map[string]string
 		repo, branch string
-		warnings     []string
 	}{
-		"unset":                {nil, "", "main", nil},
-		"new names":            {map[string]string{"RELEASES_REPO": "acme/infra", "RELEASES_BRANCH": "trunk"}, "acme/infra", "trunk", nil},
-		"default branch":       {map[string]string{"RELEASES_REPO": "acme/infra"}, "acme/infra", "main", nil},
-		"old names still work": {map[string]string{"INFLIGHT_REPO": "acme/infra", "INFLIGHT_BRANCH": "trunk"}, "acme/infra", "trunk", []string{"INFLIGHT_REPO", "INFLIGHT_BRANCH"}},
-		"new names win":        {map[string]string{"RELEASES_REPO": "acme/new", "INFLIGHT_REPO": "acme/old", "RELEASES_BRANCH": "new", "INFLIGHT_BRANCH": "old"}, "acme/new", "new", []string{"INFLIGHT_REPO", "INFLIGHT_BRANCH"}},
+		"unset":                 {nil, "", "main"},
+		"both set":              {map[string]string{"RELEASES_REPO": "acme/infra", "RELEASES_BRANCH": "trunk"}, "acme/infra", "trunk"},
+		"default branch":        {map[string]string{"RELEASES_REPO": "acme/infra"}, "acme/infra", "main"},
+		"old names are ignored": {map[string]string{"INFLIGHT_REPO": "acme/infra", "INFLIGHT_BRANCH": "trunk"}, "", "main"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			in := maps.Clone(releases)
@@ -134,13 +131,8 @@ func TestReleasesRepo(t *testing.T) {
 			if c.ReleasesRepo != tc.repo || c.ReleasesBranch != tc.branch {
 				t.Fatalf("repo %q, branch %q, want %q, %q", c.ReleasesRepo, c.ReleasesBranch, tc.repo, tc.branch)
 			}
-			if len(c.Warnings) != len(tc.warnings) {
-				t.Fatalf("warnings = %q, want one for each of %v", c.Warnings, tc.warnings)
-			}
-			for i, old := range tc.warnings {
-				if want := strings.Replace(old, "INFLIGHT", "RELEASES", 1); !strings.Contains(c.Warnings[i], old) || !strings.Contains(c.Warnings[i], want) {
-					t.Errorf("warning = %q, want it to name %s and %s", c.Warnings[i], old, want)
-				}
+			if len(c.Warnings) != 0 {
+				t.Fatalf("warnings = %q, want none", c.Warnings)
 			}
 		})
 	}
