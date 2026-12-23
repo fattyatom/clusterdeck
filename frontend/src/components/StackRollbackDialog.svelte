@@ -1,6 +1,6 @@
 <script>
   import { api, post } from "../lib/api.js";
-  import { STAY, dataWarning, firstTarget, imagesText, mergeText, restores, rollbackBody, targetsOf, versionNote } from "../lib/docker.js";
+  import { BEFORE_UPDATE, STAY, dataWarning, defaultData, firstTarget, imagesText, mergeText, restores, rollbackBody, targetsOf, versionNote } from "../lib/docker.js";
   import { fmtAgo, shortRev } from "../lib/format.js";
   import ActionDialog from "./ActionDialog.svelte";
 
@@ -42,7 +42,7 @@
   });
 
   $effect(() => {
-    if (!restorable) backup = "";
+    backup = defaultData(versions, to);
   });
 
   const run = () => post(`${path}/rollback`, body);
@@ -92,6 +92,12 @@
           <input type="radio" name="data" value="" bind:group={backup} />
           <span>Keep the data as it is now</span>
         </label>
+        {#if target?.copiedAt}
+          <label>
+            <input type="radio" name="data" value={BEFORE_UPDATE} bind:group={backup} />
+            <span>From just before this version was updated, {new Date(target.copiedAt).toLocaleString()} <span class="muted small">{fmtAgo(target.copiedAt)}</span></span>
+          </label>
+        {/if}
         {#each backups ?? [] as b (b.id)}
           <label>
             <input type="radio" name="data" value={b.id} disabled={!restorable} bind:group={backup} />

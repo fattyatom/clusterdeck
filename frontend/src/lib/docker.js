@@ -35,6 +35,12 @@ export const STAY = "stay";
 // restores says whether the data can go back together with a choice of version.
 export const restores = (versions, to) => !!versions?.[0]?.restores && (to === STAY || !!versions.find((v) => v.revision === to)?.restores);
 
+// BEFORE_UPDATE asks for the copy of the data made as a version was updated.
+export const BEFORE_UPDATE = "before-update";
+
+// defaultData is what is chosen for the data until someone picks something else.
+export const defaultData = (versions, to) => (targetsOf(versions).find((v) => v.revision === to)?.copiedAt ? BEFORE_UPDATE : "");
+
 // rollbackBody is what is asked for, or null while the choices ask for nothing.
 export function rollbackBody(versions, to, backup, confirm) {
   const target = targetsOf(versions).find((v) => v.revision === to);
@@ -47,7 +53,7 @@ export function rollbackBody(versions, to, backup, confirm) {
 export function dataWarning(to, backup) {
   if (backup) {
     const kept = to === STAY ? "" : " Its version and settings go back too.";
-    return `The app stops while its data is replaced with the backup.${kept} Everything saved after that backup is lost. The data as it is now is backed up first.`;
+    return `The app stops while its data is replaced with the older data.${kept} Everything saved after that is lost. The data as it is now is backed up first.`;
   }
   if (to === STAY) return "";
   return "Only the app's version and settings go back. Its data stays as it is now, and an older version may not be able to read data that a newer one changed.";

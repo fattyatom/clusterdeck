@@ -71,9 +71,13 @@ func (g *demoGit) StackVersions(_ context.Context, _ gitops.Stacks, name, _ stri
 	at := func(days int) time.Time { return time.Now().AddDate(0, 0, -days).UTC() }
 	image := func(tag string) []string { return []string{"ghcr.io/example/" + app + ":" + tag} }
 	restores := app == "wiki"
+	var copiedAt *time.Time
+	if updated := at(0); restores {
+		copiedAt = &updated
+	}
 	return []gitops.StackVersion{
 		{Revision: "3f2a9c1e5b7d44aa0c1d2e3f4a5b6c7d8e9f0a1b", Title: app + ": update to 7.4 (#431)", At: at(0), Images: image("7.4"), Running: true, Restores: restores},
-		{Revision: "8d0e4b2aa1c30b7e5f6a7b8c9d0e1f2a3b4c5d6e", Title: app + ": update to 7.3 (#418)", At: at(3), Images: image("7.3"), Restores: restores},
+		{Revision: "8d0e4b2aa1c30b7e5f6a7b8c9d0e1f2a3b4c5d6e", Title: app + ": update to 7.3 (#418)", At: at(3), Images: image("7.3"), Restores: restores, CopiedAt: copiedAt},
 		{Revision: "c41d7e90b2a35f68d1e2f3a4b5c6d7e8f9a0b1c2", Title: app + ": add a cache (#402)", At: at(12), Images: image("7.2"),
 			Review: "its entry in .doco-cd.testing.yml also changed since then, and stays as it is"},
 		{Revision: "0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b", Title: app + ": first version (#377)", At: at(30), Images: image("7.0"),

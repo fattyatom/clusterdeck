@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { STAY, dataWarning, restores, rollbackBody, appRows, firstTarget, imagesText, jobText, mergeText, scheduleText, serviceText, stacksText, targetsOf, versionNote } from "./docker.js";
+import { BEFORE_UPDATE, STAY, defaultData, dataWarning, restores, rollbackBody, appRows, firstTarget, imagesText, jobText, mergeText, scheduleText, serviceText, stacksText, targetsOf, versionNote } from "./docker.js";
 
 test("appRows puts the environments of an app together", () => {
   const apps = [
@@ -99,10 +99,19 @@ test("a rollback asks for a version, a backup, or both", () => {
   assert.equal(rollbackBody(restorable, "aaa", "b1", "x").backup, "");
 });
 
+test("the data goes back with the version when it was copied before the update", () => {
+  const versions = [{ revision: "ccc", restores: true }, { revision: "bbb", restores: true, copiedAt: "2026-01-02T00:00:00Z" }, { revision: "aaa", restores: true }];
+  assert.equal(defaultData(versions, "bbb"), BEFORE_UPDATE);
+  assert.equal(defaultData(versions, "aaa"), "");
+  assert.equal(defaultData(versions, STAY), "");
+  assert.equal(defaultData(null, ""), "");
+  assert.equal(rollbackBody(versions, "bbb", BEFORE_UPDATE, "x").backup, BEFORE_UPDATE);
+});
+
 test("the warning says what happens to the data", () => {
   assert.match(dataWarning("bbb", ""), /data stays as it is now/);
   assert.match(dataWarning("bbb", "b1"), /version and settings go back too.*is lost.*backed up first/);
-  assert.match(dataWarning(STAY, "b1"), /^The app stops while its data is replaced with the backup\. Everything/);
+  assert.match(dataWarning(STAY, "b1"), /^The app stops while its data is replaced with the older data\. Everything/);
   assert.equal(dataWarning(STAY, ""), "");
 });
 

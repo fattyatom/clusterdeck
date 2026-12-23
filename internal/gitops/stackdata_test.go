@@ -121,6 +121,80 @@ func TestAStackRollbackNeverBringsBackAnOldRequest(t *testing.T) {
 	}
 }
 
+// updated makes the newest version of the hub's stack one of so long ago.
+func (h *stackHub) updated(ago time.Duration) string {
+	at := time.Now().Add(-ago).UTC().Truncate(time.Second).Format(time.RFC3339)
+	h.history[0] = ghCommit(headCommit, "shop: 2.1.0", at)
+	return at
+}
+
+func TestAStackGoesBackToTheDataFromBeforeTheUpdate(t *testing.T) {
+	h := newStackHub().withRestoreStep(true)
+	at := h.updated(24 * time.Hour)
+	g, merged := h.start(t)
+	req := stackRequest()
+	req.Backup = BeforeUpdate
+	pr, err := g.RollBackStack(context.Background(), req)
+	if err != nil || pr.Unmerged != "" || len(*merged) != 1 {
+		t.Fatalf("%+v, %v, merged %v", pr, err, *merged)
+	}
+	if got := h.blobs["posted-blob-1"]; !strings.Contains(got, "\nRESTORE_BEFORE_UPDATE="+at+"\nRESTORE_REQUESTED_AT=") || strings.Contains(got, "RESTORE_AFTER") {
+		t.Errorf("request = %q, want the time of the version that replaced it", got)
+	}
+	if body := h.posted["/pulls"][0]["body"].(string); !strings.Contains(body, "from just before `head222` was deployed") || !strings.Contains(body, "Everything written after that is lost") {
+		t.Errorf("body:\n%s", body)
+	}
+}
+
+func TestDataFromBeforeAnUpdateThatIsRefused(t *testing.T) {
+	const middle = "middle0aaaa"
+	for name, tc := range map[string]struct {
+		change func(*stackHub, *StackRequest)
+		says   string
+	}{
+		"copies that old are gone": {func(h *stackHub, _ *StackRequest) { h.updated(29 * 24 * time.Hour) }, "no copy"},
+		"without a version":        {func(_ *stackHub, r *StackRequest) { r.To = "" }, "no copy"},
+		"the version that replaced it made no copy": {func(h *stackHub, _ *StackRequest) {
+			h.history = slices.Insert(h.history, 1, any(ghCommit(middle, "shop: no step", time.Now().Add(-48*time.Hour).UTC().Format(time.RFC3339))))
+			h.files[middle+":apps/shop/compose.yaml"] = "services: {}"
+		}, "no copy"},
+	} {
+		h, req := newStackHub().withRestoreStep(true), stackRequest()
+		h.updated(24 * time.Hour)
+		req.Backup = BeforeUpdate
+		tc.change(h, &req)
+		g, merged := h.start(t)
+		if _, err := g.RollBackStack(context.Background(), req); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), tc.says) || len(h.posted) != 0 || len(*merged) != 0 {
+			t.Errorf("%s: %v, wrote %v", name, err, h.posted)
+		}
+	}
+}
+
+func TestVersionsSayWhenTheirDataWasCopied(t *testing.T) {
+	h := newStackHub().withRestoreStep(true)
+	at := h.updated(27 * 24 * time.Hour)
+	g, _ := h.start(t)
+	list := func() []StackVersion {
+		got, err := g.StackVersions(context.Background(), shopStacks(), "testing-shop", "")
+		if err != nil || len(got) != 2 {
+			t.Fatalf("%+v, %v", got, err)
+		}
+		return got
+	}
+	if got := list(); got[0].CopiedAt != nil || got[1].CopiedAt == nil || got[1].CopiedAt.UTC().Format(time.RFC3339) != at {
+		t.Errorf("%+v, want the older one copied at %s", got, at)
+	}
+	h.updated(29 * 24 * time.Hour)
+	if got := list(); got[1].CopiedAt != nil {
+		t.Errorf("a copy that is gone: %+v", got[1])
+	}
+	h.updated(time.Hour)
+	delete(h.files, headCommit+":apps/shop/"+StackRequestFile)
+	if got := list(); got[1].CopiedAt != nil {
+		t.Errorf("replaced by a version without a step: %+v", got[1])
+	}
+}
+
 func TestDataRequestsThatAreRefused(t *testing.T) {
 	soon := time.Now().Add(time.Hour)
 	for name, tc := range map[string]struct {

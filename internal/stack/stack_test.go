@@ -182,6 +182,16 @@ func TestTheDataGoesBackToABackupOfTheList(t *testing.T) {
 	}
 }
 
+func TestTheDataFromBeforeAnUpdateNeedsNoList(t *testing.T) {
+	r, git := newRollbacks()
+	r.Docker = fakeDocker{err: errors.New("down")}
+	req := ask()
+	req.Backup = gitops.BeforeUpdate
+	if _, err := r.RollBack(ctx, "testing-shop", req, "me"); err != nil || len(git.wrote) != 1 || git.wrote[0].Backup != gitops.BeforeUpdate {
+		t.Fatalf("%v, wrote %+v", err, git.wrote)
+	}
+}
+
 func TestDataRollbacksThatAreRefused(t *testing.T) {
 	r, git := newRollbacks()
 	req := ask()
