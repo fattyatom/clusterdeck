@@ -68,11 +68,13 @@ cluster. The break-glass path stays `kubectl`.
   their target branches.
 - With the rollback service, that write access is out of clusterdeck's reach.
   The service does not trust clusterdeck: it takes names and versions from it,
-  never a path, a branch or content, and looks up the rest in Argo CD. That holds
+  never a path, a branch or content, and looks up the rest in Argo CD, or for a
+  Docker app in doco-cd's deployment file in git. That holds
   only while clusterdeck cannot edit an Application's source and history, which
   takes an admission policy when it may ask for syncs. The service cannot tell
   whether a person really asked, so a clusterdeck that was taken over can still
-  roll an app back to a version it recently ran. The limits bound how often.
+  roll an app back to a version it recently ran, or a Docker app to one of the last
+  10 versions of its folder. The limits bound how often.
 - Write access exists only when `actions.enabled` is true: `create` on Jobs
   and Events, `patch` on Deployments, StatefulSets and DaemonSets, and
   `update` on Deployments (rollback), cluster-wide or only in

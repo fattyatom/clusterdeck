@@ -60,10 +60,15 @@ func (g *GitHub) RollBack(ctx context.Context, req RestoreRequest) (*PullRequest
 		}
 	}
 	pr, err := open(ctx, req)
+	return g.merged(ctx, req.Source, pr, err)
+}
+
+// merged merges what open just returned, or says on it why that did not happen.
+func (g *GitHub) merged(ctx context.Context, src Source, pr *PullRequest, err error) (*PullRequest, error) {
 	if err != nil || pr.Existing {
 		return pr, err
 	}
-	if err := g.MergeRollback(ctx, req.Source, pr); err != nil {
+	if err := g.MergeRollback(ctx, src, pr); err != nil {
 		pr.Unmerged = err.Error()
 	}
 	return pr, nil

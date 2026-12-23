@@ -15,14 +15,23 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
 	"github.com/fattyatom/clusterdeck/internal/doco"
+	"github.com/fattyatom/clusterdeck/internal/gitops"
 	"github.com/fattyatom/clusterdeck/internal/kube"
 	"github.com/fattyatom/clusterdeck/internal/metrics"
 	"github.com/fattyatom/clusterdeck/internal/netfail"
 	"github.com/fattyatom/clusterdeck/internal/release"
+	"github.com/fattyatom/clusterdeck/internal/stack"
 )
 
 type Docker interface {
 	Report(ctx context.Context) (*doco.Report, error)
+}
+
+// Stacks rolls Docker apps back in git.
+type Stacks interface {
+	Names(ctx context.Context) ([]string, error)
+	Versions(ctx context.Context, name string) ([]gitops.StackVersion, error)
+	RollBack(ctx context.Context, name string, req stack.Request, user string) (string, error)
 }
 
 type Releases interface {
@@ -50,6 +59,7 @@ type Options struct {
 	GitRollback      bool
 	Releases         Releases
 	Docker           Docker
+	Stacks           Stacks
 	Static           fs.FS
 	Logger           *slog.Logger
 	Now              func() time.Time
@@ -103,6 +113,8 @@ func New(cluster Provider, provider metrics.Provider, opts Options) *Server {
 	s.mux.Handle("GET /api/pods/{ns}/{pod}/logs", s.read(s.handleLogs))
 	s.mux.Handle("GET /api/rollouts/{ns}/{app}", s.read(s.handleRollouts))
 	s.mux.Handle("GET /api/docker", s.read(s.handleDocker))
+	s.mux.Handle("GET /api/docker/{stack}/versions", s.read(s.handleStackVersions))
+	s.mux.Handle("POST /api/docker/{stack}/rollback", s.action(s.handleStackRollback))
 	s.mux.Handle("GET /api/releases", s.read(s.handleReleases))
 	s.mux.Handle("GET /api/releases/{id}/rollback", s.read(s.handleRollbackPlan))
 	s.mux.Handle("POST /api/releases/{id}/rollback", s.action(s.handleReleaseRollback))
@@ -234,7 +246,7 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		status = http.StatusBadRequest
 	case errors.Is(err, kube.ErrForbidden):
 		status = http.StatusForbidden
-	case errors.Is(err, metrics.ErrNotConfigured), errors.Is(err, release.ErrNotConfigured), errors.Is(err, doco.ErrNotConfigured), errors.Is(err, ErrNotSupported):
+	case errors.Is(err, metrics.ErrNotConfigured), errors.Is(err, release.ErrNotConfigured), errors.Is(err, doco.ErrNotConfigured), errors.Is(err, stack.ErrNotConfigured), errors.Is(err, ErrNotSupported):
 		status = http.StatusNotImplemented
 	case apierrors.IsNotFound(err):
 		status = http.StatusNotFound
@@ -480,8 +492,46 @@ func (s *Server) handleDocker(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, rep)
+	out := struct {
+		*doco.Report
+		Rollbacks []string `json:"rollbacks"`
+	}{rep, []string{}}
+	if s.opts.Stacks != nil {
+		if names, err := s.opts.Stacks.Names(r.Context()); err != nil {
+			s.opts.Logger.Error("stacks not read from git", "error", err.Error())
+			rep.Notices = append(rep.Notices, "Rollbacks: which apps can be rolled back could not be read from git")
+		} else {
+			out.Rollbacks = names
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
 	return nil
+}
+
+func (s *Server) handleStackVersions(w http.ResponseWriter, r *http.Request) error {
+	if s.opts.Stacks == nil {
+		return stack.ErrNotConfigured
+	}
+	versions, err := s.opts.Stacks.Versions(r.Context(), r.PathValue("stack"))
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, versions)
+	return nil
+}
+
+func (s *Server) handleStackRollback(_ http.ResponseWriter, r *http.Request) (string, error) {
+	if s.opts.Stacks == nil {
+		return "", stack.ErrNotConfigured
+	}
+	var body stack.Request
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		return "", errors.Join(kube.ErrInvalid, err)
+	}
+	// A closed page must not leave a rollback between its pull request and its merge.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), rollbackTimeout)
+	defer cancel()
+	return s.opts.Stacks.RollBack(ctx, r.PathValue("stack"), body, userFrom(r))
 }
 
 func (s *Server) handleReleases(w http.ResponseWriter, r *http.Request) error {

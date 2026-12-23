@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appRows, jobText, scheduleText, serviceText, stacksText } from "./docker.js";
+import { appRows, firstTarget, imagesText, jobText, mergeText, scheduleText, serviceText, stacksText, targetsOf, versionNote } from "./docker.js";
 
 test("appRows puts the environments of an app together", () => {
   const apps = [
@@ -51,4 +51,28 @@ test("stacksText names the failed stacks, or else counts what the run covered", 
   assert.equal(stacksText({ stacks: ["a", "b"], failedStacks: [] }), "2 stacks");
   assert.equal(stacksText({ stacks: ["a"], failedStacks: [] }), "a");
   assert.equal(stacksText({ stacks: [], failedStacks: [] }), "–");
+});
+
+test("a rollback offers every version but the newest, and picks the first it may", () => {
+  const versions = [{ revision: "c" }, { revision: "b", blocked: "not deployed then" }, { revision: "a" }];
+  assert.deepEqual(targetsOf(versions).map((v) => v.revision), ["b", "a"]);
+  assert.equal(firstTarget(versions), "a");
+  assert.equal(firstTarget(versions.slice(0, 2)), "");
+  assert.deepEqual(targetsOf(null), []);
+});
+
+test("versionNote says what runs and what is out of reach", () => {
+  assert.equal(versionNote({}), "");
+  assert.equal(versionNote({ running: true }), "running now");
+  assert.match(versionNote({ running: true, blocked: "it moved" }), /can't be rolled back to: it moved/);
+});
+
+test("mergeText says who merges", () => {
+  assert.match(mergeText({}), /merges it right away/);
+  assert.match(mergeText({ review: "its entry changed" }), /leaves it for you to merge: its entry changed\.$/);
+});
+
+test("imagesText leaves out the digests", () => {
+  assert.equal(imagesText(["example/shop:2.1@sha256:0123abcd", "redis:8"]), "example/shop:2.1, redis:8");
+  assert.equal(imagesText(undefined), "");
 });

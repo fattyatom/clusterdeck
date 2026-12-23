@@ -14,12 +14,14 @@ const (
 )
 
 // Request is all a clusterdeck may choose. Where the application lives in git
-// is not part of it: the service reads that from Argo CD.
+// is not part of it: the service reads that from Argo CD, or from doco-cd's deployment file.
 type Request struct {
-	Application string `json:"application"`
-	From        string `json:"from"`
-	To          string `json:"to,omitempty"`
-	User        string `json:"user,omitempty"`
+	Application string `json:"application,omitempty"`
+	// Stack is asked for instead of an application: one that doco-cd deploys.
+	Stack string `json:"stack,omitempty"`
+	From  string `json:"from"`
+	To    string `json:"to,omitempty"`
+	User  string `json:"user,omitempty"`
 	// Auto and Reason are of a rollback nobody asked for, which is never merged.
 	Auto   bool   `json:"auto,omitempty"`
 	Reason string `json:"reason,omitempty"`

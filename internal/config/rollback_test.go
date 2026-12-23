@@ -37,14 +37,14 @@ func TestRollbackServiceDefaults(t *testing.T) {
 func TestRollbackServiceSettings(t *testing.T) {
 	c, err := RollbackServiceFromEnv(env(serviceWith(map[string]string{
 		"LISTEN_ADDR": ":9090", "KUBECONFIG": "/k", "GITHUB_TOKEN": "", "GITHUB_API_URL": "https://git.example.com/api/v3", "GITHUB_APP_ID": "1", "GITHUB_APP_PRIVATE_KEY": "k",
-		"ROLLBACK_BRANCH": "live", "ROLLBACK_AUDIENCE": "a", "ARGOCD_NAMESPACE": "gitops", "ROLLBACK_APP_INTERVAL": "0s", "ROLLBACK_HOURLY_LIMIT": "1",
+		"DOCO_CD_DEPLOY_CONFIG": "hosts/.doco-cd.testing.yml", "ROLLBACK_BRANCH": "live", "ROLLBACK_AUDIENCE": "a", "ARGOCD_NAMESPACE": "gitops", "ROLLBACK_APP_INTERVAL": "0s", "ROLLBACK_HOURLY_LIMIT": "1",
 	})))
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := &RollbackService{
 		ListenAddr: ":9090", Kubeconfig: "/k", GitHubAPIURL: "https://git.example.com/api/v3", GitHubAppID: "1", GitHubAppPrivateKey: "k", Repo: "acme/infra", Branch: "live",
-		Namespaces: []string{"shop-testing", "photos-testing"}, Caller: "system:serviceaccount:clusterdeck:clusterdeck", Audience: "a", ArgoNamespace: "gitops", HourlyLimit: 1,
+		Namespaces: []string{"shop-testing", "photos-testing"}, Caller: "system:serviceaccount:clusterdeck:clusterdeck", Audience: "a", DocoCDDeployConfig: "hosts/.doco-cd.testing.yml", ArgoNamespace: "gitops", HourlyLimit: 1,
 	}
 	if !reflect.DeepEqual(c, want) {
 		t.Fatalf("got  %+v\nwant %+v", c, want)
@@ -57,6 +57,7 @@ func TestRollbackServiceDoesNotStartHalfConfigured(t *testing.T) {
 		"not owner/name":              {"ROLLBACK_REPO", "infra", "ROLLBACK_REPO"},
 		"a URL":                       {"ROLLBACK_REPO", "https://github.com/acme/infra", "ROLLBACK_REPO"},
 		"no namespaces":               {"ROLLBACK_NAMESPACES", " , ", "ROLLBACK_NAMESPACES"},
+		"a deployment file elsewhere": {"DOCO_CD_DEPLOY_CONFIG", "../x.yml", "DOCO_CD_DEPLOY_CONFIG"},
 		"no caller":                   {"ROLLBACK_CALLER", "", "ROLLBACK_CALLER"},
 		"a caller that is no account": {"ROLLBACK_CALLER", "clusterdeck", "ROLLBACK_CALLER"},
 		"a group of accounts":         {"ROLLBACK_CALLER", "system:serviceaccounts:clusterdeck", "ROLLBACK_CALLER"},

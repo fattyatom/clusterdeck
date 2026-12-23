@@ -25,6 +25,7 @@ type Git interface {
 	BeforeWriting(allow func(app string) error)
 	OpenRollback(ctx context.Context, req gitops.Request) (*gitops.PullRequest, error)
 	RollBack(ctx context.Context, req gitops.RestoreRequest) (*gitops.PullRequest, error)
+	RollBackStack(ctx context.Context, req gitops.StackRequest) (*gitops.PullRequest, error)
 }
 
 type Rules struct {
@@ -34,6 +35,9 @@ type Rules struct {
 	ArgoNamespace string
 	// Namespaces are the destinations of the applications that may be rolled back.
 	Namespaces []string
+	// StackConfig is the deployment file of doco-cd whose stacks may be rolled
+	// back. Without one no stack is.
+	StackConfig string
 	// AppInterval is the least time between two rollbacks of an application.
 	AppInterval time.Duration
 	// HourlyLimit is how many rollbacks an hour may have in total, at least 1.
@@ -50,6 +54,7 @@ const (
 
 var (
 	applicationName = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$`)
+	stackName       = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,251}$`)
 	// The version to leave only names the branch and the pull request. It is not
 	// looked up: Argo CD lists no version whose sync failed.
 	commitID = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
@@ -88,7 +93,7 @@ func refuse(format string, args ...any) error {
 
 // RollBack does what a request asks for, or says why not, and logs either.
 func (s *Service) RollBack(ctx context.Context, req Request) (*gitops.PullRequest, error) {
-	attrs := []any{"user", req.User, "auto", req.Auto, "application", req.Application, "from", req.From, "to", req.To, "snapshot", req.Snapshot}
+	attrs := []any{"user", req.User, "auto", req.Auto, "application", req.Application, "stack", req.Stack, "from", req.From, "to", req.To, "snapshot", req.Snapshot}
 	pr, err := s.rollBack(ctx, req)
 	if err != nil {
 		s.logger.Warn("rollback refused or failed", append(attrs, "error", err.Error())...)
@@ -109,6 +114,9 @@ func (s *Service) rollBack(ctx context.Context, req Request) (*gitops.PullReques
 	if err := req.check(); err != nil {
 		return nil, err
 	}
+	if req.Stack != "" {
+		return s.rollBackStack(ctx, req)
+	}
 	src, err := s.source(ctx, req)
 	if err != nil {
 		return nil, err
@@ -123,11 +131,26 @@ func (s *Service) rollBack(ctx context.Context, req Request) (*gitops.PullReques
 	} else {
 		pr, err = s.git.OpenRollback(ctx, git)
 	}
+	return s.counted(req.Application, pr, err)
+}
+
+func (s *Service) rollBackStack(ctx context.Context, req Request) (*gitops.PullRequest, error) {
+	if s.rules.StackConfig == "" {
+		return nil, refuse("the rollback service is not set up for stacks of doco-cd")
+	}
+	pr, err := s.git.RollBackStack(ctx, gitops.StackRequest{
+		Stacks: gitops.Stacks{RepoURL: "https://github.com/" + s.rules.Repo, Branch: s.rules.Branch, Config: s.rules.StackConfig},
+		Name:   req.Stack, From: req.From, To: req.To, User: req.User,
+	})
+	return s.counted(gitops.StackApp(req.Stack), pr, err)
+}
+
+func (s *Service) counted(app string, pr *gitops.PullRequest, err error) (*gitops.PullRequest, error) {
 	if err != nil {
 		return nil, err
 	}
 	if !pr.Existing {
-		s.opened = append(s.opened, opening{app: req.Application, at: s.now()})
+		s.opened = append(s.opened, opening{app: app, at: s.now()})
 	}
 	return pr, nil
 }
@@ -136,7 +159,13 @@ func (s *Service) rollBack(ctx context.Context, req Request) (*gitops.PullReques
 func (r Request) check() error {
 	data := r.Release != "" || r.Snapshot != "" || r.DataOnly
 	switch {
-	case !applicationName.MatchString(r.Application):
+	case r.Stack != "" && (r.Application != "" || data || r.Auto || !r.Merge):
+		return refuse("a stack is only rolled back alone, without its data, and for a person who has it merged")
+	case r.Stack != "" && !stackName.MatchString(r.Stack):
+		return refuse("%q is not the name of a stack", r.Stack)
+	case r.Stack != "" && !commitID.MatchString(r.To):
+		return refuse("%q is not a commit to go back to", r.To)
+	case r.Stack == "" && !applicationName.MatchString(r.Application):
 		return refuse("%q is not the name of an application", r.Application)
 	case r.Auto && r.Merge:
 		return refuse("an automatic rollback is only opened, never merged")

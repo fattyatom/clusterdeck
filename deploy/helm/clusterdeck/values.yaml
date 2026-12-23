@@ -68,6 +68,7 @@ docker:
   url: "" # without /v1/api; empty shows no tab
   existingSecret: ""
   secretKey: api-key
+  deployConfig: "" # doco-cd's deployment file in releases.repo; its stacks can be rolled back
 
 metrics:
   provider: none

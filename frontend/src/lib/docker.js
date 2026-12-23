@@ -28,3 +28,22 @@ export function stacksText(run) {
   if (run.stacks.length > 1) return `${run.stacks.length} stacks`;
   return run.stacks[0] ?? "–";
 }
+
+// targetsOf are the versions an app can be asked to go back to: all but the newest.
+export const targetsOf = (versions) => (versions ?? []).slice(1);
+
+export const firstTarget = (versions) => targetsOf(versions).find((v) => !v.blocked)?.revision ?? "";
+
+// versionNote says what sets a version apart, or "".
+export function versionNote(v) {
+  if (v.blocked) return `can't be rolled back to: ${v.blocked}`;
+  return v.running ? "running now" : "";
+}
+
+// mergeText says what happens in git once a rollback to a version is confirmed.
+export function mergeText(v) {
+  if (v.review) return `clusterdeck opens a pull request and leaves it for you to merge: ${v.review}.`;
+  return "clusterdeck opens a pull request in git and merges it right away, unless files the app uses outside its folder changed too. doco-cd then applies it.";
+}
+
+export const imagesText = (images) => (images ?? []).map((i) => i.replace(/@sha256:.*$/, "")).join(", ");

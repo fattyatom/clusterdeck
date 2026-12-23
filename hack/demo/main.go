@@ -28,6 +28,7 @@ import (
 	"github.com/fattyatom/clusterdeck/internal/kube"
 	"github.com/fattyatom/clusterdeck/internal/metrics"
 	"github.com/fattyatom/clusterdeck/internal/server"
+	"github.com/fattyatom/clusterdeck/internal/stack"
 	"github.com/fattyatom/clusterdeck/web"
 )
 
@@ -263,10 +264,11 @@ func main() {
 	recorder.Cluster, recorder.Git = cluster, git
 	go recorder.Run(context.Background(), 2*time.Second)
 	docker := demoDocker(now)
+	stacks := &stack.Rollbacks{Reader: &demoGit{}, Writer: git, Docker: docker}
 	handler := func(actions bool, viewOnly ...string) http.Handler {
 		h := server.New(demoLogs{cluster}, wave{}, server.Options{
 			ClusterName: "demo-cluster", AuthHeader: "X-Forwarded-Email", ActionsEnabled: actions, ViewOnlyUsers: viewOnly, ActionNamespaces: cluster.ActionNamespaces, AutoRollback: true, GitRollback: true,
-			Static: web.FS(), Logger: slog.New(slog.NewTextHandler(os.Stderr, nil)), Releases: recorder, Docker: docker,
+			Static: web.FS(), Logger: slog.New(slog.NewTextHandler(os.Stderr, nil)), Releases: recorder, Docker: docker, Stacks: stacks,
 		})
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			r.Header.Set("X-Forwarded-Email", demoUser)

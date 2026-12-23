@@ -18,6 +18,7 @@ Read `tdd` first; this skill is the Go half of its inner loop.
 | `internal/verify` | judging a release from its logs, uptime and workloads, by the rules in the policy file | fakes for `metrics.Health`, `PolicySource` and `Commits` with a fixed clock; `testdata` shared with pin-promoter's rules |
 | `internal/release` | the release model and state rules, records in ConfigMaps, the recorder, and reading pin-promoter's pull requests | pure functions over `[]Release` with a fixed `now`; `Store`, `GitHub` and `ArgoLister` fakes |
 | `internal/doco` | reading apps, runs and jobs from doco-cd, without quoting its messages | `doco/fake`, pinned to recorded v0.143.0 answers |
+| `internal/stack` | rolling Docker apps back in git: what is offered, the confirmation, the answer | `Reader`, `Writer` and `Docker` fakes; the git work itself is in `internal/gitops` |
 | `internal/netfail` | wording a failed request for the browser without its address | pure functions over errors |
 | `internal/rollback` | the rollback service that holds the write access to git, and clusterdeck's client of it | `fakeApps`, `fakeGit`; a `tokenreviews` reactor; client and server over `httptest` |
 | `internal/auth`, `internal/config` | OIDC and env config | `httptest`, `t.Setenv` |

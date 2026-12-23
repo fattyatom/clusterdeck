@@ -272,12 +272,12 @@ func TestSettingsReachTheServer(t *testing.T) {
 }
 
 func TestHalfConfiguredFeaturesStayOffAndSaySo(t *testing.T) {
-	p := start(t, map[string]string{"DOCO_CD_URL": "http://127.0.0.1:1", "RELEASES_REPO": "example/infra", "RELEASES_ENV": "testing", "RELEASES_NAMESPACE": "deck-testing"})
+	p := start(t, map[string]string{"DOCO_CD_URL": "http://127.0.0.1:1", "DOCO_CD_DEPLOY_CONFIG": ".doco-cd.testing.yml", "RELEASES_REPO": "example/infra", "RELEASES_ENV": "testing", "RELEASES_NAMESPACE": "deck-testing"})
 	_, cfg := p.do(t, "GET", "/api/config", nil)
 	if cfg["docker"] != false || cfg["gitRollback"] != false {
 		t.Errorf("config = %v, want docker and gitRollback off", cfg)
 	}
-	for _, want := range []string{"Docker view off", "there is no GITHUB_TOKEN or GitHub App"} {
+	for _, want := range []string{"Docker view off", "rollback of Docker apps off", "there is no GITHUB_TOKEN or GitHub App"} {
 		if !strings.Contains(p.logs.String(), want) {
 			t.Errorf("logs do not say %q", want)
 		}

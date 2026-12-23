@@ -47,6 +47,7 @@ type fakeGit struct {
 	allow    func(string) error
 	opened   []gitops.Request
 	merged   []gitops.RestoreRequest
+	stacks   []gitops.StackRequest
 	existing bool
 	unmerged string
 	err      error
@@ -90,7 +91,15 @@ func (f *fakeGit) RollBack(ctx context.Context, req gitops.RestoreRequest) (*git
 	return pr, err
 }
 
-func (f *fakeGit) writes() int { return len(f.opened) + len(f.merged) }
+func (f *fakeGit) RollBackStack(ctx context.Context, req gitops.StackRequest) (*gitops.PullRequest, error) {
+	pr, err := f.answer(ctx, gitops.StackApp(req.Name))
+	if err == nil {
+		f.stacks = append(f.stacks, req)
+	}
+	return pr, err
+}
+
+func (f *fakeGit) writes() int { return len(f.opened) + len(f.merged) + len(f.stacks) }
 
 func application(app string) kube.ArgoApplication {
 	return kube.ArgoApplication{

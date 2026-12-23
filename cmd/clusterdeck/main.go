@@ -25,6 +25,7 @@ import (
 	"github.com/fattyatom/clusterdeck/internal/release"
 	"github.com/fattyatom/clusterdeck/internal/rollback"
 	"github.com/fattyatom/clusterdeck/internal/server"
+	"github.com/fattyatom/clusterdeck/internal/stack"
 	"github.com/fattyatom/clusterdeck/internal/verify"
 	"github.com/fattyatom/clusterdeck/web"
 )
@@ -73,7 +74,10 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 	// Without a rollback service, clusterdeck writes rollbacks itself.
-	var rollbacks release.Git
+	var rollbacks interface {
+		release.Git
+		stack.Writer
+	}
 	switch {
 	case cfg.RollbackServiceURL != "":
 		service := &rollback.Client{Reader: github, URL: cfg.RollbackServiceURL, TokenFile: cfg.RollbackServiceTokenFile, Logger: logger}
@@ -109,9 +113,19 @@ func run(logger *slog.Logger) error {
 	}
 	switch {
 	case cfg.DocoCD():
-		opts.Docker = &doco.Client{URL: cfg.DocoCDURL, Key: cfg.DocoCDAPIKey}
+		docker := &doco.Client{URL: cfg.DocoCDURL, Key: cfg.DocoCDAPIKey}
+		opts.Docker = docker
+		if cfg.DocoCDDeployConfig != "" && cfg.ReleasesRepo != "" && github != nil {
+			opts.Stacks = &stack.Rollbacks{
+				From:   gitops.Stacks{RepoURL: "https://github.com/" + cfg.ReleasesRepo, Branch: cfg.ReleasesBranch, Config: cfg.DocoCDDeployConfig},
+				Reader: github, Writer: rollbacks, Docker: docker,
+			}
+		}
 	case cfg.DocoCDURL != "" || cfg.DocoCDAPIKey != "":
 		logger.Warn("Docker view off: it needs both DOCO_CD_URL and DOCO_CD_API_KEY")
+	}
+	if cfg.DocoCDDeployConfig != "" && opts.Stacks == nil {
+		logger.Warn("rollback of Docker apps off: DOCO_CD_DEPLOY_CONFIG also needs doco-cd, RELEASES_REPO and a GITHUB_TOKEN or GitHub App")
 	}
 	if cfg.ReleasesRepo != "" && github == nil {
 		logger.Warn("pull requests, merges and rollbacks of releases off: RELEASES_REPO is set but there is no GITHUB_TOKEN or GitHub App", "repo", cfg.ReleasesRepo)

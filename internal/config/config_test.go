@@ -37,6 +37,8 @@ func TestValidation(t *testing.T) {
 		"releases repo not owner/name": {"RELEASES_REPO": "infra", "GITHUB_TOKEN": "t"},
 		"bad soak":                     {"SOAK_SECONDS": "1h"},
 		"negative watch":               {"WATCH_SECONDS": "-1"},
+		"doco-cd file elsewhere":       {"DOCO_CD_DEPLOY_CONFIG": "../x.yml"},
+		"doco-cd file with a query":    {"DOCO_CD_DEPLOY_CONFIG": "x.yml?ref=next"},
 		"doco-cd url without scheme":   {"DOCO_CD_URL": "doco:8080", "DOCO_CD_API_KEY": "k"},
 		"doco-cd url without host":     {"DOCO_CD_URL": "http://", "DOCO_CD_API_KEY": "k"},
 		"doco-cd url with a query":     {"DOCO_CD_URL": "http://doco?a=b", "DOCO_CD_API_KEY": "k"},

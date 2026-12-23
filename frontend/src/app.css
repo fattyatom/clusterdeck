@@ -210,6 +210,9 @@ button.link { border: 0; background: none; color: var(--accent); padding: 2px 4p
 .callout { padding: 8px 12px; border-radius: 8px; border: 1px solid currentColor; background: color-mix(in srgb, currentColor 8%, transparent); margin-bottom: 12px; }
 fieldset.fields { min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 4px 12px 12px; margin: 12px 0; }
 fieldset.fields legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
+fieldset.versions label { display: flex; gap: 8px; align-items: baseline; margin: 8px 0 0; color: var(--ink); overflow-wrap: anywhere; }
+fieldset.versions label input { width: auto; flex: none; margin: 0; }
+fieldset.versions label span span:not(:first-child, .muted:nth-child(2)) { display: block; }
 select { font: inherit; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
 .log-controls { display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; }
 .log-controls label.inline { display: inline-flex; align-items: center; gap: 6px; margin: 0; }

@@ -135,6 +135,8 @@ spec:
             - {name: ROLLBACK_REPO, value: example/infra}
             - {name: ROLLBACK_BRANCH, value: main}
             - {name: ROLLBACK_NAMESPACES, value: "shop-testing,photos-testing"}
+            # Only for apps that doco-cd deploys:
+            # - {name: DOCO_CD_DEPLOY_CONFIG, value: .doco-cd.testing.yml}
             - {name: ROLLBACK_CALLER, value: "system:serviceaccount:clusterdeck:clusterdeck"}
             - name: GITHUB_APP_ID
               valueFrom:
