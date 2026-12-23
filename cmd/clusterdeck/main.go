@@ -121,6 +121,7 @@ func run(logger *slog.Logger) error {
 		if cfg.DocoCDDeployConfig != "" && cfg.ReleasesRepo != "" && github != nil {
 			manual := &stack.Rollbacks{
 				From:   gitops.Stacks{RepoURL: "https://github.com/" + cfg.ReleasesRepo, Branch: cfg.ReleasesBranch, Config: cfg.DocoCDDeployConfig},
+				Only:   cfg.DocoCDRollbackStacks,
 				Reader: github, Writer: rollbacks, Docker: docker,
 			}
 			opts.Stacks = manual

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -135,6 +136,30 @@ func TestOneRollbackAtATime(t *testing.T) {
 	}
 	if len(git.wrote) != 2 {
 		t.Fatalf("wrote %v", git.wrote)
+	}
+}
+
+func TestOnlyTheListedStacksAreOffered(t *testing.T) {
+	r, git := newRollbacks()
+	r.Only = []string{"testing-shop", "testing-gone"}
+	if names, err := r.Names(ctx); err != nil || !slices.Equal(names, []string{"testing-shop"}) {
+		t.Errorf("%v, %v, want what is both listed and in the file", names, err)
+	}
+	r, git = newRollbacks()
+	r.Only = []string{"testing-blog"}
+	if names, err := r.Names(ctx); err != nil || len(names) != 0 {
+		t.Errorf("%v, %v, want nothing", names, err)
+	}
+	_, versions := r.Versions(ctx, "testing-shop")
+	_, backups := r.Backups(ctx, "testing-shop")
+	_, rollback := r.RollBack(ctx, "testing-shop", ask(), "me")
+	for asked, err := range map[string]error{"versions": versions, "backups": backups, "a rollback": rollback} {
+		if !errors.Is(err, kube.ErrInvalid) || !strings.Contains(err.Error(), "testing-shop") {
+			t.Errorf("%s of a stack that is not listed: %v", asked, err)
+		}
+	}
+	if len(git.wrote) != 0 {
+		t.Errorf("wrote %+v", git.wrote)
 	}
 }
 

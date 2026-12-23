@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -44,6 +45,7 @@ type Config struct {
 	DocoCDURL                string
 	DocoCDAPIKey             string
 	DocoCDDeployConfig       string
+	DocoCDRollbackStacks     []string // the only ones of that file that may be rolled back; none means all
 	ReleasesRepo             string
 	ReleasesBranch           string
 	HealthPolicyPath         string
@@ -155,6 +157,9 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 	if p := c.DocoCDDeployConfig; !filePath(p) {
 		return nil, fmt.Errorf("DOCO_CD_DEPLOY_CONFIG must be a file path inside RELEASES_REPO, like .doco-cd.testing.yml, got %q", p)
 	}
+	if c.DocoCDRollbackStacks, err = rollbackStacks(get("DOCO_CD_ROLLBACK_STACKS", "")); err != nil {
+		return nil, err
+	}
 	if p := c.HealthPolicyPath; !filePath(p) {
 		return nil, fmt.Errorf("HEALTH_POLICY_PATH must be a file path inside RELEASES_REPO, like health/policy.json, got %q", p)
 	}
@@ -238,6 +243,18 @@ func autoApps(key, value, deployConfig string) ([]string, error) {
 		}
 	}
 	return apps, nil
+}
+
+var stackName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+
+// rollbackStacks reads the only stacks that may be rolled back. No value means
+// all of them, so a value without a name is a mistake.
+func rollbackStacks(value string) ([]string, error) {
+	stacks := list(value)
+	if value != "" && len(stacks) == 0 || slices.ContainsFunc(stacks, func(s string) bool { return !stackName.MatchString(s) }) {
+		return nil, fmt.Errorf("DOCO_CD_ROLLBACK_STACKS must list stacks of doco-cd by name, like shop,photos, got %q", value)
+	}
+	return stacks, nil
 }
 
 // filePath accepts the path of a file in a repository, or none.

@@ -47,6 +47,8 @@ func TestValidation(t *testing.T) {
 		"negative watch":                                    {"WATCH_SECONDS": "-1"},
 		"doco-cd file elsewhere":                            {"DOCO_CD_DEPLOY_CONFIG": "../x.yml"},
 		"doco-cd file with a query":                         {"DOCO_CD_DEPLOY_CONFIG": "x.yml?ref=next"},
+		"a stack to roll back that is a path":               {"DOCO_CD_ROLLBACK_STACKS": "apps/shop"},
+		"stacks to roll back without a name":                {"DOCO_CD_ROLLBACK_STACKS": ","},
 		"doco-cd url without scheme":                        {"DOCO_CD_URL": "doco:8080", "DOCO_CD_API_KEY": "k"},
 		"doco-cd url without host":                          {"DOCO_CD_URL": "http://", "DOCO_CD_API_KEY": "k"},
 		"doco-cd url with a query":                          {"DOCO_CD_URL": "http://doco?a=b", "DOCO_CD_API_KEY": "k"},
@@ -293,6 +295,15 @@ func TestDocoCD(t *testing.T) {
 				t.Fatalf("url %q key %q", c.DocoCDURL, c.DocoCDAPIKey)
 			}
 		})
+	}
+}
+
+func TestOnlyTheListedStacksCanBeRolledBack(t *testing.T) {
+	for value, want := range map[string][]string{"": nil, " production-shop, production-blog,": {"production-shop", "production-blog"}} {
+		c, err := FromEnv(env(map[string]string{"DOCO_CD_ROLLBACK_STACKS": value}))
+		if err != nil || !slices.Equal(c.DocoCDRollbackStacks, want) {
+			t.Errorf("%q: %+v, %v, want %v", value, c, err, want)
+		}
 	}
 }
 

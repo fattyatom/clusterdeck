@@ -40,7 +40,9 @@ type Docker interface {
 }
 
 type Rollbacks struct {
-	From   gitops.Stacks
+	From gitops.Stacks
+	// Only are the stacks of From that may be rolled back; none means all.
+	Only   []string
 	Reader Reader
 	Writer Writer
 	Docker Docker
@@ -101,6 +103,9 @@ func (r *Rollbacks) Names(ctx context.Context) ([]string, error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), namesWait)
 	defer cancel()
 	names, err = r.Reader.StackNames(ctx, r.From)
+	if len(r.Only) > 0 {
+		names = slices.DeleteFunc(names, func(name string) bool { return !slices.Contains(r.Only, name) })
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.read = r.now()

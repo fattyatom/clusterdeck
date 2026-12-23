@@ -91,6 +91,23 @@ func TestStackRequestsThatAreRefused(t *testing.T) {
 	}
 }
 
+func TestAStackThatIsNotListedIsRefused(t *testing.T) {
+	w := stackWorld()
+	w.rules.Stacks = []string{"testing-shop"}
+	if _, err := w.RollBack(ctx, askStack()); err != nil || w.git.writes() != 1 {
+		t.Fatalf("the listed one: %v, %d writes", err, w.git.writes())
+	}
+	for _, auto := range []bool{false, true} {
+		w := stackWorld()
+		w.rules.Stacks, w.rules.AutoApps = []string{"testing-shop"}, []string{"docker/testing-blog"}
+		req := askStack()
+		req.Stack, req.Auto = "testing-blog", auto
+		if _, err := w.RollBack(ctx, req); !errors.Is(err, gitops.ErrInvalid) || !strings.Contains(err.Error(), "testing-blog") || w.git.writes() != 0 {
+			t.Errorf("auto %v: %v, %d writes, want testing-blog refused", auto, err, w.git.writes())
+		}
+	}
+}
+
 func TestStacksCountTowardsTheLimits(t *testing.T) {
 	w := stackWorld()
 	if _, err := w.RollBack(ctx, askStack()); err != nil {

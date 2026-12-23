@@ -419,8 +419,9 @@ service reads the rest from Argo CD and refuses a request unless:
 - the version is in the application's Argo CD sync history, its last 10 syncs by
   default, and is a commit of the branch;
 - the snapshot is in the application's own backup folder;
-- for a Docker app, the stack is in the service's own `DOCO_CD_DEPLOY_CONFIG`, at the branch's
-  head and at the chosen commit, and the request is to merge. Data goes back only for a stack
+- for a Docker app, the stack is in the service's own `DOCO_CD_ROLLBACK_STACKS`, if set, and in its
+  `DOCO_CD_DEPLOY_CONFIG`, at the branch's head and at the chosen commit, and the request is to
+  merge. Data goes back only for a stack
   with a [restore step](#restoring-the-data-of-a-docker-app), to a time span of at most 3 hours that has passed or
   to before an update in the last 28 days, and never without a person;
 - the application had no rollback within 10 minutes, and all of them had fewer than
@@ -451,6 +452,7 @@ To set it up:
 | `ROLLBACK_REPO`, `ROLLBACK_BRANCH` | required, as owner/name; `main` |
 | `ROLLBACK_NAMESPACES` | required: the destination namespaces it may roll back |
 | `DOCO_CD_DEPLOY_CONFIG` | empty: no Docker app is rolled back; else [doco-cd's deployment file](#rolling-back-a-docker-app) in `ROLLBACK_REPO` |
+| `DOCO_CD_ROLLBACK_STACKS` | empty: every stack in that file; else the only ones that may be rolled back, comma-separated |
 | `ROLLBACK_AUTO_APPS` | empty: nothing is merged without a person; else the apps that may be, as in `AUTO_ROLLBACK_APPS` |
 | `ROLLBACK_CALLER` | required: clusterdeck's account, `system:serviceaccount:<namespace>:<name>` |
 | `ROLLBACK_AUDIENCE` | `clusterdeck-rollback`, as in `gitops.rollbackService.audience` |
@@ -572,6 +574,9 @@ clusterdeck sends doco-cd nothing.
 It needs `ACTIONS_ENABLED`, and GitHub credentials that may merge or a [rollback
 service](#a-separate-rollback-service) with the same `DOCO_CD_DEPLOY_CONFIG`.
 `ACTIONS_NAMESPACES` does not limit it: the file does, so give each environment a file of its own.
+To offer it for some stacks in the file only, list them in `DOCO_CD_ROLLBACK_STACKS`, for both
+clusterdeck and the service. Leave out what your deployments depend on, such as doco-cd itself or
+the proxy in front of it: if that stops working, doco-cd can't deploy the way back.
 
 ### Restoring the data of a Docker app
 
@@ -664,6 +669,7 @@ The binary reads environment variables; the chart sets them from values.
 | `RELEASES_REPO`, `RELEASES_BRANCH` | empty: no pull requests, merges, health checks or release rollbacks; `main`. Needs `RELEASES_ENV` and a GitHub token or App |
 | `DOCO_CD_URL`, `DOCO_CD_API_KEY` | empty: no Docker tab. The address without `/v1/api`, and a key ([permissions](#docker-apps)). With only one of them the tab stays off and a warning is logged |
 | `DOCO_CD_DEPLOY_CONFIG` | empty: Docker apps can't be rolled back; else [doco-cd's deployment file](#rolling-back-a-docker-app) in `RELEASES_REPO`, e.g. `.doco-cd.testing.yml` |
+| `DOCO_CD_ROLLBACK_STACKS` | empty: every stack in that file; else the [only ones that can be rolled back](#rolling-back-a-docker-app), comma-separated |
 | `RELEASES_ENV` | empty: releases are not recorded; `testing` or `production` |
 | `RELEASES_NAMESPACE`, `RELEASES_PEER_NAMESPACE` | empty; where records are kept (needed with `RELEASES_ENV`), and where the other environment's clusterdeck keeps its own |
 | `HEALTH_POLICY_PATH` | empty: releases can't be verified; the path of the `policy.json` with the [health rules](#health-checks) in `RELEASES_REPO`, e.g. `health/policy.json` |
