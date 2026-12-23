@@ -384,27 +384,43 @@ func (g *GitHub) RolledBackSince(ctx context.Context, src Source, app, since str
 }
 
 func (g *GitHub) OpenRollback(ctx context.Context, req Request) (*PullRequest, error) {
-	return g.openRollback(ctx, req, func(context.Context, string, baseRef) (origin, error) { return g.kustomized(), nil })
+	return g.openRollback(ctx, req, false, func(context.Context, string, baseRef) (origin, error) { return g.kustomized(), nil })
 }
 
-// openRollback asks check once the branch's head is known, and before anything is written.
-func (g *GitHub) openRollback(ctx context.Context, req Request, check func(ctx context.Context, repo string, base baseRef) (origin, error)) (*PullRequest, error) {
+// openRollback asks check once the branch's head is known, and before anything
+// is written. withData says that check returns a request for data, which may
+// come without a version to go back to.
+func (g *GitHub) openRollback(ctx context.Context, req Request, withData bool, check func(ctx context.Context, repo string, base baseRef) (origin, error)) (*PullRequest, error) {
 	if err := Supported(req.Source); err != nil {
 		return nil, err
 	}
-	if req.FromRevision == "" || req.ToRevision == "" || req.FromRevision == req.ToRevision {
+	dataOnly := withData && req.ToRevision == ""
+	if req.FromRevision == "" || req.ToRevision == "" && !dataOnly || req.FromRevision == req.ToRevision {
 		return nil, fmt.Errorf("%w: pick an earlier synced revision", ErrNoChange)
 	}
 	owner, name, _ := ParseRepo(req.Source.RepoURL)
 	repo := "/repos/" + owner + "/" + name
 	dir := strings.Trim(req.Source.Path, "/")
+	asked := RestoreRequest{Request: req, DataOnly: dataOnly}
+	branch, title, summary := asked.branch(), asked.title(), fmt.Sprintf("Restores %s to its state at %s", dir, req.ToRevision)
+	if dataOnly {
+		summary = fmt.Sprintf("Leaves the configuration of %s as it is", dir)
+	}
 	branchPrefix := BranchFor(req.App, req.FromRevision)
+	ignore := []string{}
+	if !withData {
+		branch, title = branchPrefix+short(req.ToRevision), TitleFor(req.App, req.ToRevision)
+		ignore = append(ignore, branchPrefix+dataOnlySuffix)
+	}
 
-	open, err := g.findOpen(ctx, repo, branchPrefix, branchPrefix+dataOnlySuffix)
+	open, err := g.findOpen(ctx, repo, branchPrefix, ignore...)
 	if err != nil {
 		return nil, err
 	}
 	if open != nil {
+		if withData {
+			return nil, fmt.Errorf("%w: %s already takes %s back; merge or close it first", ErrExists, open.URL, req.App)
+		}
 		if strings.HasSuffix(open.Branch, restoreSuffix) {
 			return nil, fmt.Errorf("%w: %s rolls %s back and also restores its data; merge or close it first", ErrExists, open.URL, req.App)
 		}
@@ -423,9 +439,11 @@ func (g *GitHub) openRollback(ctx context.Context, req Request, check func(ctx c
 	if err != nil {
 		return nil, err
 	}
-	oldDir, err := g.targetDir(ctx, repo, req, dir, base, curDir)
-	if err != nil {
-		return nil, err
+	oldDir := curDir
+	if !dataOnly {
+		if oldDir, err = g.targetDir(ctx, repo, req, dir, base, curDir); err != nil {
+			return nil, err
+		}
 	}
 	oldFiles, err := g.blobs(ctx, repo, oldDir)
 	if err != nil {
@@ -435,17 +453,36 @@ func (g *GitHub) openRollback(ctx context.Context, req Request, check func(ctx c
 	if err != nil {
 		return nil, err
 	}
-	entries := diffEntries(dir, oldFiles, curFiles)
+	if from.keep != nil {
+		if err := from.keep(oldFiles, curFiles); err != nil {
+			return nil, err
+		}
+		if from.request == "" && len(diffEntries(dir, oldFiles, curFiles)) == 0 {
+			return nil, fmt.Errorf("%w: that version has the same files", ErrNoChange)
+		}
+	}
 	if err := g.mayWrite(req.App); err != nil {
 		return nil, err
 	}
+	notes := map[string]string{}
+	if from.request != "" {
+		if oldFiles[StackRequestFile], err = g.writeBlob(ctx, repo, from.request); err != nil {
+			return nil, err
+		}
+		notes[path.Join(dir, StackRequestFile)] = "asks for the backup"
+		summary += " and asks for its backup"
+	}
+	entries := diffEntries(dir, oldFiles, curFiles)
 
 	return g.publish(ctx, repo, base, entries, change{
-		branch:  branchPrefix + short(req.ToRevision),
-		title:   TitleFor(req.App, req.ToRevision),
-		message: fmt.Sprintf("%s\n\nRestores %s to its state at %s. %s.\n\n%s\n", TitleFor(req.App, req.ToRevision), dir, req.ToRevision, req.trigger(), TrailerFor(req.App)),
+		branch:  branch,
+		title:   title,
+		message: fmt.Sprintf("%s\n\n%s. %s.\n\n%s\n", title, summary, req.trigger(), TrailerFor(req.App)),
 		body: func(review *string) string {
-			return g.describe(ctx, repo, req, from, dir, base.branch, entries, nil, review)
+			if dataOnly {
+				return from.intro(dir, req) + req.trigger() + ".\n\n---\n_Opened by clusterdeck._\n"
+			}
+			return g.describe(ctx, repo, req, from, dir, base.branch, entries, notes, review)
 		},
 	})
 }
@@ -579,6 +616,10 @@ type origin struct {
 	rendered func(ctx context.Context, repo, dir string, refs ...string) (*renderSet, error)
 	// review is a reason to have a look that the changed files do not show.
 	review string
+	// request is written to StackRequestFile, after keep has had its say about
+	// the files to go back to.
+	request string
+	keep    func(files, head map[string]treeEntry) error
 }
 
 func (g *GitHub) kustomized() origin {

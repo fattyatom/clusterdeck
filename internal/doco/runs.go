@@ -109,15 +109,23 @@ func (r apiRun) run() Run {
 // Runs lists the runs doco-cd remembers, newest first. It forgets them all when
 // it restarts.
 func (c *Client) Runs(ctx context.Context) ([]Run, error) {
-	var runs []apiRun
-	if err := c.get(ctx, "/runs?limit="+strconv.Itoa(maxRuns), &runs); err != nil {
-		return nil, fmt.Errorf("list runs: %w", err)
+	runs, err := c.runs(ctx)
+	if err != nil {
+		return nil, err
 	}
 	out := make([]Run, 0, len(runs))
 	for _, r := range runs {
 		out = append(out, r.run())
 	}
 	return out, nil
+}
+
+func (c *Client) runs(ctx context.Context) ([]apiRun, error) {
+	var runs []apiRun
+	if err := c.get(ctx, "/runs?limit="+strconv.Itoa(maxRuns), &runs); err != nil {
+		return nil, fmt.Errorf("list runs: %w", err)
+	}
+	return runs, nil
 }
 
 type apiJob struct {

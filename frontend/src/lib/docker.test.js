@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appRows, firstTarget, imagesText, jobText, mergeText, scheduleText, serviceText, stacksText, targetsOf, versionNote } from "./docker.js";
+import { STAY, dataWarning, restores, rollbackBody, appRows, firstTarget, imagesText, jobText, mergeText, scheduleText, serviceText, stacksText, targetsOf, versionNote } from "./docker.js";
 
 test("appRows puts the environments of an app together", () => {
   const apps = [
@@ -75,4 +75,37 @@ test("mergeText says who merges", () => {
 test("imagesText leaves out the digests", () => {
   assert.equal(imagesText(["example/shop:2.1@sha256:0123abcd", "redis:8"]), "example/shop:2.1, redis:8");
   assert.equal(imagesText(undefined), "");
+});
+
+const restorable = [{ revision: "ccc", restores: true }, { revision: "bbb", restores: true }, { revision: "aaa" }];
+
+test("data goes back only where both ends can restore it", () => {
+  assert.equal(restores(restorable, "bbb"), true);
+  assert.equal(restores(restorable, STAY), true);
+  assert.equal(restores(restorable, "aaa"), false);
+  assert.equal(restores(restorable, ""), false);
+  assert.equal(restores([{ revision: "ccc" }, { revision: "bbb", restores: true }], "bbb"), false);
+  assert.equal(restores([{ revision: "ccc" }], STAY), false);
+  assert.equal(restores(null, STAY), false);
+});
+
+test("a rollback asks for a version, a backup, or both", () => {
+  assert.deepEqual(rollbackBody(restorable, "bbb", "", "x"), { from: "ccc", to: "bbb", backup: "", confirm: "x" });
+  assert.deepEqual(rollbackBody(restorable, "bbb", "b1", "x"), { from: "ccc", to: "bbb", backup: "b1", confirm: "x" });
+  assert.deepEqual(rollbackBody(restorable, STAY, "b1", "x"), { from: "ccc", to: "", backup: "b1", confirm: "x" });
+  assert.equal(rollbackBody(restorable, STAY, "", "x"), null);
+  assert.equal(rollbackBody(restorable, "", "b1", "x"), null);
+  assert.equal(rollbackBody(restorable, "ccc", "b1", "x"), null);
+  assert.equal(rollbackBody(restorable, "aaa", "b1", "x").backup, "");
+});
+
+test("the warning says what happens to the data", () => {
+  assert.match(dataWarning("bbb", ""), /data stays as it is now/);
+  assert.match(dataWarning("bbb", "b1"), /version and settings go back too.*is lost.*backed up first/);
+  assert.match(dataWarning(STAY, "b1"), /^The app stops while its data is replaced with the backup\. Everything/);
+  assert.equal(dataWarning(STAY, ""), "");
+});
+
+test("a rollback of only the data is merged like any other", () => {
+  assert.match(mergeText(undefined), /merges it right away/);
 });

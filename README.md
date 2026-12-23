@@ -16,7 +16,7 @@ undo it. Where it would, the rollback is a pull request.
 | Apps | A sidebar per environment (Testing, Production, Platform) listing each application by name. An application's page has its Argo CD sync and health with **Deploy**, every workload and pod with state, restarts, age, node and logs, **Restart** per pod, **Rolling restart** per workload and **Restart all**, and its namespace's backups with **Run now** and **Restore** | Kubernetes API, Argo CD `Application`s (optional), backup CronJobs |
 | App → Releases | Every release of the application in testing and production, side by side: what was merged, by whom, and a timeline of what Argo CD did with it. Below it, per Deployment: a Synced → Rolled out → Available → Healthy pipeline, the last 10 revisions with their images, Argo CD sync history, **Roll back** to any revision, and opt-in **auto-rollback** | Release records (below), Deployments, ReplicaSets, pods, Argo CD `Application`s |
 | Activity | Releases under way or in trouble, Argo CD applications not synced or not healthy, promotion and rollback pull requests that have not reached the cluster with what each waits on, and everything released in the last day, for both environments | Release records (below), GitHub (optional) |
-| Docker | Every Compose app [doco-cd](https://github.com/kimdre/doco-cd) deploys, with its health, commit and services, its scheduled jobs, and the runs that failed. **Roll back** to an earlier version, by pull request | doco-cd (optional) |
+| Docker | Every Compose app [doco-cd](https://github.com/kimdre/doco-cd) deploys, with its health, commit and services, its scheduled jobs, and the runs that failed. **Roll back** to an earlier version, a backup of its data, or both, by pull request | doco-cd (optional) |
 | Backups | Every backup and restore-check CronJob: health, last success, next run, last 5 runs, **Run now** | CronJobs and Jobs you label |
 | Restore | Restore templates with typed parameters and a typed confirmation | ConfigMaps you label |
 | Load | CPU, memory and restarts by node and namespace over 1h to 7d | SigNoz or Prometheus (optional) |
@@ -416,7 +416,8 @@ service reads the rest from Argo CD and refuses a request unless:
   default, and is a commit of the branch;
 - the snapshot is in the application's own backup folder;
 - for a Docker app, the stack is in the service's own `DOCO_CD_DEPLOY_CONFIG`, at the branch's
-  head and at the chosen commit, and the request is to merge and names no data;
+  head and at the chosen commit, and the request is to merge. Data goes back only for a stack
+  with a [restore step](#restoring-the-data-of-a-docker-app), to a time span of at most 3 hours that has passed;
 - the application had no rollback within 10 minutes, and all of them had fewer than
   6 within an hour.
 
@@ -522,8 +523,8 @@ stack's name is the approval: clusterdeck opens a pull request that puts the fol
 the chosen commit, and squash-merges it. doco-cd then deploys it like any other change;
 clusterdeck sends doco-cd nothing.
 
-- **The data stays as it is.** An older version may not be able to read data that a newer
-  one changed, and the dialog says so.
+- **The data stays as it is**, unless you [choose a backup](#restoring-the-data-of-a-docker-app).
+  An older version may not be able to read data that a newer one changed, and the dialog says so.
 - **Left for you to merge:** when the stack's entry in the deployment file changed since, when
   a file it uses outside its folder did (`extends`, `include`, `env_file`, mounts, `build` and
   the like), or when its Compose files can't be followed, for example a path with a variable.
@@ -534,6 +535,54 @@ clusterdeck sends doco-cd nothing.
 It needs `ACTIONS_ENABLED`, and GitHub credentials that may merge or a [rollback
 service](#a-separate-rollback-service) with the same `DOCO_CD_DEPLOY_CONFIG`.
 `ACTIONS_NAMESPACES` does not limit it: the file does, so give each environment a file of its own.
+
+### Restoring the data of a Docker app
+
+The dialog also offers the last 3 backups of a stack that has a file `restore-request.env`
+in its `working_dir`, together with an earlier version or alone. clusterdeck writes the
+choice to that file in the same pull request, and the stack's own restore step does the
+work during the deployment. clusterdeck needs no access to the backups or the host.
+
+```yaml
+services:
+  app:
+    label_file: restore-request.env   # a new request changes a label, so Compose stops the app first
+    depends_on: {restore: {condition: service_completed_successfully}}
+  backup:
+    labels:
+      clusterdeck.io/role: backup     # the runs of this job are the backups to choose from
+      cd.doco.job.enabled: "true"
+      cd.doco.job.schedule: "0 */6 * * *"
+      cd.doco.job.execution_mode: one_off
+  restore:                            # yours: carries out the request, then exits 0
+    env_file: restore-request.env
+    restart: "no"
+```
+
+Start with a `restore-request.env` that has only a comment. A request looks like this:
+
+```sh
+RESTORE_ID=20260102T031500Z
+RESTORE_AFTER=2026-01-02T00:00:00Z    # the backup job ran between these two
+RESTORE_BEFORE=2026-01-02T00:01:10Z
+RESTORE_REQUESTED_AT=2026-01-02T03:15:00Z
+```
+
+Compose runs the step on every deployment, and the request stays in the file. So the step must:
+
+- do nothing without a `RESTORE_ID`, and carry out each one once: remember it next to the data;
+- ignore a request whose `RESTORE_REQUESTED_AT` is older than a day, so that a pull request
+  merged much later replaces nothing;
+- save the current data before it replaces it, and fail before it changes anything when it can't
+  find the backup. The app stays stopped after a failure, until you choose another backup or
+  revert the pull request.
+
+The backup job must run in `one_off` mode, because only then does doco-cd's "succeeded" mean
+that it finished. The list comes from the runs doco-cd remembers. It forgets them when it
+restarts, so the list is empty until the next backup. Keep at least 4 backups.
+
+A version from before the stack had this file can't bring the data back too, and the dialog
+says so. A rollback without data leaves the request in the file as it is, so it never repeats an old one.
 
 ## Metrics
 

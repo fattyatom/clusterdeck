@@ -29,6 +29,30 @@ export function stacksText(run) {
   return run.stacks[0] ?? "–";
 }
 
+// STAY is chosen instead of a version when only the data goes back.
+export const STAY = "stay";
+
+// restores says whether the data can go back together with a choice of version.
+export const restores = (versions, to) => !!versions?.[0]?.restores && (to === STAY || !!versions.find((v) => v.revision === to)?.restores);
+
+// rollbackBody is what is asked for, or null while the choices ask for nothing.
+export function rollbackBody(versions, to, backup, confirm) {
+  const target = targetsOf(versions).find((v) => v.revision === to);
+  const data = restores(versions, to) ? backup : "";
+  if (!target && !(to === STAY && data)) return null;
+  return { from: versions[0].revision, to: target?.revision ?? "", backup: data, confirm };
+}
+
+// dataWarning says what a rollback does to the data of an app.
+export function dataWarning(to, backup) {
+  if (backup) {
+    const kept = to === STAY ? "" : " Its version and settings go back too.";
+    return `The app stops while its data is replaced with the backup.${kept} Everything saved after that backup is lost. The data as it is now is backed up first.`;
+  }
+  if (to === STAY) return "";
+  return "Only the app's version and settings go back. Its data stays as it is now, and an older version may not be able to read data that a newer one changed.";
+}
+
 // targetsOf are the versions an app can be asked to go back to: all but the newest.
 export const targetsOf = (versions) => (versions ?? []).slice(1);
 
@@ -42,7 +66,7 @@ export function versionNote(v) {
 
 // mergeText says what happens in git once a rollback to a version is confirmed.
 export function mergeText(v) {
-  if (v.review) return `clusterdeck opens a pull request and leaves it for you to merge: ${v.review}.`;
+  if (v?.review) return `clusterdeck opens a pull request and leaves it for you to merge: ${v.review}.`;
   return "clusterdeck opens a pull request in git and merges it right away, unless files the app uses outside its folder changed too. doco-cd then applies it.";
 }
 
