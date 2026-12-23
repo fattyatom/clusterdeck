@@ -709,6 +709,9 @@ func (f *fakeStacks) Names(context.Context) ([]string, error) { return []string{
 func (f *fakeStacks) Versions(_ context.Context, name string) ([]gitops.StackVersion, error) {
 	return []gitops.StackVersion{{Revision: "abc1234", Title: name}}, f.err
 }
+func (f *fakeStacks) Backups(_ context.Context, name string) ([]stack.Backup, error) {
+	return []stack.Backup{{ID: "backup-of-" + name}}, f.err
+}
 func (f *fakeStacks) RollBack(ctx context.Context, name string, req stack.Request, user string) (string, error) {
 	if f.during != nil {
 		f.during(ctx)
@@ -742,11 +745,15 @@ func TestDockerSaysWhatCanBeRolledBack(t *testing.T) {
 }
 
 func TestStackRollback(t *testing.T) {
-	const versions, path, body = "/api/docker/testing-web/versions", "/api/docker/testing-web/rollback", `{"from":"abc1234","to":"def5678","confirm":"testing-web"}`
+	const versions, backups, path = "/api/docker/testing-web/versions", "/api/docker/testing-web/backups", "/api/docker/testing-web/rollback"
+	const body = `{"from":"abc1234","to":"def5678","backup":"b1","confirm":"testing-web"}`
 	fs := &fakeStacks{}
 	s, _, _, logs := newServer(Options{Stacks: fs, AuthHeader: "X-Forwarded-Email", ActionsEnabled: true, ViewOnlyUsers: []string{"look@example.com"}})
 	if rec := do(s, "GET", versions, "", authed); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"revision":"abc1234"`) {
 		t.Fatalf("versions: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(s, "GET", backups, "", authed); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"id":"backup-of-testing-web"`) {
+		t.Fatalf("backups: %d %s", rec.Code, rec.Body)
 	}
 	for name, tc := range map[string]struct {
 		method, path, body string
@@ -754,6 +761,7 @@ func TestStackRollback(t *testing.T) {
 		want               int
 	}{
 		"versions without identity": {"GET", versions, "", nil, http.StatusUnauthorized},
+		"backups without identity":  {"GET", backups, "", nil, http.StatusUnauthorized},
 		"without identity":          {"POST", path, body, nil, http.StatusUnauthorized},
 		"without the action header": {"POST", path, body, map[string]string{"X-Forwarded-Email": "me@example.com"}, http.StatusForbidden},
 		"a view-only user":          {"POST", path, body, map[string]string{"X-Forwarded-Email": "look@example.com", "X-Requested-With": "clusterdeck"}, http.StatusForbidden},
@@ -769,16 +777,16 @@ func TestStackRollback(t *testing.T) {
 		}
 	}
 	rec := do(s, "POST", path, body, authed)
-	if rec.Code != http.StatusOK || fs.rolled != "testing-web {From:abc1234 To:def5678 Confirm:testing-web} by me@example.com" {
+	if rec.Code != http.StatusOK || fs.rolled != "testing-web {From:abc1234 To:def5678 Backup:b1 Confirm:testing-web} by me@example.com" {
 		t.Fatalf("rollback: %d %s, %q", rec.Code, rec.Body, fs.rolled)
 	}
 	if !strings.Contains(logs.String(), path) || !strings.Contains(logs.String(), "me@example.com") {
 		t.Fatalf("a rollback must be audited: %s", logs)
 	}
 	fs.err = kube.ErrInvalid
-	for _, method := range []string{"GET", "POST"} {
-		if rec := do(s, method, map[string]string{"GET": versions, "POST": path}[method], body, authed); rec.Code != http.StatusBadRequest {
-			t.Errorf("%s refused: %d", method, rec.Code)
+	for at, method := range map[string]string{versions: "GET", backups: "GET", path: "POST"} {
+		if rec := do(s, method, at, body, authed); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s refused: %d", at, rec.Code)
 		}
 	}
 
@@ -788,8 +796,10 @@ func TestStackRollback(t *testing.T) {
 		t.Errorf("read-only: %d, rolled back %q", rec.Code, ro.rolled)
 	}
 	s, _, _, _ = newServer(Options{AuthHeader: "X-Forwarded-Email", ActionsEnabled: true})
-	if a, b := do(s, "GET", versions, "", authed), do(s, "POST", path, body, authed); a.Code != http.StatusNotImplemented || b.Code != http.StatusNotImplemented {
-		t.Errorf("not configured: %d, %d", a.Code, b.Code)
+	for at, method := range map[string]string{versions: "GET", backups: "GET", path: "POST"} {
+		if rec := do(s, method, at, body, authed); rec.Code != http.StatusNotImplemented {
+			t.Errorf("%s not configured: %d", at, rec.Code)
+		}
 	}
 }
 
