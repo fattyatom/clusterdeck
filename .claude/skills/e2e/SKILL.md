@@ -46,7 +46,7 @@ cd frontend && npx playwright test -g "Run now"        # by title
   `getByText`. Scope to a row or card with
   `page.locator(".card", { has: ... })` or `getByRole("row", { name: /.../ })`.
   Avoid CSS chains and nth-child; a class is fine only for structure with no
-  role (`.workload`, `.log-line`).
+  role (`.wl`, `.log-line`).
 - Use web-first assertions (`await expect(locator).toBeVisible()`,
   `toHaveText`, `toHaveAttribute`). Never use `waitForTimeout` or sleeps.
 - For actions, assert **the request that was sent** and **what the user
@@ -102,12 +102,15 @@ cd frontend && npx playwright test -g "Run now"        # by title
 | phone | no view scrolls sideways at 375px; the app list opens and closes; logs fit |
 | readonly | no action buttons anywhere; the API answers 403 to every action |
 
-A new view or flow adds a row here and a spec for it.
+A new view or flow adds a row here and a spec for it, and joins the lists of pages in
+`failures`, `empty`, `phone` and `readonly`. `readonly.spec.js` also runs as a view-only
+user, so it is what proves that a viewer is offered no action on the new page.
 
 ## Demo data
 
-Needed data goes in `hack/demo/main.go` (fake clientset objects, `demoDocker`,
-`wave` metrics, `demoGit` behind the real rollback service). Keep it deterministic: relative times are fine,
+Needed data goes in `hack/demo`: `main.go` (fake clientset objects, `wave` metrics,
+`demoLogs`), `releases.go` (release records and pull requests), `docker.go`
+(`demoDocker`) and `rollback.go` (`demoGit` behind the real rollback service). Keep it deterministic: relative times are fine,
 random values are not. It must keep every kind of subject the specs `need()`
 (e.g. an app outside `cluster.ActionNamespaces`, a self-healing Argo CD app);
 renaming or retuning data is fine, the specs adapt.
