@@ -51,6 +51,8 @@ type sight struct {
 	triedAt      time.Time
 	// good is the last revision that ran well, and done one that is settled either way.
 	good, done string
+	// goodSince and goodUntil are when good was last seen to run well.
+	goodSince, goodUntil time.Time
 }
 
 // Note is what the watcher last did, or would not do, about an app.
@@ -105,7 +107,7 @@ func (w *Watcher) Pass(ctx context.Context) {
 
 func (s *sight) look(app *doco.App, now time.Time) {
 	if app.Revision != s.revision {
-		*s = sight{revision: app.Revision, good: s.good}
+		*s = sight{revision: app.Revision, good: s.good, goodSince: s.goodSince, goodUntil: s.goodUntil}
 	}
 	if app.Health != doco.Healthy {
 		s.wellSince = time.Time{}
@@ -121,7 +123,7 @@ func (s *sight) look(app *doco.App, now time.Time) {
 		s.failingSince = time.Time{}
 	}
 	if now.Sub(s.wellSince) >= settled {
-		s.good = s.revision
+		s.good, s.goodSince, s.goodUntil = s.revision, s.wellSince, now
 	}
 }
 
@@ -176,10 +178,40 @@ func (w *Watcher) choose(ctx context.Context, name string, s *sight, now time.Ti
 	case i == 0:
 		// It runs the version that ran well, deployed again.
 		return "", "", nil
-	case before[i].Blocked != "":
+	}
+	if before[i].Blocked != "" {
+		if j, err := w.stillGood(ctx, name, before[:i], s); err != nil {
+			return "", "", err
+		} else if j > 0 {
+			i = j
+		}
+	}
+	if before[i].Blocked != "" {
 		return "", "", held(before[i].Blocked)
 	}
 	return versions[0].Revision, before[i].Revision, nil
+}
+
+// stillGood finds the newest version that was deployed for a while as the app ran
+// well, or 0. Where a change needs no new container the app keeps naming the
+// commit before it, which can be much older than what doco-cd deploys now.
+func (w *Watcher) stillGood(ctx context.Context, name string, newer []gitops.StackVersion, s *sight) (int, error) {
+	runs, err := w.Docker.Runs(ctx)
+	if err != nil {
+		return 0, err
+	}
+	for i := 1; i < len(newer); i++ {
+		until := s.goodUntil
+		if next := newer[i-1].At; next.Before(until) {
+			until = next
+		}
+		if until.Sub(s.goodSince) >= settled && slices.ContainsFunc(runs, func(r doco.Run) bool {
+			return r.Deployed(name) && !r.CreatedAt.Before(newer[i].At) && until.Sub(*r.FinishedAt) >= settled
+		}) {
+			return i, nil
+		}
+	}
+	return 0, nil
 }
 
 func held(why string) error { return fmt.Errorf("%w: %s", gitops.ErrInvalid, why) }

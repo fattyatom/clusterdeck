@@ -195,3 +195,22 @@ func TestReportNeedsAConfiguredClient(t *testing.T) {
 		t.Fatalf("err = %v, want ErrNotConfigured", err)
 	}
 }
+
+func TestOnlyAFinishedDeploymentDeploysAStack(t *testing.T) {
+	end := time.Date(2026, 1, 2, 3, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name string
+		run  Run
+		want bool
+	}{
+		{"succeeded", Run{Trigger: "webhook", Status: "succeeded", Stacks: []string{"testing-shop"}, FinishedAt: &end}, true},
+		{"failed", Run{Trigger: "webhook", Status: "failed", Stacks: []string{"testing-shop"}, FinishedAt: &end}, false},
+		{"a scheduled job", Run{Trigger: "scheduled_job", Status: "succeeded", Stacks: []string{"testing-shop"}, FinishedAt: &end}, false},
+		{"another stack", Run{Trigger: "webhook", Status: "succeeded", Stacks: []string{"testing-blog"}, FinishedAt: &end}, false},
+		{"no end", Run{Trigger: "webhook", Status: "succeeded", Stacks: []string{"testing-shop"}}, false},
+	} {
+		if got := tc.run.Deployed("testing-shop"); got != tc.want {
+			t.Errorf("%s: Deployed = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

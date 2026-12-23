@@ -512,7 +512,7 @@ that is not on both lists is left to you.
 | | Argo CD application | Docker app |
 |---|---|---|
 | **Counts as failed** | Its health checks failed, or the release failed 5 minutes ago and has not recovered. "Can't be verified" and a sync that was blocked do not count, nor does anything that goes wrong after the checks passed | doco-cd reports it unhealthy for 10 minutes, within an hour of a change to it |
-| **Goes back to** | The version the button offers, only if its checks passed | The last version clusterdeck saw run well for 10 minutes since it started |
+| **Goes back to** | The version the button offers, only if its checks passed | The last version clusterdeck saw run well for 10 minutes since it started. A change that needed no new container leaves the app naming an older commit; when that one cannot be put back, it is the newest change that was deployed for 10 minutes while the app ran well |
 | **Data** | Restored when there is a snapshot no older than 2 hours; an older one is left to you | Stays as it is |
 
 It acts within an hour of a failure and of the end of the soak, once: an app that had any rollback within 24 hours is
