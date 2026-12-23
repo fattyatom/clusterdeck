@@ -540,7 +540,7 @@ The binary reads environment variables; the chart sets them from values.
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` | empty; both or neither; the App wins over `GITHUB_TOKEN` |
 | `GITHUB_TOKEN`, `GITHUB_API_URL` | empty (no rollback by pull request), `https://api.github.com` |
 | `ROLLBACK_SERVICE_URL`, `ROLLBACK_SERVICE_TOKEN_FILE` | empty: clusterdeck writes rollbacks itself; `/var/run/secrets/rollback-service/token`. Needs a GitHub token or App too, to read. See [A separate rollback service](#a-separate-rollback-service) |
-| `RELEASES_REPO`, `RELEASES_BRANCH` | empty: no pull requests, merges, health checks or release rollbacks; `main`. Needs `RELEASES_ENV` and a GitHub token or App. The old names `INFLIGHT_REPO` and `INFLIGHT_BRANCH` work for one more release and log a warning |
+| `RELEASES_REPO`, `RELEASES_BRANCH` | empty: no pull requests, merges, health checks or release rollbacks; `main`. Needs `RELEASES_ENV` and a GitHub token or App |
 | `DOCO_CD_URL`, `DOCO_CD_API_KEY` | empty: no Docker tab. The address without `/v1/api`, and a key ([permissions](#docker-apps)). With only one of them the tab stays off and a warning is logged |
 | `RELEASES_ENV` | empty: releases are not recorded; `testing` or `production` |
 | `RELEASES_NAMESPACE`, `RELEASES_PEER_NAMESPACE` | empty; where records are kept (needed with `RELEASES_ENV`), and where the other environment's clusterdeck keeps its own |
