@@ -581,13 +581,20 @@ Every pull request must carry the tests that cover its code
 PR template. The workflow is described in `.claude/skills/` (`tdd`,
 `go-backend`, `svelte-frontend`, `e2e`, `pr-governance`).
 
-### Updates of GitHub Actions
+### Dependency updates
 
-Workflows pin every action to a commit. `.github/renovate.json` lets
-[Renovate](https://docs.renovatebot.com) propose updates of those pins, and nothing
-else, on Mondays before 06:00 UTC, once a release is 7 days old. It never merges.
-The release-number and image jobs run only after a merge, so check the `ci` run on
-`main` after updating `actions/checkout` or a `docker/*` action.
+`.github/renovate.json` lets [Renovate](https://docs.renovatebot.com) propose updates
+of the GitHub Actions (pinned to a commit), npm packages, Go modules and base images,
+on Mondays before 06:00 UTC, once a release is 7 days old. A fix for a known
+vulnerability is proposed at once. Renovate never merges.
+
+Some updates need a check by hand, because the release-number and image jobs run only
+after a merge:
+
+- `actions/checkout` or a `docker/*` action: check the `ci` run on `main`.
+- A base image: CI tests with the Node version in `.github/workflows/ci.yml` and the Go
+  version in `go.mod`, so change those to match in the same pull request. Then check
+  the `ci` run on `main`.
 
 ### Release numbers
 
