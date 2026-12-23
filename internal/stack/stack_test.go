@@ -68,6 +68,8 @@ func (f fakeDocker) Backups(context.Context, string) ([]doco.Backup, error) {
 	return []doco.Backup{{Start: taken, End: taken.Add(55 * time.Second)}}, f.err
 }
 
+func (f fakeDocker) Runs(context.Context) ([]doco.Run, error) { return nil, f.err }
+
 func (f fakeDocker) App(context.Context, string) (*doco.App, error) {
 	return &doco.App{Revision: "2222222"}, f.err
 }

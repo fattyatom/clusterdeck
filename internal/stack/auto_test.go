@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +30,8 @@ type deck struct {
 	down     error
 	versions []gitops.StackVersion
 	runs     map[string]string
+	passes   []doco.Run
+	passErr  error
 	gitErr   error
 	reads    int
 	wrote    []gitops.StackRequest
@@ -40,6 +43,8 @@ type deck struct {
 func (d *deck) App(context.Context, string) (*doco.App, error) { a := d.app; return &a, d.down }
 
 func (d *deck) Backups(context.Context, string) ([]doco.Backup, error) { return nil, d.down }
+
+func (d *deck) Runs(context.Context) ([]doco.Run, error) { return d.passes, d.passErr }
 
 func (d *deck) StackNames(context.Context, gitops.Stacks) ([]string, error) {
 	return []string{"testing-shop", "testing-blog"}, nil
@@ -265,5 +270,108 @@ func TestEveryWatchedAppIsNamed(t *testing.T) {
 	d := newDeck()
 	if n, ok := d.Notes()["testing-shop"]; !ok || n != nil || len(d.Notes()) != 1 {
 		t.Fatalf("notes = %+v", d.Notes())
+	}
+}
+
+// unchanged merges 2222222 an hour before the app was first seen. doco-cd ran it
+// without a new container, so the app still names the commit before it, which
+// cannot be put back.
+func unchanged(d *deck) {
+	d.versions[2].Blocked = "there is no deployment file at 1111111"
+	d.versions[2].At, d.versions[1].At = d.at.Add(-24*time.Hour), d.at.Add(-time.Hour)
+	d.pass(-51*time.Minute, -50*time.Minute)
+}
+
+// pass makes doco-cd's only run one between two times from now.
+func (d *deck) pass(created, finished time.Duration) {
+	end := d.at.Add(finished)
+	d.passes = []doco.Run{{Trigger: "poll", Status: "succeeded", Stacks: []string{"testing-blog", "testing-shop"}, CreatedAt: d.at.Add(created), FinishedAt: &end}}
+}
+
+func (d *deck) breaks() {
+	d.watch(settled + time.Minute)
+	d.release(doco.Degraded)
+	d.watch(broken)
+}
+
+func TestAChangeThatNeededNoNewContainerIsGoneBackToWhenWhatRanCannotBe(t *testing.T) {
+	d := newDeck()
+	unchanged(d)
+	d.breaks()
+	if len(d.wrote) != 1 || d.wrote[0].To != "2222222" {
+		t.Fatalf("wrote %+v, note %q; want it back at 2222222, which ran well", d.wrote, d.note())
+	}
+}
+
+func TestWhatTheContainersNameIsGoneBackToFirst(t *testing.T) {
+	d := newDeck()
+	unchanged(d)
+	d.versions[2].Blocked = ""
+	d.breaks()
+	if len(d.wrote) != 1 || d.wrote[0].To != oldVersion {
+		t.Fatalf("wrote %+v, note %q; want it back at %s", d.wrote, d.note(), oldVersion)
+	}
+}
+
+func TestAChangeNotKnownToHaveRunWellIsNotGoneBackTo(t *testing.T) {
+	for name, change := range map[string]func(*deck){
+		"its deployment failed":     func(d *deck) { d.passes[0].Status = "failed" },
+		"the run was of other apps": func(d *deck) { d.passes[0].Stacks = []string{"testing-blog"} },
+		"the run was a job":         func(d *deck) { d.passes[0].Trigger = "scheduled_job" },
+		"the run came before it":    func(d *deck) { d.pass(-61*time.Minute, -50*time.Minute) },
+		"the run has not ended":     func(d *deck) { d.passes[0].FinishedAt = nil },
+		"it ran too briefly":        func(d *deck) { d.pass(0, 2*time.Minute) },
+		"doco-cd restarted":         func(d *deck) { d.passes = nil },
+	} {
+		d := newDeck()
+		unchanged(d)
+		change(d)
+		d.breaks()
+		if len(d.wrote) != 0 || !strings.Contains(d.note(), "no deployment file") {
+			t.Errorf("%s: wrote %+v, note %q", name, d.wrote, d.note())
+		}
+	}
+}
+
+// The app was unwell under 2222222 and only got better with the change after it.
+func TestAChangeReplacedBeforeTheAppRecoveredIsNotGoneBackTo(t *testing.T) {
+	d := newDeck()
+	unchanged(d)
+	d.app.Health = doco.Degraded
+	d.versions = slices.Insert(d.versions, 1, gitops.StackVersion{Revision: "2222223", At: d.at.Add(5 * time.Minute)})
+	d.watch(5 * time.Minute)
+	d.app.Health = doco.Healthy
+	d.breaks()
+	if len(d.wrote) != 0 || !strings.Contains(d.note(), "no deployment file") {
+		t.Fatalf("wrote %+v, note %q; want it held", d.wrote, d.note())
+	}
+}
+
+func TestTheNewestChangeThatRanWellIsNotPassedOverWhenItCannotBePutBack(t *testing.T) {
+	d := newDeck()
+	unchanged(d)
+	d.versions = slices.Insert(d.versions, 1, gitops.StackVersion{Revision: "2222223", At: d.at.Add(-30 * time.Minute), Blocked: "in another folder then"})
+	d.pass(-29*time.Minute, -28*time.Minute)
+	later := d.passes[0]
+	d.pass(-51*time.Minute, -50*time.Minute)
+	d.passes = append([]doco.Run{later}, d.passes...)
+	d.breaks()
+	if len(d.wrote) != 0 || !strings.Contains(d.note(), "in another folder then") {
+		t.Fatalf("wrote %+v, note %q; want it held", d.wrote, d.note())
+	}
+}
+
+func TestRunsThatCannotBeReadAreTriedAgain(t *testing.T) {
+	d := newDeck()
+	unchanged(d)
+	d.passErr = errors.New("dial tcp 192.0.2.1: refused")
+	d.breaks()
+	if len(d.wrote) != 0 || d.note() == "" || strings.Contains(d.note(), "192.0.2.1") {
+		t.Fatalf("wrote %+v, note %q; want it held without the address", d.wrote, d.note())
+	}
+	d.passErr = nil
+	d.watch(retry)
+	if len(d.wrote) != 1 || d.wrote[0].To != "2222222" {
+		t.Fatalf("wrote %+v, note %q; want it back at 2222222", d.wrote, d.note())
 	}
 }

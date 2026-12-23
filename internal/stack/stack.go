@@ -35,6 +35,7 @@ type Writer interface {
 
 type Docker interface {
 	App(ctx context.Context, stack string) (*doco.App, error)
+	Runs(ctx context.Context) ([]doco.Run, error)
 	Backups(ctx context.Context, stack string) ([]doco.Backup, error)
 }
 

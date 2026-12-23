@@ -61,6 +61,12 @@ func (c *Client) Report(ctx context.Context) (*Report, error) {
 	return out, nil
 }
 
+// Deployed says that the run ended with the stack as git has it. A scheduled job
+// names its stack too, but deploys nothing.
+func (r Run) Deployed(stack string) bool {
+	return r.Status == "succeeded" && r.Trigger != triggerJob && r.FinishedAt != nil && slices.Contains(r.Stacks, stack)
+}
+
 // failedRun expects runs newest first. A run that skipped the stack, is still going
 // or failed elsewhere says nothing about it.
 func failedRun(stack string, runs []Run) *Run {
