@@ -233,10 +233,10 @@ func TestDefaultsServeTheClusterReadOnly(t *testing.T) {
 func TestSettingsReachTheServer(t *testing.T) {
 	p := start(t, map[string]string{
 		"AUTH_HEADER": "X-User", "AUTH_ALLOWED_USERS": "alex@example.com",
-		"ACTIONS_ENABLED": "true", "ACTIONS_NAMESPACES": "shop-testing", "AUTO_ROLLBACK_ENABLED": "true",
+		"ACTIONS_ENABLED": "true", "ACTIONS_NAMESPACES": "shop-testing", "AUTO_ROLLBACK_ENABLED": "true", "AUTO_ROLLBACK_APPS": "shop-testing,docker/testing-wiki", "DOCO_CD_DEPLOY_CONFIG": ".doco-cd.testing.yml",
 		"METRICS_PROVIDER": "prometheus", "PROMETHEUS_URL": "http://127.0.0.1:1",
 		"DOCO_CD_URL": "http://127.0.0.1:1", "DOCO_CD_API_KEY": "k",
-		"GITHUB_TOKEN": "t", "GITHUB_API_URL": "http://127.0.0.1:1", "HEALTH_POLICY_PATH": "health/policy.json",
+		"GITHUB_TOKEN": "t", "ROLLBACK_SERVICE_URL": "http://127.0.0.1:1", "GITHUB_API_URL": "http://127.0.0.1:1", "HEALTH_POLICY_PATH": "health/policy.json",
 		"RELEASES_REPO": "example/infra", "RELEASES_ENV": "testing", "RELEASES_NAMESPACE": "deck-testing",
 	})
 	alex := map[string]string{"X-User": "alex@example.com", "X-Requested-With": "clusterdeck"}
@@ -254,6 +254,9 @@ func TestSettingsReachTheServer(t *testing.T) {
 		if cfg[key] != want {
 			t.Errorf("config %s = %v, want %v", key, cfg[key], want)
 		}
+	}
+	if got := fmt.Sprint(cfg["autoRollbackApps"]); got != "[shop-testing docker/testing-wiki]" {
+		t.Errorf("autoRollbackApps = %s", got)
 	}
 	for ns, want := range map[string]int{"shop": 403, "shop-testing": 200} {
 		if code, body := p.do(t, "POST", "/api/workloads/"+ns+"/deployment/web/restart", alex); code != want {

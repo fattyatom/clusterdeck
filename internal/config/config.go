@@ -12,15 +12,18 @@ import (
 )
 
 type Config struct {
-	ListenAddr               string
-	ClusterName              string
-	Kubeconfig               string
-	AuthHeader               string
-	AllowedUsers             []string
-	ViewOnlyUsers            []string
-	ActionsEnabled           bool
-	ActionsNamespaces        []string
-	AutoRollback             bool
+	ListenAddr        string
+	ClusterName       string
+	Kubeconfig        string
+	AuthHeader        string
+	AllowedUsers      []string
+	ViewOnlyUsers     []string
+	ActionsEnabled    bool
+	ActionsNamespaces []string
+	AutoRollback      bool
+	// AutoRollbackApps are rolled back in git without a person: Argo CD
+	// applications by name, stacks of doco-cd as docker/<stack>.
+	AutoRollbackApps         []string
 	AutoRollbackInterval     time.Duration
 	HideNamespaces           []string
 	BackupSelector           string
@@ -170,6 +173,12 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 	default:
 		return nil, fmt.Errorf("RELEASES_ENV must be testing or production, got %q", c.ReleasesEnv)
 	}
+	if c.AutoRollbackApps, err = autoApps("AUTO_ROLLBACK_APPS", get("AUTO_ROLLBACK_APPS", ""), c.DocoCDDeployConfig); err != nil {
+		return nil, err
+	}
+	if len(c.AutoRollbackApps) > 0 && (!c.AutoRollback || c.ReleasesEnv != "testing" || c.ReleasesRepo == "" || c.RollbackServiceURL == "") {
+		return nil, fmt.Errorf("AUTO_ROLLBACK_APPS needs AUTO_ROLLBACK_ENABLED=true, ROLLBACK_SERVICE_URL, which limits how many, RELEASES_REPO and RELEASES_ENV=testing: production is never rolled back without a person")
+	}
 	if (c.GitHubAppID == "") != (c.GitHubAppPrivateKey == "") {
 		return nil, fmt.Errorf("GitHub App auth needs both GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY")
 	}
@@ -213,6 +222,22 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 		return nil, fmt.Errorf("METRICS_PROVIDER must be none, signoz or prometheus, got %q", c.MetricsProvider)
 	}
 	return c, nil
+}
+
+var autoApp = regexp.MustCompile(`^(docker/)?[a-z0-9][a-z0-9._-]*$`)
+
+// autoApps reads the apps that are rolled back without a person.
+func autoApps(key, value, deployConfig string) ([]string, error) {
+	apps := list(value)
+	for _, a := range apps {
+		if !autoApp.MatchString(a) {
+			return nil, fmt.Errorf("%s must list Argo CD applications by name and stacks of doco-cd as docker/<stack>, got %q", key, a)
+		}
+		if strings.HasPrefix(a, "docker/") && deployConfig == "" {
+			return nil, fmt.Errorf("%s names %s, which needs DOCO_CD_DEPLOY_CONFIG", key, a)
+		}
+	}
+	return apps, nil
 }
 
 // filePath accepts the path of a file in a repository, or none.

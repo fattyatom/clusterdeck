@@ -151,6 +151,24 @@ test("a rollback brings back the data the version had, unless told otherwise", a
   await expect(d).toContainText("Its data stays as it is now");
 });
 
+test("every backup shows the version it is from, and one that is too new warns", async ({ page, world }) => {
+  const { versions, d, choice, keep, before, backup } = await restorable(page, world);
+  const v = need(versions.slice(1), (v) => v.copiedAt, "a version whose data was copied before it was updated");
+  const named = (image) => new RegExp(`${image.replaceAll(".", "\\.")}$`);
+  await choice(v).check();
+  await expect(before).toHaveAccessibleName(named(v.images[0]));
+  await expect(backup.first()).toHaveAccessibleName(named(versions[0].images[0]));
+  await expect(backup.last()).toHaveAccessibleName(named(v.images[0]));
+  const warning = d.getByText("may not be able to read it");
+  await backup.first().check();
+  await expect(warning).toBeVisible();
+  await expect(d).toContainText(`from a newer version, ${versions[0].images[0]}`);
+  for (const other of [backup.last(), before, keep]) {
+    await other.check();
+    await expect(warning).toHaveCount(0);
+  }
+});
+
 test("a version without a copy of its data keeps the data, and staying offers no copy", async ({ page, world }) => {
   const { versions, d, choice, keep, before } = await restorable(page, world);
   const v = need(versions.slice(1), (v) => !v.copiedAt && !v.blocked, "a version without a copy of its data");
@@ -274,4 +292,15 @@ test("an app with one version, or versions that can't be read, says so", async (
   await row(page, name).getByRole("button", { name: "Roll back…" }).click();
   await expect(dialog(page, "Roll back")).toContainText("github: HTTP 502");
   await expect(dialog(page, "Roll back").getByRole("button", { name: "Roll back", exact: true })).toBeDisabled();
+});
+
+test("an app that is rolled back automatically says so, and what was last done", async ({ page, world }) => {
+  const { apps, auto } = await world.docker();
+  const quiet = need(apps, (a) => auto[a.stack] === null, "an automatic Docker app nothing was done about");
+  const noted = need(apps, (a) => auto[a.stack], "an automatic Docker app with a note");
+  const manual = need(apps, (a) => !(a.stack in auto), "a Docker app only a person rolls back");
+  await page.goto("/#docker");
+  await expect(row(page, quiet.stack)).toContainText("Rolled back automatically when a new version stops running well.");
+  await expect(row(page, noted.stack)).toContainText(auto[noted.stack].text);
+  await expect(row(page, manual.stack)).not.toContainText("automatically");
 });

@@ -153,8 +153,9 @@ export function linkify(text) {
   return parts;
 }
 
-export function autoRollbackText(rollout, enabledInstall) {
+export function autoRollbackText(rollout, enabledInstall, autoApps = []) {
   if (!enabledInstall) return "Auto-rollback is off for this clusterdeck install.";
+  if (autoApps.includes(rollout.manager?.application)) return "A release that fails is rolled back in git without asking. The release's timeline says what was done.";
   if (!rollout.rollback.auto) return 'Auto-rollback is off. Annotate the Deployment with clusterdeck.io/auto-rollback: "true" to turn it on.';
   if (!rollout.rollback.allowed) return "Auto-rollback is on, but cannot act, for the reason above.";
   if (rollout.rollback.mode === "pull-request") return `Auto-rollback is on: a failing revision opens a rollback pull request after ${rollout.rollback.grace}, or as soon as its progress deadline passes. Merging it is up to you.`;

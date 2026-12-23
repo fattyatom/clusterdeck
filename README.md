@@ -269,6 +269,9 @@ destination namespace is not in that list.
 
 ### Auto-rollback
 
+This looks at single Deployments. For whole releases, with their data, see [Rolling back
+without a person](#rolling-back-without-a-person); the applications listed there are left out here.
+
 **Auto-rollback** is opt-in twice: the install needs
 `actions.autoRollback.enabled: true`, and each Deployment needs
 
@@ -385,7 +388,8 @@ A release applied more than an hour before clusterdeck first saw it is not check
 | applied · checks failed | Error lines, downtime, or a workload that broke | `failure` |
 | applied · can't be verified | No rules for the app, or no answer from SigNoz. It says nothing about the app | `error` |
 
-Nothing acts on a verdict: only a person starts a rollback. It is published on the
+A person acts on a verdict, or clusterdeck itself for the apps that are [rolled back
+without a person](#rolling-back-without-a-person). It is published on the
 merge commit as `clusterdeck/release-<env>`, for information only, and links to
 the app's Releases page when `OIDC_REDIRECT_URL` says where that is. When one
 commit releases several apps the status is the worst of them. This needs the
@@ -417,10 +421,13 @@ service reads the rest from Argo CD and refuses a request unless:
 - the snapshot is in the application's own backup folder;
 - for a Docker app, the stack is in the service's own `DOCO_CD_DEPLOY_CONFIG`, at the branch's
   head and at the chosen commit, and the request is to merge. Data goes back only for a stack
-  with a [restore step](#restoring-the-data-of-a-docker-app), to a time span of at most 3 hours that has passed, or to
-  before an update in the last 28 days;
+  with a [restore step](#restoring-the-data-of-a-docker-app), to a time span of at most 3 hours that has passed or
+  to before an update in the last 28 days, and never without a person;
 - the application had no rollback within 10 minutes, and all of them had fewer than
-  6 within an hour.
+  6 within an hour;
+- for a rollback [without a person](#rolling-back-without-a-person) that is to be merged, the
+  app is in `ROLLBACK_AUTO_APPS`, had no rollback within 24 hours, and there were fewer than
+  two such rollbacks within an hour.
 
 So an older version than Argo CD lists needs a pull request of your own. Whoever takes
 clusterdeck over can still ask for a rollback within these rules, in anyone's name.
@@ -444,6 +451,7 @@ To set it up:
 | `ROLLBACK_REPO`, `ROLLBACK_BRANCH` | required, as owner/name; `main` |
 | `ROLLBACK_NAMESPACES` | required: the destination namespaces it may roll back |
 | `DOCO_CD_DEPLOY_CONFIG` | empty: no Docker app is rolled back; else [doco-cd's deployment file](#rolling-back-a-docker-app) in `ROLLBACK_REPO` |
+| `ROLLBACK_AUTO_APPS` | empty: nothing is merged without a person; else the apps that may be, as in `AUTO_ROLLBACK_APPS` |
 | `ROLLBACK_CALLER` | required: clusterdeck's account, `system:serviceaccount:<namespace>:<name>` |
 | `ROLLBACK_AUDIENCE` | `clusterdeck-rollback`, as in `gitops.rollbackService.audience` |
 | `ROLLBACK_APP_INTERVAL`, `ROLLBACK_HOURLY_LIMIT` | `10m`, `6`; counted in memory, so run one replica |
@@ -483,6 +491,34 @@ release changed data without a snapshot, the data is not offered, and the dialog
 
 This needs `RELEASES_REPO`, GitHub credentials that may merge, `ACTIONS_ENABLED`, and read
 access to Jobs and pod logs.
+
+### Rolling back without a person
+
+In testing, clusterdeck can also start and merge a rollback itself, for the apps you
+name. Production always needs a person: clusterdeck refuses to start with this setting in
+any other environment, and only a folder named `testing` is merged without one.
+
+```yaml
+actions:
+  autoRollback:
+    enabled: true
+    apps: [shop-testing, docker/testing-wiki] # Argo CD applications, and stacks of doco-cd
+```
+
+It needs the [rollback service](#a-separate-rollback-service), which limits how many there
+are. The service has a list of its own, `ROLLBACK_AUTO_APPS`, in the same form. An app
+that is not on both lists is left to you.
+
+| | Argo CD application | Docker app |
+|---|---|---|
+| **Counts as failed** | Its health checks failed, or the release failed 5 minutes ago and has not recovered. "Can't be verified" and a sync that was blocked do not count, nor does anything that goes wrong after the checks passed | doco-cd reports it unhealthy for 10 minutes, within an hour of a change to it |
+| **Goes back to** | The version the button offers, only if its checks passed | The last version clusterdeck saw run well for 10 minutes since it started |
+| **Data** | Restored when there is a snapshot no older than 2 hours; an older one is left to you | Stays as it is |
+
+It acts within an hour of a failure and of the end of the soak, once: an app that had any rollback within 24 hours is
+left alone, and the service allows two automatic rollbacks an hour in total. The pull request
+stays open for you in the same cases as with the button. When it does nothing, the release's
+timeline or the Docker tab says why.
 
 ### Records
 
@@ -542,7 +578,8 @@ service](#a-separate-rollback-service) with the same `DOCO_CD_DEPLOY_CONFIG`.
 For a stack that has a file `restore-request.env` in its `working_dir`, going back to an earlier
 version also brings back the data from just before that version was updated. The dialog says so, and
 offers to keep the data instead, or to use one of the last 3 scheduled backups, also without
-changing the version. clusterdeck writes the
+changing the version. Each backup shows the version that git had by then, and the dialog warns when
+that is newer than the version to go back to. clusterdeck writes the
 choice to that file in the same pull request, and the stack's own restore step does the
 work during the deployment. clusterdeck needs no access to the backups or the host.
 
@@ -620,6 +657,7 @@ The binary reads environment variables; the chart sets them from values.
 | `ACTIONS_ENABLED` | `false`; needs `AUTH_HEADER` or OIDC login |
 | `ACTIONS_NAMESPACES` | empty: all namespaces (every action: run backup, restore, restart, rollback and deploy; auto-rollback scope; and the Applications a rollback pull request or deploy may target, by destination namespace. The chart also scopes RBAC to it) |
 | `AUTO_ROLLBACK_ENABLED`, `AUTO_ROLLBACK_INTERVAL` | `false`, `30s`; needs `ACTIONS_ENABLED` |
+| `AUTO_ROLLBACK_APPS` | empty; the apps that are [rolled back without a person](#rolling-back-without-a-person), comma-separated: Argo CD applications, and stacks as `docker/<stack>`. Needs `AUTO_ROLLBACK_ENABLED`, `ROLLBACK_SERVICE_URL`, `RELEASES_REPO` and `RELEASES_ENV=testing`, and for stacks `DOCO_CD_DEPLOY_CONFIG` |
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` | empty; both or neither; the App wins over `GITHUB_TOKEN` |
 | `GITHUB_TOKEN`, `GITHUB_API_URL` | empty (no rollback by pull request), `https://api.github.com` |
 | `ROLLBACK_SERVICE_URL`, `ROLLBACK_SERVICE_TOKEN_FILE` | empty: clusterdeck writes rollbacks itself; `/var/run/secrets/rollback-service/token`. Needs a GitHub token or App too, to read. See [A separate rollback service](#a-separate-rollback-service) |

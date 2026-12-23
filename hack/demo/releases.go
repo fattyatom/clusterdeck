@@ -26,8 +26,11 @@ func demoPath(namespace string) string {
 
 // demoCurrent is what an app's testing folder in git was last changed by.
 var demoCurrent = map[string]string{
-	"apps/shop/testing": "5c1d7e9f0a2b63cc", "apps/forum/testing": "c419", "apps/docs/testing": "c394", "apps/tasks/testing": "c388",
+	"apps/shop/testing": "5c1d7e9f0a2b63cc", "apps/forum/testing": "c419", "apps/docs/testing": "c394", "apps/tasks/testing": "c388", "apps/calendar/testing": "c422",
 }
+
+// The newest release of calendar failed its checks, so the demo rolls it back by itself.
+const demoCalendarGood, demoCalendarBad = "4a5b6c7d8e9f0a1b", "b6a7988796a5b4c3"
 
 const demoDocsRollback = "d2e3f4a5b6c7d8e9"
 
@@ -89,6 +92,12 @@ func demoRecorder(core kubernetes.Interface, cluster *kube.Client, now time.Time
 			Images: []string{"ghcr.io/example/tasks:1.0.0"}, StartedAt: at(1199), Events: []release.Event{{At: at(1198), State: "applied", Actor: "argo"}}},
 		{Env: "testing", App: "tasks", Application: "tasks-testing", Revision: demoTasksCurrent, State: release.StateApplied, Merged: pr(388, "chore(deps): tasks 1.0 → 1.1", "renovate", "1.0", "1.1", 1000),
 			Images: []string{"ghcr.io/example/tasks:1.1.0"}, StartedAt: at(999), Events: []release.Event{{At: at(998), State: "applied", Actor: "argo"}}},
+		{Env: "testing", App: "calendar", Application: "calendar-testing", Revision: demoCalendarGood, State: release.StateApplied, Merged: pr(378, "chore(deps): calendar 3.1.3 → 3.1.4", "renovate", "3.1.3", "3.1.4", 4300),
+			Check:  check(verify.Good, 4280, nil, signal("errors", verify.SignalOK, "0 error log lines from calendar since the rollout")),
+			Images: []string{"ghcr.io/example/calendar:3.1.4"}, StartedAt: at(4299), Events: []release.Event{{At: at(4298), State: "applied", Actor: "argo"}}},
+		{Env: "testing", App: "calendar", Application: "calendar-testing", Revision: demoCalendarBad, State: release.StateApplied, Merged: pr(422, "chore(deps): calendar 3.1.4 → 3.2.0", "renovate", "3.1.4", "3.2.0", 14),
+			Check:  check(verify.Failed, 0, []string{"7 error log lines from calendar since the rollout"}, signal("errors", verify.SignalBad, "7 error log lines from calendar since the rollout")),
+			Backup: snapshot("calendar", 12), Images: []string{"ghcr.io/example/calendar:3.2.0"}, StartedAt: at(13), Events: []release.Event{{At: at(11), State: "applied", Actor: "argo"}, {At: at(5), State: release.EventCheckFailed, Actor: release.ActorClusterdeck, Detail: "7 error log lines from calendar since the rollout"}}},
 		{Env: "testing", App: "reports", Application: "reports-testing", Revision: "5d6e7f8091a2b3c4", State: release.StateRetrying, Retry: &release.Retry{Count: 3, Limit: 10}, Message: "one or more synchronization tasks completed unsuccessfully (retried 3 times)",
 			Merged: pr(415, "Move reports to the new queue", "demo", "", "", 14), StartedAt: at(13), Events: []release.Event{{At: at(3), State: "retrying", Actor: "argo", Detail: "attempt 3"}}},
 	} {

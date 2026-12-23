@@ -237,8 +237,7 @@ func (r *Recorder) Plan(id string) (Plan, error) {
 	return p, err
 }
 
-// Rollback opens the pull request of a confirmed plan and merges it. A person
-// must ask for it: nothing here, a failed check included, starts it alone.
+// Rollback opens the pull request of a plan a person confirmed, and merges it.
 func (r *Recorder) Rollback(ctx context.Context, id string, req RollbackRequest, user string) (string, error) {
 	if user == "" {
 		return "", fmt.Errorf("%w: a rollback needs a person to ask for it", kube.ErrForbidden)
@@ -252,9 +251,6 @@ func (r *Recorder) Rollback(ctx context.Context, id string, req RollbackRequest,
 	if err != nil {
 		return "", err
 	}
-	if err := r.Cluster.CheckActions(a.Destination); err != nil {
-		return "", err
-	}
 	switch {
 	case req.Confirm != p.Confirm:
 		return "", refuse("type %s to confirm", p.Confirm)
@@ -263,12 +259,22 @@ func (r *Recorder) Rollback(ctx context.Context, id string, req RollbackRequest,
 	case p.Kind == PlanRestore && !req.Data:
 		return "", refuse("there is only data to restore")
 	}
-	if err := r.nothingElseMoves(ctx, a, list[len(list)-1]); err != nil {
+	return r.carryOut(ctx, p, list[len(list)-1], a, req.Data, user, "")
+}
+
+// carryOut opens the pull request of a plan and merges it. Only an automatic
+// rollback has a reason. The caller holds acting.
+func (r *Recorder) carryOut(ctx context.Context, p Plan, current Release, a kube.ArgoApplication, data bool, user, reason string) (string, error) {
+	if err := r.Cluster.CheckActions(a.Destination); err != nil {
+		return "", err
+	}
+	if err := r.nothingElseMoves(ctx, a, current); err != nil {
 		return "", err
 	}
 
-	git := gitops.RestoreRequest{Request: gitops.Request{App: a.Name, Source: *a.Source, FromRevision: p.from, ToRevision: p.To.Revision, User: user}}
-	if req.Data {
+	id := p.Release
+	git := gitops.RestoreRequest{Request: gitops.Request{App: a.Name, Source: *a.Source, FromRevision: p.from, ToRevision: p.To.Revision, User: user, Auto: reason != "", Reason: reason}}
+	if data {
 		git.ReleaseID, git.Snapshot, git.DataOnly = p.Release, p.Snapshot.File, p.Kind == PlanRestore
 	}
 	if git.DataOnly {
@@ -286,7 +292,7 @@ func (r *Recorder) Rollback(ctx context.Context, id string, req RollbackRequest,
 	switch {
 	case p.Kind == PlanRestore:
 		what = "restore data from " + p.Snapshot.File
-	case req.Data:
+	case data:
 		what += ", with the data from " + p.Snapshot.File
 	}
 	if pr.Existing {

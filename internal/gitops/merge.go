@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"path"
 	"strings"
 	"time"
 )
@@ -49,10 +50,15 @@ func (g *GitHub) MergeRollback(ctx context.Context, src Source, pr *PullRequest)
 	}
 }
 
-// RollBack opens the pull request of a rollback a person confirmed, and merges
-// it when nothing speaks against that. Without a release and a snapshot it
+// RollBack opens the pull request of a rollback a person confirmed, or of an
+// automatic one in testing, and merges it when nothing speaks against that. Without a release and a snapshot it
 // leaves the data alone.
 func (g *GitHub) RollBack(ctx context.Context, req RestoreRequest) (*PullRequest, error) {
+	if req.Auto {
+		if err := aloneIn(req.Source.Path); err != nil {
+			return nil, err
+		}
+	}
 	open := g.OpenRestoreRollback
 	if req.ReleaseID == "" && req.Snapshot == "" && !req.DataOnly {
 		open = func(ctx context.Context, req RestoreRequest) (*PullRequest, error) {
@@ -72,4 +78,13 @@ func (g *GitHub) merged(ctx context.Context, src Source, pr *PullRequest, err er
 		pr.Unmerged = err.Error()
 	}
 	return pr, nil
+}
+
+// aloneIn refuses to merge a rollback nobody asked for, except in a folder of
+// the testing environment. No setting lifts this.
+func aloneIn(dir string) error {
+	if path.Base(strings.Trim(dir, "/")) != "testing" {
+		return fmt.Errorf("%w: only a testing folder is rolled back without a person, and %s is none", ErrInvalid, dir)
+	}
+	return nil
 }

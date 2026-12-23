@@ -62,6 +62,7 @@ spec:
             - {name: ACTIONS_NAMESPACES, value: {{ join "," .Values.actions.namespaces | quote }}}
             - {name: AUTO_ROLLBACK_ENABLED, value: {{ .Values.actions.autoRollback.enabled | quote }}}
             - {name: AUTO_ROLLBACK_INTERVAL, value: {{ .Values.actions.autoRollback.interval | quote }}}
+            - {name: AUTO_ROLLBACK_APPS, value: {{ join "," .Values.actions.autoRollback.apps | quote }}}
             - {name: HIDE_NAMESPACES, value: {{ join "," .Values.hideNamespaces | quote }}}
             - {name: BACKUP_SELECTOR, value: {{ .Values.selectors.backup | quote }}}
             - {name: RESTORE_CHECK_SELECTOR, value: {{ .Values.selectors.restoreCheck | quote }}}

@@ -92,6 +92,10 @@ test("shortRev", () => {
 
 test("autoRollbackText explains each state", () => {
   const r = (auto, allowed, reason = "") => ({ rollback: { auto, allowed, reason, grace: "5m0s" } });
+  const covered = { ...r(false, true), manager: { application: "shop-testing" } };
+  assert.match(autoRollbackText(covered, true, ["shop-testing"]), /^A release that fails is rolled back in git without asking/);
+  assert.match(autoRollbackText(covered, true, ["blog-testing"]), /Annotate/);
+  assert.match(autoRollbackText(covered, false, ["shop-testing"]), /off for this clusterdeck install/);
   assert.match(autoRollbackText(r(true, true), false), /off for this clusterdeck install/);
   assert.match(autoRollbackText(r(false, true), true), /Annotate/);
   assert.match(autoRollbackText(r(true, false, "self-heals"), true), /cannot act, for the reason above/);

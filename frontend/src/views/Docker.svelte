@@ -1,7 +1,7 @@
 <script>
   import { api } from "../lib/api.js";
   import { fmtAgo, shortRev } from "../lib/format.js";
-  import { appRows, jobText, scheduleText, serviceText, stacksText } from "../lib/docker.js";
+  import { appRows, autoNote, jobText, scheduleText, serviceText, stacksText } from "../lib/docker.js";
   import Badge from "../components/Badge.svelte";
   import DataTable from "../components/DataTable.svelte";
   import StackRollbackDialog from "../components/StackRollbackDialog.svelte";
@@ -44,6 +44,7 @@
     {#if apps.length}
       <DataTable head={["App", "Health", "Commit", "Deployed", "Services"]}>
         {#each apps as a (a.stack)}
+          {@const auto = autoNote(report.auto?.[a.stack])}
           <tr aria-label={a.stack}>
             <td>
               {a.app}<div class="small muted">{a.env}</div>
@@ -52,6 +53,7 @@
             <td>
               <Badge status={a.health} />
               {#if a.failedRun}<div class="small err">Last deployment failed {fmtAgo(a.failedRun.createdAt)}: {a.failedRun.reason}</div>{/if}
+              {#if auto}<div class="small muted">{auto}</div>{/if}
             </td>
             <td class="mono">{shortRev(a.revision)}</td>
             <td class="nowrap muted">{a.deployedAt ? fmtAgo(a.deployedAt) : "–"}</td>

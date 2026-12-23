@@ -1,6 +1,6 @@
 <script>
   import { api, post } from "../lib/api.js";
-  import { BEFORE_UPDATE, STAY, dataWarning, defaultData, firstTarget, imagesText, mergeText, restores, rollbackBody, targetsOf, versionNote } from "../lib/docker.js";
+  import { BEFORE_UPDATE, STAY, dataWarning, defaultData, firstTarget, imagesText, mergeText, newerData, restores, rollbackBody, targetsOf, versionAt, versionName, versionNote } from "../lib/docker.js";
   import { fmtAgo, shortRev } from "../lib/format.js";
   import ActionDialog from "./ActionDialog.svelte";
 
@@ -18,6 +18,7 @@
   const restorable = $derived(restores(versions, to));
   const body = $derived(versions && rollbackBody(versions, to, backup, confirmText));
   const warning = $derived(dataWarning(to, body?.backup));
+  const newer = $derived(newerData(versions, to, backups, body?.backup));
   const target = $derived(targets.find((v) => v.revision === to));
 
   $effect(() => {
@@ -95,13 +96,20 @@
         {#if target?.copiedAt}
           <label>
             <input type="radio" name="data" value={BEFORE_UPDATE} bind:group={backup} />
-            <span>From just before this version was updated, {new Date(target.copiedAt).toLocaleString()} <span class="muted small">{fmtAgo(target.copiedAt)}</span></span>
+            <span>
+              From just before this version was updated, {new Date(target.copiedAt).toLocaleString()} <span class="muted small">{fmtAgo(target.copiedAt)}</span>
+              <span class="small muted mono">{versionName(versions, target)}</span>
+            </span>
           </label>
         {/if}
         {#each backups ?? [] as b (b.id)}
+          {@const from = versionAt(versions, b.at)}
           <label>
             <input type="radio" name="data" value={b.id} disabled={!restorable} bind:group={backup} />
-            <span>Backup from {new Date(b.at).toLocaleString()} <span class="muted small">{fmtAgo(b.at)}</span></span>
+            <span>
+              Backup from {new Date(b.at).toLocaleString()} <span class="muted small">{fmtAgo(b.at)}</span>
+              {#if from}<span class="small muted mono">{versionName(versions, from)}</span>{/if}
+            </span>
           </label>
         {/each}
       </fieldset>
@@ -110,6 +118,7 @@
       {:else if !backups.length}<p class="muted small">doco-cd remembers no backup of this app. It forgets them when it restarts, so look again after the next one.</p>
       {:else if !restorable}<p class="muted small">That version can't restore a backup, so its data stays as it is.</p>{/if}
     {/if}
+    {#if newer}<div class="callout warn">This backup is from a newer version, {newer}. The version you go back to may not be able to read it.</div>{/if}
     {#if warning}<div class="callout warn">{warning}</div>{/if}
     <p class="muted">{body ? mergeText(target) : withData ? "Pick an earlier version, a backup, or both." : "Pick an earlier version."}</p>
     <label for="stack-confirm">Type <strong class="mono">{stack}</strong> to confirm</label>

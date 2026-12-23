@@ -1,3 +1,5 @@
+import { fmtAgo, shortRev } from "./format.js";
+
 // appRows sorts by app and then environment, so an app's environments sit together.
 export function appRows(apps) {
   return [...(apps ?? [])].sort((a, b) => a.app.localeCompare(b.app) || (a.env ?? "").localeCompare(b.env ?? ""));
@@ -77,3 +79,37 @@ export function mergeText(v) {
 }
 
 export const imagesText = (images) => (images ?? []).map((i) => i.replace(/@sha256:.*$/, "")).join(", ");
+
+// deployedWithin is how long doco-cd may take to deploy a commit. Until then the
+// version before it can still be running.
+const deployedWithin = 10 * 60 * 1000;
+
+// versionAt is the version that ran at a time, or null when that is not certain.
+export function versionAt(versions, at) {
+  const t = Date.parse(at);
+  const v = (versions ?? []).find((v) => Date.parse(v.at) <= t);
+  return v && t - Date.parse(v.at) >= deployedWithin ? v : null;
+}
+
+// versionName is short: the images that not every version has, or else the commit.
+export function versionName(versions, v) {
+  const own = (v.images ?? []).filter((i) => !versions.every((o) => o.images?.includes(i)));
+  return imagesText(own) || shortRev(v.revision);
+}
+
+// newerData names the version a chosen backup is from when that is newer than
+// the version to go back to, which may not be able to read it. Else it is "".
+export function newerData(versions, to, backups, backup) {
+  const taken = (backups ?? []).find((b) => b.id === backup);
+  const from = taken && versionAt(versions, taken.at);
+  const target = (versions ?? []).findIndex((v) => v.revision === to);
+  return from && target > versions.indexOf(from) ? versionName(versions, from) : "";
+}
+
+// autoNote says what is known of an app that is rolled back without a person:
+// undefined is an app that is not, null one that nothing was done about yet.
+export function autoNote(note, now = Date.now()) {
+  if (note === undefined) return "";
+  if (!note) return "Rolled back automatically when a new version stops running well.";
+  return `${fmtAgo(note.at, now)}: ${note.text}`;
+}

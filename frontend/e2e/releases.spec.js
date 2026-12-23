@@ -237,3 +237,23 @@ test("a release shows how its health checks stand, and why", async ({ page, worl
     for (const s of r.check.signals) await expect(checks).toContainText(s.detail);
   }
 });
+
+test("a release that failed its checks is rolled back without anyone asking", async ({ page, world }) => {
+  const auto = need(world.config.autoRollbackApps, (a) => !a.startsWith("docker/"), "an application that is rolled back automatically");
+  const asked = (list) => list.releases.flatMap((r) => r.events.map((e) => ({ r, e }))).find(({ e }) => e.state === "rollback-asked" && e.actor === "clusterdeck");
+  let found;
+  await expect.poll(async () => (found = asked(await world.releases([auto]))) != null, { message: "clusterdeck rolls it back", timeout: 15000 }).toBe(true);
+  await page.goto(`/#releases/${auto}`);
+  await expect(region(page)).toContainText(`A release of ${auto} that fails is rolled back without asking`);
+  await entry(page, found.r).locator("summary").click();
+  const timeline = entry(page, found.r).getByRole("list", { name: "Timeline" });
+  await expect(timeline).toContainText(`rollback asked for by clusterdeck`);
+  await expect(timeline).toContainText(found.e.detail);
+});
+
+test("an application that is not listed does not say it is rolled back automatically", async ({ page, world }) => {
+  const r = need((await world.activity()).releases, (r) => !world.config.autoRollbackApps.includes(r.application), "a release of an application only a person rolls back");
+  await page.goto(`/#releases/${r.application}`);
+  await expect(entry(page, r)).toBeVisible();
+  await expect(region(page)).not.toContainText("without asking");
+});

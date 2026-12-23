@@ -72,11 +72,12 @@ func (g *demoGit) StackVersions(_ context.Context, _ gitops.Stacks, name, _ stri
 	image := func(tag string) []string { return []string{"ghcr.io/example/" + app + ":" + tag} }
 	restores := app == "wiki"
 	var copiedAt *time.Time
-	if updated := at(0); restores {
+	updated := time.Now().Add(-12 * time.Hour).UTC()
+	if restores {
 		copiedAt = &updated
 	}
 	return []gitops.StackVersion{
-		{Revision: "3f2a9c1e5b7d44aa0c1d2e3f4a5b6c7d8e9f0a1b", Title: app + ": update to 7.4 (#431)", At: at(0), Images: image("7.4"), Running: true, Restores: restores},
+		{Revision: "3f2a9c1e5b7d44aa0c1d2e3f4a5b6c7d8e9f0a1b", Title: app + ": update to 7.4 (#431)", At: updated, Images: image("7.4"), Running: true, Restores: restores},
 		{Revision: "8d0e4b2aa1c30b7e5f6a7b8c9d0e1f2a3b4c5d6e", Title: app + ": update to 7.3 (#418)", At: at(3), Images: image("7.3"), Restores: restores, CopiedAt: copiedAt},
 		{Revision: "c41d7e90b2a35f68d1e2f3a4b5c6d7e8f9a0b1c2", Title: app + ": add a cache (#402)", At: at(12), Images: image("7.2"),
 			Review: "its entry in .doco-cd.testing.yml also changed since then, and stays as it is"},
@@ -112,7 +113,7 @@ func demoRollbackService(cs *fake.Clientset, cluster *kube.Client) *rollback.Cli
 	git := &demoGit{}
 	// No interval and a high limit, so the same rollback can be tried over and over.
 	service := rollback.NewService(cluster, git, rollback.Rules{
-		Repo: "example/infra", Branch: "main", StackConfig: ".doco-cd.testing.yml", ArgoNamespace: "argocd", Namespaces: cluster.ActionNamespaces, HourlyLimit: 1000,
+		Repo: "example/infra", Branch: "main", StackConfig: ".doco-cd.testing.yml", AutoApps: []string{"calendar-testing"}, ArgoNamespace: "argocd", Namespaces: cluster.ActionNamespaces, HourlyLimit: 1000,
 	}, logger)
 	callers := &rollback.Callers{Core: cs, User: account, Audience: audience, Logger: logger}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")

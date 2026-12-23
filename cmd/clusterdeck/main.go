@@ -85,6 +85,7 @@ func run(logger *slog.Logger) error {
 	case github != nil:
 		cluster.Git, rollbacks = github, github
 	}
+	cluster.ReleasedApps = cfg.AutoRollbackApps
 	if github != nil {
 		logger.Info("GitHub access", "app_id", cfg.GitHubAppID, "rollback_service", cfg.RollbackServiceURL)
 	}
@@ -107,19 +108,29 @@ func run(logger *slog.Logger) error {
 		ActionsEnabled:   cfg.ActionsEnabled,
 		ActionNamespaces: cfg.ActionsNamespaces,
 		AutoRollback:     cfg.AutoRollback,
+		AutoRollbackApps: cfg.AutoRollbackApps,
 		GitRollback:      cluster.Git != nil,
 		Static:           web.FS(),
 		Logger:           logger,
 	}
+	var watcher *stack.Watcher
 	switch {
 	case cfg.DocoCD():
 		docker := &doco.Client{URL: cfg.DocoCDURL, Key: cfg.DocoCDAPIKey}
 		opts.Docker = docker
 		if cfg.DocoCDDeployConfig != "" && cfg.ReleasesRepo != "" && github != nil {
-			opts.Stacks = &stack.Rollbacks{
+			manual := &stack.Rollbacks{
 				From:   gitops.Stacks{RepoURL: "https://github.com/" + cfg.ReleasesRepo, Branch: cfg.ReleasesBranch, Config: cfg.DocoCDDeployConfig},
 				Reader: github, Writer: rollbacks, Docker: docker,
 			}
+			opts.Stacks = manual
+			watcher = &stack.Watcher{Rollbacks: manual, Logger: logger}
+			for _, app := range cfg.AutoRollbackApps {
+				if name, ok := strings.CutPrefix(app, gitops.StackApp("")); ok {
+					watcher.Stacks = append(watcher.Stacks, name)
+				}
+			}
+			opts.AutoStacks = watcher.Notes
 		}
 	case cfg.DocoCDURL != "" || cfg.DocoCDAPIKey != "":
 		logger.Warn("Docker view off: it needs both DOCO_CD_URL and DOCO_CD_API_KEY")
@@ -152,7 +163,7 @@ func run(logger *slog.Logger) error {
 			}
 			recorder.Checker = checker
 			recorder.Workloads, recorder.Statuses, recorder.PublicURL = cluster, github, cfg.PublicURL()
-			recorder.Cluster, recorder.Git = cluster, rollbacks
+			recorder.Cluster, recorder.Git, recorder.Auto = cluster, rollbacks, cfg.AutoRollbackApps
 		}
 		opts.Releases = recorder
 	}
@@ -187,6 +198,9 @@ func run(logger *slog.Logger) error {
 	}()
 	if recorder != nil {
 		go recorder.Run(ctx, release.DefaultInterval)
+	}
+	if watcher != nil && len(watcher.Stacks) > 0 {
+		go watcher.Watch(ctx, cfg.AutoRollbackInterval)
 	}
 	if cfg.AutoRollback {
 		go autoRollback(ctx, cluster, cfg.ActionsNamespaces, cfg.AutoRollbackInterval, logger)

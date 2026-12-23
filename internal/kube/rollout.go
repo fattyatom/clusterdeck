@@ -661,7 +661,7 @@ func (c *Client) autoRollbackOne(ctx context.Context, d *appsv1.Deployment, rss 
 	owned := ownedReplicaSets(d, rss)
 	manager := managerFor(d, apps)
 	policy := rollbackPolicy(d, manager, len(owned), c.Git != nil)
-	if !policy.Allowed {
+	if !policy.Allowed || slices.Contains(c.ReleasedApps, manager.Application) {
 		return nil, nil
 	}
 	var currentRS *appsv1.ReplicaSet
