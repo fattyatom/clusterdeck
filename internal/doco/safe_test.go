@@ -98,6 +98,13 @@ func TestANetworkErrorNeverCarriesItsText(t *testing.T) {
 	}
 }
 
+func TestAHostThatDoesNotResolveIsSaidWithoutItsName(t *testing.T) {
+	err := unreachable(&url.Error{Op: "Get", URL: "http://doco.internal", Err: &net.OpError{Op: "dial", Err: &net.DNSError{Err: "no such host", Name: "doco.internal"}}})
+	if want := ErrUnavailable.Error() + ": its host name does not resolve"; err.Error() != want {
+		t.Fatalf("err = %q, want %q", err, want)
+	}
+}
+
 func TestLoggingTheClientHidesItsKey(t *testing.T) {
 	c := Client{URL: "http://bot:hunter2@doco", Key: "hunter2"}
 	var log strings.Builder

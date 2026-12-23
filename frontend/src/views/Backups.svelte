@@ -20,6 +20,7 @@
       .then(([j, t]) => {
         jobs = j;
         templates = t;
+        error = "";
       })
       .catch((e) => (error = e.message));
   }
@@ -41,8 +42,9 @@
   }
 </script>
 
-{#if error}<p class="err">{error}</p>
-{:else if !jobs}<p class="muted">Loading…</p>
+{#if error}<p class="err">{error}</p>{/if}
+{#if !jobs}
+  {#if !error}<p class="muted">Loading…</p>{/if}
 {:else}
   <h2>Backups & restore checks</h2>
   {#if jobs.length}

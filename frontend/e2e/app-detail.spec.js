@@ -67,3 +67,44 @@ test("a Deployment outside the action namespaces cannot be rolled back", async (
   await expect(sec.getByRole("button", { name: "Roll back to previous" })).toBeDisabled();
   for (const b of await sec.getByRole("button", { name: "Roll back here" }).all()) await expect(b).toBeDisabled();
 });
+
+test("Roll back to previous sends no revision, and Cancel sends nothing", async ({ page, world }) => {
+  const { app, r } = need(await world.allRollouts(), ({ r }) => r.rollback.mode === "cluster" && r.rollback.allowed, "a Deployment that may roll back in the cluster");
+  const path = `/api/deployments/${r.namespace}/${r.name}/rollback`;
+  const sent = [];
+  await page.route(`**${path}`, (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ json: { result: "rolled-back-e2e" } });
+  });
+  await page.goto(`/#rollouts/${app.namespace}/${app.name}`);
+  const go = section(page, r).getByRole("button", { name: "Roll back to previous" });
+  await go.click();
+  await answer(page, { title: "Roll back", text: "to the previous revision?", button: "Cancel" });
+  expect(sent).toEqual([]);
+  await go.click();
+  await answer(page, { title: "Roll back", button: "Roll back" });
+  await expect(dialog(page, "Rollback")).toContainText("rolled-back-e2e");
+  expect(sent).toEqual([{ revision: 0 }]);
+});
+
+test("an older Argo CD sync can be chosen for the rollback pull request", async ({ page, world }) => {
+  const { app, r } = need(
+    await world.allRollouts(),
+    ({ r }) => r.manager.source && r.manager.history.some((s) => s.revision && s.revision !== r.manager.syncRevision),
+    "an Argo CD Deployment with an older sync",
+  );
+  const m = r.manager;
+  const old = m.history.find((s) => s.revision && s.revision !== m.syncRevision);
+  let body;
+  await page.route(`**/api/argo/${m.namespace}/${m.application}/rollback-pr`, (route) => {
+    body = route.request().postDataJSON();
+    return route.fulfill({ json: { result: "opened-e2e" } });
+  });
+  await page.goto(`/#rollouts/${app.namespace}/${app.name}`);
+  const sec = section(page, r);
+  await expect(sec.getByRole("button", { name: "Rollback PR to this" })).toHaveCount(m.history.filter((s) => s.revision && s.revision !== m.syncRevision).length);
+  await sec.getByRole("row", { name: new RegExp(`^${old.id} ${shortRev(old.revision)}`) }).getByRole("button").click();
+  await answer(page, { title: "Open rollback PR", text: `to ${shortRev(old.revision)}?`, button: "Open PR" });
+  await expect(dialog(page, "Rollback pull request")).toContainText("opened-e2e");
+  expect(body).toEqual({ revision: old.revision });
+});

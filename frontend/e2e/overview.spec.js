@@ -47,3 +47,19 @@ test("recent warning events are listed", async ({ page, world }) => {
     await expect(row).toContainText(e.message);
   }
 });
+
+test("a node's cordon, pressure and usage are shown", async ({ page, world }) => {
+  const [n] = world.overview.nodes;
+  const node = (name, x) => ({ ...n, name, ready: true, unschedulable: false, pressure: [], cpuAllocatableMilli: 1000, memAllocatableBytes: 1000, cpuUsageMilli: 100, memUsageBytes: 100, ...x });
+  const nodes = [node("node-calm", {}), node("node-cordoned", { unschedulable: true, pressure: ["DiskPressure"] }), node("node-full", { cpuUsageMilli: 950, memUsageBytes: 800 })];
+  await page.route("**/api/overview", (route) => route.fulfill({ json: { ...world.overview, nodes } }));
+  await page.reload();
+  const card = (name) => page.locator(".card", { has: page.getByRole("heading", { level: 3, name: new RegExp(`^${name}`) }) });
+  await expect(card("node-calm").locator("h3")).toContainText("Ready");
+  await expect(card("node-cordoned").locator("h3")).toContainText("cordoned");
+  await expect(card("node-cordoned")).toContainText("DiskPressure");
+  await expect(card("node-full").getByRole("meter").first()).toHaveAttribute("aria-valuenow", "95");
+  await expect(card("node-full").locator(".crit")).toHaveCount(1);
+  await expect(card("node-full").locator(".hot")).toHaveCount(1);
+  await expect(card("node-calm").locator(".crit, .hot")).toHaveCount(0);
+});

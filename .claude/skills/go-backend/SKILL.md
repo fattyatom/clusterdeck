@@ -17,8 +17,9 @@ Read `tdd` first; this skill is the Go half of its inner loop.
 | `internal/metrics` | SigNoz and Prometheus queries | `httptest.NewServer` |
 | `internal/release` | the release model and state rules, records in ConfigMaps, the recorder, and reading pin-promoter's pull requests | pure functions over `[]Release` with a fixed `now`; `Store`, `GitHub` and `ArgoLister` fakes |
 | `internal/doco` | reading apps, runs and jobs from doco-cd, without quoting its messages | `doco/fake`, pinned to recorded v0.143.0 answers |
+| `internal/netfail` | wording a failed request for the browser without its address | pure functions over errors |
 | `internal/auth`, `internal/config` | OIDC and env config | `httptest`, `t.Setenv` |
-| `cmd/clusterdeck` | wiring only, no logic | covered through the packages it wires |
+| `cmd/clusterdeck` | wiring only, no logic | `main_test.go` and `scenarios_test.go` run the whole program from its environment against a stand-in Kubernetes API and identity provider: a new setting is asserted in the first, a backend that refuses or goes away in the second |
 | `hack/demo` | the fake cluster the UI and e2e run against | e2e specs |
 
 New logic goes in an `internal/` package behind a small interface, never
@@ -77,5 +78,5 @@ Then add the fake method to `fakeCluster`, and add realistic data to
 ## Done
 
 `go test ./internal/<pkg>/ -count=1` green, then `./hack/test.sh`: gofmt,
-vet, and coverage of at least 80% for every `internal/` package. CI also runs
+vet, and coverage of at least 80% for every `internal/` and `cmd/` package. CI also runs
 `go test -race ./...`. If you touched goroutines, run it locally too.

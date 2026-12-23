@@ -53,3 +53,49 @@ test("Close dismisses the viewer", async ({ page }) => {
   await d.locator("footer").getByRole("button", { name: "Close" }).click();
   await expect(d).toBeHidden();
 });
+
+const logRequest = (page, want) => page.waitForRequest((r) => r.url().includes("/logs?") && want(new URL(r.url()).searchParams));
+
+test("time range, line count and previous container are asked of the server", async ({ page }) => {
+  const d = dialog(page, "Logs");
+  let req = logRequest(page, (q) => !q.has("since") && !q.has("until"));
+  await d.getByLabel("Time").selectOption("all");
+  await req;
+  req = logRequest(page, (q) => q.get("tail") === "200");
+  await d.getByLabel("Lines").selectOption("200");
+  await req;
+  await expect(d.locator(".log-line")).toHaveCount(200);
+  req = logRequest(page, (q) => q.get("previous") === "true");
+  await d.getByLabel("Previous container").check();
+  await req;
+});
+
+test("a container that cannot be read says why, and Refresh tries again", async ({ page, allowApiErrors }) => {
+  allowApiErrors();
+  const d = dialog(page, "Logs");
+  await page.route("**/logs?**", (route) => route.fulfill({ status: 404, json: { error: "container-gone-e2e" } }));
+  await d.getByRole("button", { name: "Refresh" }).click();
+  await expect(d.getByText("container-gone-e2e")).toBeVisible();
+  await page.unroute("**/logs?**");
+  await d.getByRole("button", { name: "Refresh" }).click();
+  await expect(d.getByText("container-gone-e2e")).toHaveCount(0);
+});
+
+test("markup in a log line is shown as text", async ({ page }) => {
+  const text = `<img src=x onerror="document.title='owned'"><b>bold</b>`;
+  await page.route("**/logs?**", (route) =>
+    route.fulfill({ json: { lines: [{ time: new Date().toISOString(), level: "info", text }], counts: { info: 1 }, scanned: 1, matched: 1, truncated: false } }));
+  const d = dialog(page, "Logs");
+  await d.getByRole("button", { name: "Refresh" }).click();
+  await expect(d.locator(".log-msg")).toHaveText([text]);
+  await expect(d.locator(".log-msg img, .log-msg b")).toHaveCount(0);
+  await expect(page).not.toHaveTitle("owned");
+});
+
+test("Wrap turns long lines into one", async ({ page }) => {
+  const d = dialog(page, "Logs");
+  const pane = d.locator(".log-scroll");
+  await expect(pane).not.toHaveClass(/nowrap/);
+  await d.getByLabel("Wrap").uncheck();
+  await expect(pane).toHaveClass(/nowrap/);
+});

@@ -8,11 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"strings"
-	"syscall"
 	"time"
+
+	"github.com/fattyatom/clusterdeck/internal/netfail"
 )
 
 var (
@@ -109,18 +109,5 @@ func unreachable(err error) error {
 	if errors.Is(err, context.Canceled) {
 		return context.Canceled
 	}
-	var (
-		timedOut net.Error
-		dns      *net.DNSError
-	)
-	reason := "the request failed"
-	switch {
-	case errors.As(err, &timedOut) && timedOut.Timeout():
-		reason = "timed out"
-	case errors.As(err, &dns):
-		reason = "its host name does not resolve"
-	case errors.Is(err, syscall.ECONNREFUSED):
-		reason = "connection refused"
-	}
-	return fmt.Errorf("%w: %s", ErrUnavailable, reason)
+	return fmt.Errorf("%w: %s", ErrUnavailable, netfail.Reason(err))
 }
