@@ -28,7 +28,7 @@ type Stacks struct {
 }
 
 // StackRequest is a rollback of a stack. From is the newest commit of its folder.
-// Without To only its data goes back, to Backup.
+// Without To only its data goes back, to Backup: one, or BeforeUpdate.
 type StackRequest struct {
 	Stacks
 	Name   string
@@ -55,6 +55,9 @@ type StackVersion struct {
 	Review string `json:"review,omitempty"`
 	// Restores says that its data can go back too.
 	Restores bool `json:"restores,omitempty"`
+	// CopiedAt is when the next version replaced it, if its data was copied then
+	// and BeforeUpdate can bring that back.
+	CopiedAt *time.Time `json:"copiedAt,omitempty"`
 }
 
 // StackApp is what a stack is called where applications of Argo CD are too, so
@@ -236,6 +239,11 @@ func (g *GitHub) StackVersions(ctx context.Context, from Stacks, name, deployed 
 			return nil, err
 		}
 	}
+	for i := 1; i < len(out); i++ {
+		if next := out[i-1]; copied(out[i].Restores, next.Restores, next.At, time.Now()) {
+			out[i].CopiedAt = &next.At
+		}
+	}
 	return out, nil
 }
 
@@ -251,11 +259,9 @@ func (g *GitHub) look(ctx context.Context, repo string, from Stacks, head stack,
 	if err != nil {
 		return err
 	}
-	files, _, err := g.contents(ctx, repo, then.dir(), v.Revision)
-	if err != nil && !isStatus(err, http.StatusNotFound) {
+	if v.Restores, err = g.hasRestoreStep(ctx, repo, then.dir(), v.Revision); err != nil {
 		return err
 	}
-	v.Restores = slices.ContainsFunc(files, func(e contentEntry) bool { return e.Name == StackRequestFile })
 	// The images only help to choose, so a version without them stays.
 	v.Images, _ = g.composed(ctx, repo, v.Revision, then, newRenderSet())
 	return nil
@@ -277,16 +283,10 @@ func (g *GitHub) RollBackStack(ctx context.Context, r StackRequest) (*PullReques
 			return nil, err
 		}
 	}
-	request, err := r.request(time.Now())
-	if err != nil {
-		return nil, err
-	}
 	src := Source{RepoURL: r.RepoURL, Path: head.dir(), TargetRevision: r.Branch}
 	req := Request{App: StackApp(r.Name), Source: src, FromRevision: r.From, ToRevision: r.To, User: r.User, Auto: r.Auto, Reason: r.Reason}
-	pr, err := g.openRollback(ctx, req, request != "", func(ctx context.Context, repo string, base baseRef) (origin, error) {
-		from, err := g.checkStack(ctx, repo, r, src.Path, base)
-		from.request, from.keep = request, r.keepRequest
-		return from, err
+	pr, err := g.openRollback(ctx, req, r.Backup != "", func(ctx context.Context, repo string, base baseRef) (origin, error) {
+		return g.checkStack(ctx, repo, r, src.Path, base)
 	})
 	return g.merged(ctx, src, pr, err)
 }
@@ -306,6 +306,19 @@ func (g *GitHub) checkStack(ctx context.Context, repo string, r StackRequest, di
 	if err != nil {
 		return origin{}, err
 	}
+	now := time.Now()
+	var next commit
+	if r.Backup == BeforeUpdate {
+		if next, err = g.replacedBy(ctx, repo, dir, r, versions, now); err != nil {
+			return origin{}, err
+		}
+	}
+	request := ""
+	if r.Backup != "" {
+		if request, err = r.request(next, now); err != nil {
+			return origin{}, err
+		}
+	}
 	then := head
 	if r.To != "" {
 		if then, err = g.stackAt(ctx, repo, r.Name, r.To, r.Stacks); err != nil {
@@ -321,7 +334,7 @@ func (g *GitHub) checkStack(ctx context.Context, repo string, r StackRequest, di
 	}
 	return origin{
 		intro: func(dir string, req Request) string {
-			intro := fmt.Sprintf("doco-cd deploys **%s** from this repository, so a rollback has to go through git.\n\n", r.Name) + r.describeData(dir)
+			intro := fmt.Sprintf("doco-cd deploys **%s** from this repository, so a rollback has to go through git.\n\n", r.Name) + r.describeData(dir, next)
 			if req.ToRevision == "" {
 				return intro + "Its version and settings stay as they are. "
 			}
@@ -331,9 +344,11 @@ func (g *GitHub) checkStack(ctx context.Context, repo string, r StackRequest, di
 			}
 			return intro
 		},
-		files:  "Compose files",
-		keys:   "`extends`, `include`, `env_file`, mounts and the like",
-		review: review,
+		files:   "Compose files",
+		keys:    "`extends`, `include`, `env_file`, mounts and the like",
+		review:  review,
+		request: request,
+		keep:    r.keepRequest,
 		rendered: func(ctx context.Context, repo, _ string, _ ...string) (*renderSet, error) {
 			set := newRenderSet()
 			for ref, st := range map[string]stack{base.head: head, r.To: then} {

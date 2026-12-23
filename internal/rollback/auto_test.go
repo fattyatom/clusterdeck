@@ -48,13 +48,14 @@ func TestAutomaticRollbacksThatAreRefused(t *testing.T) {
 		req  Request
 		says string
 	}{
-		"nothing is listed":                   {nil, askAuto(), "automatic"},
-		"an application that is not listed":   {[]string{"photos-testing"}, askAuto(), "automatic"},
-		"a stack that is not listed":          {[]string{"shop-testing"}, askAutoStack(), "automatic"},
-		"a stack listed like an application":  {[]string{"testing-shop"}, askAutoStack(), "automatic"},
-		"only data":                           {[]string{"shop-testing"}, Request{Application: "shop-testing", From: current, Auto: true, Merge: true, DataOnly: true, Release: "x", Snapshot: dump}, "never only"},
-		"the data of a stack":                 {[]string{"docker/testing-shop"}, Request{Stack: "testing-shop", From: current, To: earlier, Auto: true, Merge: true, Release: "x", Snapshot: dump}, "data of a stack"},
-		"a stack in a pull request left open": {[]string{"docker/testing-shop"}, Request{Stack: "testing-shop", From: current, To: earlier, Auto: true}, "merged"},
+		"nothing is listed":                    {nil, askAuto(), "automatic"},
+		"an application that is not listed":    {[]string{"photos-testing"}, askAuto(), "automatic"},
+		"a stack that is not listed":           {[]string{"shop-testing"}, askAutoStack(), "automatic"},
+		"a stack listed like an application":   {[]string{"testing-shop"}, askAutoStack(), "automatic"},
+		"only data":                            {[]string{"shop-testing"}, Request{Application: "shop-testing", From: current, Auto: true, Merge: true, DataOnly: true, Release: "x", Snapshot: dump}, "never only"},
+		"a stack's data from before an update": {[]string{"docker/testing-shop"}, Request{Stack: "testing-shop", From: current, To: earlier, Auto: true, Merge: true, Snapshot: gitops.BeforeUpdate}, "data of a stack"},
+		"the data of a stack":                  {[]string{"docker/testing-shop"}, Request{Stack: "testing-shop", From: current, To: earlier, Auto: true, Merge: true, Release: "x", Snapshot: dump}, "data of a stack"},
+		"a stack in a pull request left open":  {[]string{"docker/testing-shop"}, Request{Stack: "testing-shop", From: current, To: earlier, Auto: true}, "merged"},
 	} {
 		w := autoWorld()
 		w.rules.AutoApps = tc.auto

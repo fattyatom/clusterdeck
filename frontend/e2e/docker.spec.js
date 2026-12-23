@@ -126,21 +126,68 @@ async function restorable(page, world) {
     if (versions[0].restores) {
       const it = await open(page, world, name);
       const data = it.d.getByRole("group", { name: "Data" });
-      await expect(data.getByRole("radio")).toHaveCount(it.backups.length + 1);
-      return { ...it, data, keep: data.getByRole("radio", { name: /^Keep/ }), backup: data.getByRole("radio", { name: /^Backup from/ }) };
+      await expect(data.getByRole("radio", { name: /^(Keep|Backup from)/ })).toHaveCount(it.backups.length + 1);
+      return { ...it, data, before: data.getByRole("radio", { name: /^From just before this version was updated/ }), keep: data.getByRole("radio", { name: /^Keep/ }), backup: data.getByRole("radio", { name: /^Backup from/ }) };
     }
   }
   throw new Error("the demo has no Docker app whose data can go back");
 }
 
+test("a rollback brings back the data the version had, unless told otherwise", async ({ page, world }) => {
+  const { a, versions, d, go, choice, keep, before } = await restorable(page, world);
+  const v = need(versions.slice(1), (v) => v.copiedAt && !v.blocked && !v.review, "a version whose data was copied before it was updated");
+  await choice(v).check();
+  await expect(before).toBeChecked();
+  await expect(d).toContainText("Everything saved after that is lost");
+  await d.getByLabel(/to confirm$/).fill(a.stack);
+  const sent = page.waitForRequest((r) => r.method() === "POST");
+  await go.click();
+  expect((await sent).postDataJSON()).toEqual({ from: versions[0].revision, to: v.revision, backup: "before-update", confirm: a.stack });
+  await expect(d).toContainText("Merged pull request #");
+  await d.getByRole("button", { name: "Close" }).last().click();
+  await row(page, a.stack).getByRole("button", { name: "Roll back…" }).click();
+  await choice(v).check();
+  await keep.check();
+  await expect(d).toContainText("Its data stays as it is now");
+});
+
+test("every backup shows the version it is from, and one that is too new warns", async ({ page, world }) => {
+  const { versions, d, choice, keep, before, backup } = await restorable(page, world);
+  const v = need(versions.slice(1), (v) => v.copiedAt, "a version whose data was copied before it was updated");
+  const named = (image) => new RegExp(`${image.replaceAll(".", "\\.")}$`);
+  await choice(v).check();
+  await expect(before).toHaveAccessibleName(named(v.images[0]));
+  await expect(backup.first()).toHaveAccessibleName(named(versions[0].images[0]));
+  await expect(backup.last()).toHaveAccessibleName(named(v.images[0]));
+  const warning = d.getByText("may not be able to read it");
+  await backup.first().check();
+  await expect(warning).toBeVisible();
+  await expect(d).toContainText(`from a newer version, ${versions[0].images[0]}`);
+  for (const other of [backup.last(), before, keep]) {
+    await other.check();
+    await expect(warning).toHaveCount(0);
+  }
+});
+
+test("a version without a copy of its data keeps the data, and staying offers no copy", async ({ page, world }) => {
+  const { versions, d, choice, keep, before } = await restorable(page, world);
+  const v = need(versions.slice(1), (v) => !v.copiedAt && !v.blocked, "a version without a copy of its data");
+  await choice(v).check();
+  await expect(before).toHaveCount(0);
+  await expect(keep).toBeChecked();
+  await d.getByRole("radio", { name: /^Stay on the current version/ }).check();
+  await expect(before).toHaveCount(0);
+  await expect(keep).toBeChecked();
+});
+
 test("a Docker app goes back together with a backup of its data", async ({ page, world }) => {
   const { a, versions, backups, d, go, choice, keep, backup } = await restorable(page, world);
   const v = need(versions.slice(1), (v) => v.restores && !v.blocked && !v.review, "a version whose data can go back too");
   await choice(v).check();
-  await expect(keep).toBeChecked();
+  await keep.check();
   await expect(d).toContainText("Its data stays as it is now");
   await backup.nth(1).check();
-  await expect(d).toContainText("Everything saved after that backup is lost");
+  await expect(d).toContainText("Everything saved after that is lost");
   await expect(d).not.toContainText("Its data stays as it is now");
   await d.getByLabel(/to confirm$/).fill(a.stack);
   const sent = page.waitForRequest((r) => r.method() === "POST");

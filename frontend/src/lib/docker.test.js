@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { autoNote, STAY, dataWarning, restores, rollbackBody, appRows, firstTarget, imagesText, jobText, mergeText, scheduleText, serviceText, stacksText, targetsOf, versionNote } from "./docker.js";
+import { newerData, versionAt, versionName, autoNote, BEFORE_UPDATE, STAY, defaultData, dataWarning, restores, rollbackBody, appRows, firstTarget, imagesText, jobText, mergeText, scheduleText, serviceText, stacksText, targetsOf, versionNote } from "./docker.js";
 
 test("appRows puts the environments of an app together", () => {
   const apps = [
@@ -106,10 +106,50 @@ test("a rollback asks for a version, a backup, or both", () => {
   assert.equal(rollbackBody(restorable, "aaa", "b1", "x").backup, "");
 });
 
+test("the data goes back with the version when it was copied before the update", () => {
+  const versions = [{ revision: "ccc", restores: true }, { revision: "bbb", restores: true, copiedAt: "2026-01-02T00:00:00Z" }, { revision: "aaa", restores: true }];
+  assert.equal(defaultData(versions, "bbb"), BEFORE_UPDATE);
+  assert.equal(defaultData(versions, "aaa"), "");
+  assert.equal(defaultData(versions, STAY), "");
+  assert.equal(defaultData(null, ""), "");
+  assert.equal(rollbackBody(versions, "bbb", BEFORE_UPDATE, "x").backup, BEFORE_UPDATE);
+});
+
+const history = [
+  { revision: "ccccccccc", at: "2026-01-03T12:00:00Z", images: ["shop:3@sha256:ab", "db:1"] },
+  { revision: "bbbbbbbbb", at: "2026-01-02T12:00:00Z", images: ["shop:2", "db:1"] },
+  { revision: "aaaaaaaaa", at: "2026-01-01T12:00:00Z", images: ["shop:2", "db:1"] },
+];
+
+test("a backup belongs to the version that ran when it was taken", () => {
+  assert.equal(versionAt(history, "2026-01-04T00:00:00Z").revision, "ccccccccc");
+  assert.equal(versionAt(history, "2026-01-03T12:10:00Z").revision, "ccccccccc");
+  assert.equal(versionAt(history, "2026-01-03T11:59:59Z").revision, "bbbbbbbbb");
+  assert.equal(versionAt(history, "2026-01-01T00:00:00Z"), null, "older than the versions that are known");
+  assert.equal(versionAt(history, "2026-01-03T12:09:59Z"), null, "the update may not have been deployed yet");
+  assert.equal(versionAt(null, "2026-01-04T00:00:00Z"), null);
+});
+
+test("a version goes by the images that set it apart, or its commit", () => {
+  assert.equal(versionName(history, history[0]), "shop:3");
+  assert.equal(versionName(history.slice(1), history[1]), "bbbbbbb");
+  assert.equal(versionName([{ revision: "ccccccccc" }, history[1]], { revision: "ccccccccc" }), "ccccccc");
+});
+
+test("data of a newer version than the chosen one is pointed out", () => {
+  const backups = [{ id: "new", at: "2026-01-04T00:00:00Z" }, { id: "same", at: "2026-01-03T00:00:00Z" }, { id: "unknown", at: "2026-01-03T12:01:00Z" }];
+  assert.equal(newerData(history, "bbbbbbbbb", backups, "new"), "shop:3");
+  assert.equal(newerData(history, "bbbbbbbbb", backups, "same"), "");
+  assert.equal(newerData(history, "bbbbbbbbb", backups, "unknown"), "");
+  assert.equal(newerData(history, STAY, backups, "new"), "");
+  assert.equal(newerData(history, "bbbbbbbbb", backups, BEFORE_UPDATE), "");
+  assert.equal(newerData(history, "bbbbbbbbb", null, "new"), "");
+});
+
 test("the warning says what happens to the data", () => {
   assert.match(dataWarning("bbb", ""), /data stays as it is now/);
   assert.match(dataWarning("bbb", "b1"), /version and settings go back too.*is lost.*backed up first/);
-  assert.match(dataWarning(STAY, "b1"), /^The app stops while its data is replaced with the backup\. Everything/);
+  assert.match(dataWarning(STAY, "b1"), /^The app stops while its data is replaced with the older data\. Everything/);
   assert.equal(dataWarning(STAY, ""), "");
 });
 

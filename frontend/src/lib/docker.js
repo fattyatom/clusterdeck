@@ -1,4 +1,4 @@
-import { fmtAgo } from "./format.js";
+import { fmtAgo, shortRev } from "./format.js";
 
 // appRows sorts by app and then environment, so an app's environments sit together.
 export function appRows(apps) {
@@ -37,6 +37,12 @@ export const STAY = "stay";
 // restores says whether the data can go back together with a choice of version.
 export const restores = (versions, to) => !!versions?.[0]?.restores && (to === STAY || !!versions.find((v) => v.revision === to)?.restores);
 
+// BEFORE_UPDATE asks for the copy of the data made as a version was updated.
+export const BEFORE_UPDATE = "before-update";
+
+// defaultData is what is chosen for the data until someone picks something else.
+export const defaultData = (versions, to) => (targetsOf(versions).find((v) => v.revision === to)?.copiedAt ? BEFORE_UPDATE : "");
+
 // rollbackBody is what is asked for, or null while the choices ask for nothing.
 export function rollbackBody(versions, to, backup, confirm) {
   const target = targetsOf(versions).find((v) => v.revision === to);
@@ -49,7 +55,7 @@ export function rollbackBody(versions, to, backup, confirm) {
 export function dataWarning(to, backup) {
   if (backup) {
     const kept = to === STAY ? "" : " Its version and settings go back too.";
-    return `The app stops while its data is replaced with the backup.${kept} Everything saved after that backup is lost. The data as it is now is backed up first.`;
+    return `The app stops while its data is replaced with the older data.${kept} Everything saved after that is lost. The data as it is now is backed up first.`;
   }
   if (to === STAY) return "";
   return "Only the app's version and settings go back. Its data stays as it is now, and an older version may not be able to read data that a newer one changed.";
@@ -73,6 +79,32 @@ export function mergeText(v) {
 }
 
 export const imagesText = (images) => (images ?? []).map((i) => i.replace(/@sha256:.*$/, "")).join(", ");
+
+// deployedWithin is how long doco-cd may take to deploy a commit. Until then the
+// version before it can still be running.
+const deployedWithin = 10 * 60 * 1000;
+
+// versionAt is the version that ran at a time, or null when that is not certain.
+export function versionAt(versions, at) {
+  const t = Date.parse(at);
+  const v = (versions ?? []).find((v) => Date.parse(v.at) <= t);
+  return v && t - Date.parse(v.at) >= deployedWithin ? v : null;
+}
+
+// versionName is short: the images that not every version has, or else the commit.
+export function versionName(versions, v) {
+  const own = (v.images ?? []).filter((i) => !versions.every((o) => o.images?.includes(i)));
+  return imagesText(own) || shortRev(v.revision);
+}
+
+// newerData names the version a chosen backup is from when that is newer than
+// the version to go back to, which may not be able to read it. Else it is "".
+export function newerData(versions, to, backups, backup) {
+  const taken = (backups ?? []).find((b) => b.id === backup);
+  const from = taken && versionAt(versions, taken.at);
+  const target = (versions ?? []).findIndex((v) => v.revision === to);
+  return from && target > versions.indexOf(from) ? versionName(versions, from) : "";
+}
 
 // autoNote says what is known of an app that is rolled back without a person:
 // undefined is an app that is not, null one that nothing was done about yet.

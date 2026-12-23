@@ -54,7 +54,7 @@ type Rollbacks struct {
 }
 
 // Request repeats what the person saw: From is the newest version of the list
-// they chose To from. Backup is the id of one, or "" to leave the data alone.
+// they chose To from. Backup is the id of one, gitops.BeforeUpdate, or "" to leave the data alone.
 // With a Backup, To may be "" to leave the version alone.
 type Request struct {
 	From    string `json:"from"`
@@ -170,7 +170,7 @@ func (r *Rollbacks) RollBack(ctx context.Context, name string, req Request, user
 	if req.Backup == "" && req.To == "" {
 		return "", refuse("pick a version or a backup to go back to")
 	}
-	if req.Backup != "" {
+	if req.Backup != "" && req.Backup != gitops.BeforeUpdate {
 		backups, err := r.Backups(ctx, name)
 		if err != nil {
 			return "", err

@@ -421,7 +421,8 @@ service reads the rest from Argo CD and refuses a request unless:
 - the snapshot is in the application's own backup folder;
 - for a Docker app, the stack is in the service's own `DOCO_CD_DEPLOY_CONFIG`, at the branch's
   head and at the chosen commit, and the request is to merge. Data goes back only for a stack
-  with a [restore step](#restoring-the-data-of-a-docker-app), to a time span of at most 3 hours that has passed, and never without a person;
+  with a [restore step](#restoring-the-data-of-a-docker-app), to a time span of at most 3 hours that has passed or
+  to before an update in the last 28 days, and never without a person;
 - the application had no rollback within 10 minutes, and all of them had fewer than
   6 within an hour;
 - for a rollback [without a person](#rolling-back-without-a-person) that is to be merged, the
@@ -574,8 +575,11 @@ service](#a-separate-rollback-service) with the same `DOCO_CD_DEPLOY_CONFIG`.
 
 ### Restoring the data of a Docker app
 
-The dialog also offers the last 3 backups of a stack that has a file `restore-request.env`
-in its `working_dir`, together with an earlier version or alone. clusterdeck writes the
+For a stack that has a file `restore-request.env` in its `working_dir`, going back to an earlier
+version also brings back the data from just before that version was updated. The dialog says so, and
+offers to keep the data instead, or to use one of the last 3 scheduled backups, also without
+changing the version. Each backup shows the version that git had by then, and the dialog warns when
+that is newer than the version to go back to. clusterdeck writes the
 choice to that file in the same pull request, and the stack's own restore step does the
 work during the deployment. clusterdeck needs no access to the backups or the host.
 
@@ -590,7 +594,7 @@ services:
       cd.doco.job.enabled: "true"
       cd.doco.job.schedule: "0 */6 * * *"
       cd.doco.job.execution_mode: one_off
-  restore:                            # yours: carries out the request, then exits 0
+  restore:                            # yours: carries out the request or copies the data, then exits 0
     env_file: restore-request.env
     restart: "no"
 ```
@@ -604,9 +608,15 @@ RESTORE_BEFORE=2026-01-02T00:01:10Z
 RESTORE_REQUESTED_AT=2026-01-02T03:15:00Z
 ```
 
+For the data from before an update it has `RESTORE_BEFORE_UPDATE` instead of `RESTORE_AFTER` and
+`RESTORE_BEFORE`: the time of the commit that replaced the chosen version.
+
 Compose runs the step on every deployment, and the request stays in the file. So the step must:
 
-- do nothing without a `RESTORE_ID`, and carry out each one once: remember it next to the data;
+- without a new request, copy the data. Compose has stopped the old version by then. Keep each copy for 30 days;
+- for `RESTORE_BEFORE_UPDATE`, use the first copy made since then, also one saved by a restore. A later one can hold
+  data that the new version changed already. Refuse a time more than 30 days ago;
+- carry out each `RESTORE_ID` once: remember it next to the data;
 - ignore a request whose `RESTORE_REQUESTED_AT` is older than a day, so that a pull request
   merged much later replaces nothing;
 - save the current data before it replaces it, and fail before it changes anything when it can't
@@ -618,7 +628,7 @@ that it finished. The list comes from the runs doco-cd remembers. It forgets the
 restarts, so the list is empty until the next backup. Keep at least 4 backups.
 
 A version from before the stack had this file can't bring the data back too, and the dialog
-says so. A rollback without data leaves the request in the file as it is, so it never repeats an old one.
+says so. The copy from before an update is offered for 28 days. A rollback without data leaves the request in the file as it is, so it never repeats an old one.
 
 ## Metrics
 
