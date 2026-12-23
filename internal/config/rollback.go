@@ -21,6 +21,7 @@ type RollbackService struct {
 	Repo                string
 	Branch              string
 	Namespaces          []string
+	DocoCDDeployConfig  string
 	// Caller is the account of the clusterdeck that may ask.
 	Caller        string
 	Audience      string
@@ -53,6 +54,7 @@ func RollbackServiceFromEnv(getenv func(string) string) (*RollbackService, error
 		Repo:                get("ROLLBACK_REPO", ""),
 		Branch:              get("ROLLBACK_BRANCH", "main"),
 		Namespaces:          list(get("ROLLBACK_NAMESPACES", "")),
+		DocoCDDeployConfig:  get("DOCO_CD_DEPLOY_CONFIG", ""),
 		Caller:              get("ROLLBACK_CALLER", ""),
 		Audience:            get("ROLLBACK_AUDIENCE", "clusterdeck-rollback"),
 		ArgoNamespace:       get("ARGOCD_NAMESPACE", "argocd"),
@@ -69,6 +71,8 @@ func RollbackServiceFromEnv(getenv func(string) string) (*RollbackService, error
 		return nil, fmt.Errorf("ROLLBACK_REPO must be owner/name, got %q", c.Repo)
 	case c.Branch == "HEAD":
 		return nil, fmt.Errorf("ROLLBACK_BRANCH must name a branch, not HEAD")
+	case !filePath(c.DocoCDDeployConfig):
+		return nil, fmt.Errorf("DOCO_CD_DEPLOY_CONFIG must be a file path inside ROLLBACK_REPO, like .doco-cd.testing.yml, got %q", c.DocoCDDeployConfig)
 	case len(c.Namespaces) == 0:
 		return nil, fmt.Errorf("ROLLBACK_NAMESPACES must list the namespaces of the applications that may be rolled back")
 	case !serviceAccount.MatchString(c.Caller):

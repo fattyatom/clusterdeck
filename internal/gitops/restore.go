@@ -390,7 +390,7 @@ func (g *GitHub) describeRestore(ctx context.Context, repo string, req RestoreRe
 		return b.String()
 	}
 	b.WriteString("### Configuration\n\n")
-	b.WriteString(g.describe(ctx, repo, req.Request, dir, base, entries, map[string]string{
+	b.WriteString(g.describe(ctx, repo, req.Request, g.kustomized(), dir, base, entries, map[string]string{
 		path.Join(dir, kname):       "restored, keeping the backup and restore hooks",
 		path.Join(dir, RequestFile): "added to request the restore",
 	}, review))

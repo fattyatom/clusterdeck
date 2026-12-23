@@ -4,11 +4,15 @@
   import { appRows, jobText, scheduleText, serviceText, stacksText } from "../lib/docker.js";
   import Badge from "../components/Badge.svelte";
   import DataTable from "../components/DataTable.svelte";
+  import StackRollbackDialog from "../components/StackRollbackDialog.svelte";
 
   let { config } = $props();
   let report = $state(null);
   let error = $state("");
+  let rolling = $state("");
+  let open = $state(false);
   const apps = $derived(appRows(report?.apps));
+  const canRollBack = (stack) => config.actionsEnabled && !!report?.rollbacks?.includes(stack);
 
   async function load() {
     try {
@@ -41,7 +45,10 @@
       <DataTable head={["App", "Health", "Commit", "Deployed", "Services"]}>
         {#each apps as a (a.stack)}
           <tr aria-label={a.stack}>
-            <td>{a.app}<div class="small muted">{a.env}</div></td>
+            <td>
+              {a.app}<div class="small muted">{a.env}</div>
+              {#if canRollBack(a.stack)}<button class="small" onclick={() => { rolling = a.stack; open = true; }}>Roll back…</button>{/if}
+            </td>
             <td>
               <Badge status={a.health} />
               {#if a.failedRun}<div class="small err">Last deployment failed {fmtAgo(a.failedRun.createdAt)}: {a.failedRun.reason}</div>{/if}
@@ -89,3 +96,5 @@
   {:else if !error}<p class="muted">Loading…</p>
   {/if}
 {/if}
+
+{#if rolling}<StackRollbackDialog bind:open stack={rolling} done={load} />{/if}

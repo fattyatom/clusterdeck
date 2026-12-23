@@ -384,6 +384,11 @@ func (g *GitHub) RolledBackSince(ctx context.Context, src Source, app, since str
 }
 
 func (g *GitHub) OpenRollback(ctx context.Context, req Request) (*PullRequest, error) {
+	return g.openRollback(ctx, req, func(context.Context, string, baseRef) (origin, error) { return g.kustomized(), nil })
+}
+
+// openRollback asks check once the branch's head is known, and before anything is written.
+func (g *GitHub) openRollback(ctx context.Context, req Request, check func(ctx context.Context, repo string, base baseRef) (origin, error)) (*PullRequest, error) {
 	if err := Supported(req.Source); err != nil {
 		return nil, err
 	}
@@ -407,6 +412,10 @@ func (g *GitHub) OpenRollback(ctx context.Context, req Request) (*PullRequest, e
 	}
 
 	base, err := g.resolveBase(ctx, repo, req.Source)
+	if err != nil {
+		return nil, err
+	}
+	from, err := check(ctx, repo, base)
 	if err != nil {
 		return nil, err
 	}
@@ -435,7 +444,9 @@ func (g *GitHub) OpenRollback(ctx context.Context, req Request) (*PullRequest, e
 		branch:  branchPrefix + short(req.ToRevision),
 		title:   TitleFor(req.App, req.ToRevision),
 		message: fmt.Sprintf("%s\n\nRestores %s to its state at %s. %s.\n\n%s\n", TitleFor(req.App, req.ToRevision), dir, req.ToRevision, req.trigger(), TrailerFor(req.App)),
-		body:    func(review *string) string { return g.describe(ctx, repo, req, dir, base.branch, entries, nil, review) },
+		body: func(review *string) string {
+			return g.describe(ctx, repo, req, from, dir, base.branch, entries, nil, review)
+		},
 	})
 }
 
@@ -560,10 +571,31 @@ func (g *GitHub) publish(ctx context.Context, repo string, base baseRef, entries
 	return &PullRequest{Number: pr.Number, URL: pr.HTMLURL, Branch: c.branch, Review: review, title: c.title, message: c.message, head: commit.SHA}, nil
 }
 
-func (g *GitHub) describe(ctx context.Context, repo string, req Request, dir, base string, entries []treeEntry, notes map[string]string, review *string) string {
+// origin is what a folder is rendered with, and how a pull request talks about it.
+type origin struct {
+	intro    func(dir string, req Request) string
+	files    string
+	keys     string
+	rendered func(ctx context.Context, repo, dir string, refs ...string) (*renderSet, error)
+	// review is a reason to have a look that the changed files do not show.
+	review string
+}
+
+func (g *GitHub) kustomized() origin {
+	return origin{
+		intro: func(dir string, req Request) string {
+			return fmt.Sprintf("Argo CD application **%s** self-heals, so a rollback has to go through git.\n\n", req.App) +
+				fmt.Sprintf("This restores `%s` to how it was at `%s`, the commit Argo CD synced before `%s`. ", dir, short(req.ToRevision), short(req.FromRevision))
+		},
+		files:    "kustomization",
+		keys:     "`resources`, `components`, `patches` and the like",
+		rendered: g.renderedFrom,
+	}
+}
+
+func (g *GitHub) describe(ctx context.Context, repo string, req Request, from origin, dir, base string, entries []treeEntry, notes map[string]string, review *string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Argo CD application **%s** self-heals, so a rollback has to go through git.\n\n", req.App)
-	fmt.Fprintf(&b, "This restores `%s` to how it was at `%s`, the commit Argo CD synced before `%s`. ", dir, short(req.ToRevision), short(req.FromRevision))
+	b.WriteString(from.intro(dir, req))
 	if req.Auto {
 		fmt.Fprintf(&b, "clusterdeck opened it automatically because the rollout failed: %s.\n\n", req.Reason)
 	} else {
@@ -589,6 +621,8 @@ func (g *GitHub) describe(ctx context.Context, repo string, req Request, dir, ba
 		Commits      []commit `json:"commits"`
 		Files        []struct {
 			Filename string `json:"filename"`
+			// Previous is where a file that moved was before.
+			Previous string `json:"previous_filename"`
 		} `json:"files"`
 	}
 	cmpErr := g.do(ctx, http.MethodGet, repo+"/compare/"+url.PathEscape(req.ToRevision)+"..."+url.PathEscape(base), nil, &cmp)
@@ -597,15 +631,17 @@ func (g *GitHub) describe(ctx context.Context, repo string, req Request, dir, ba
 	if parent == "." {
 		parent = ""
 	}
-	rendered, resolveErr := g.renderedFrom(ctx, repo, dir, base, req.ToRevision)
+	rendered, resolveErr := from.rendered(ctx, repo, dir, base, req.ToRevision)
 	var outside []string
 	if cmpErr == nil {
 		for _, f := range cmp.Files {
-			if strings.HasPrefix(f.Filename, dir+"/") {
-				continue
-			}
-			if resolveErr == nil && rendered.has(f.Filename) || resolveErr != nil && (parent == "" || strings.HasPrefix(f.Filename, parent+"/")) {
-				outside = append(outside, f.Filename)
+			for _, name := range []string{f.Filename, f.Previous} {
+				if name == "" || strings.HasPrefix(name, dir+"/") {
+					continue
+				}
+				if resolveErr == nil && rendered.has(name) || resolveErr != nil && (parent == "" || strings.HasPrefix(name, parent+"/")) {
+					outside = append(outside, name)
+				}
 			}
 		}
 	}
@@ -654,15 +690,15 @@ func (g *GitHub) describe(ctx context.Context, repo string, req Request, dir, ba
 
 	if len(outside) > 0 {
 		if resolveErr == nil {
-			b.WriteString("\n### Not reverted: changed since, outside the application's path, used by its kustomization\n\n")
-			fmt.Fprintf(&b, "`%s` includes these through its kustomization (`resources`, `components`, `patches` and the like) at `%s` or `%s`; check whether they caused the failure.\n\n", dir, short(req.ToRevision), short(base))
+			fmt.Fprintf(&b, "\n### Not reverted: changed since, outside the application's path, used by its %s\n\n", from.files)
+			fmt.Fprintf(&b, "`%s` includes these through its %s (%s) at `%s` or `%s`; check whether they caused the failure.\n\n", dir, from.files, from.keys, short(req.ToRevision), short(base))
 		} else {
 			where := "`" + parent + "/`"
 			if parent == "" {
 				where = "the repository"
 			}
 			fmt.Fprintf(&b, "\n### Not reverted: changed since, in %s outside the application's path\n\n", where)
-			fmt.Fprintf(&b, "clusterdeck could not resolve the application's kustomization (%v), so this lists every changed file in %s. If the application includes any of them, check whether they caused the failure.\n\n", resolveErr, where)
+			fmt.Fprintf(&b, "clusterdeck could not resolve the application's %s (%v), so this lists every changed file in %s. If the application includes any of them, check whether they caused the failure.\n\n", from.files, resolveErr, where)
 		}
 		for i, f := range outside {
 			if i == maxListed {
@@ -681,9 +717,14 @@ func (g *GitHub) describe(ctx context.Context, repo string, req Request, dir, ba
 	case len(cmp.Files) >= maxCompareFiles:
 		*review = "there are too many changes since the target to list them all"
 	case resolveErr != nil:
-		*review = "the application's kustomization could not be followed, so changes outside its folder may be left out"
+		*review = "the application's " + from.files + " could not be followed, so changes outside its folder may be left out"
 	case len(outside) > 0:
 		*review = "files the application uses outside its folder also changed, and stay as they are"
+	case from.review != "":
+		*review = from.review
+	}
+	if from.review != "" {
+		fmt.Fprintf(&b, "\n### Check before merging\n\n%s.\n", from.review)
 	}
 	b.WriteString("\n---\n_Opened by clusterdeck._\n")
 	return b.String()

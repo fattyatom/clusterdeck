@@ -16,7 +16,7 @@ undo it. Where it would, the rollback is a pull request.
 | Apps | A sidebar per environment (Testing, Production, Platform) listing each application by name. An application's page has its Argo CD sync and health with **Deploy**, every workload and pod with state, restarts, age, node and logs, **Restart** per pod, **Rolling restart** per workload and **Restart all**, and its namespace's backups with **Run now** and **Restore** | Kubernetes API, Argo CD `Application`s (optional), backup CronJobs |
 | App → Releases | Every release of the application in testing and production, side by side: what was merged, by whom, and a timeline of what Argo CD did with it. Below it, per Deployment: a Synced → Rolled out → Available → Healthy pipeline, the last 10 revisions with their images, Argo CD sync history, **Roll back** to any revision, and opt-in **auto-rollback** | Release records (below), Deployments, ReplicaSets, pods, Argo CD `Application`s |
 | Activity | Releases under way or in trouble, Argo CD applications not synced or not healthy, promotion and rollback pull requests that have not reached the cluster with what each waits on, and everything released in the last day, for both environments | Release records (below), GitHub (optional) |
-| Docker | Every Compose app [doco-cd](https://github.com/kimdre/doco-cd) deploys, with its health, commit and services, its scheduled jobs, and the runs that failed. Read-only | doco-cd (optional) |
+| Docker | Every Compose app [doco-cd](https://github.com/kimdre/doco-cd) deploys, with its health, commit and services, its scheduled jobs, and the runs that failed. **Roll back** to an earlier version, by pull request | doco-cd (optional) |
 | Backups | Every backup and restore-check CronJob: health, last success, next run, last 5 runs, **Run now** | CronJobs and Jobs you label |
 | Restore | Restore templates with typed parameters and a typed confirmation | ConfigMaps you label |
 | Load | CPU, memory and restarts by node and namespace over 1h to 7d | SigNoz or Prometheus (optional) |
@@ -415,6 +415,8 @@ service reads the rest from Argo CD and refuses a request unless:
 - the version is in the application's Argo CD sync history, its last 10 syncs by
   default, and is a commit of the branch;
 - the snapshot is in the application's own backup folder;
+- for a Docker app, the stack is in the service's own `DOCO_CD_DEPLOY_CONFIG`, at the branch's
+  head and at the chosen commit, and the request is to merge and names no data;
 - the application had no rollback within 10 minutes, and all of them had fewer than
   6 within an hour.
 
@@ -439,6 +441,7 @@ To set it up:
 |---|---|
 | `ROLLBACK_REPO`, `ROLLBACK_BRANCH` | required, as owner/name; `main` |
 | `ROLLBACK_NAMESPACES` | required: the destination namespaces it may roll back |
+| `DOCO_CD_DEPLOY_CONFIG` | empty: no Docker app is rolled back; else [doco-cd's deployment file](#rolling-back-a-docker-app) in `ROLLBACK_REPO` |
 | `ROLLBACK_CALLER` | required: clusterdeck's account, `system:serviceaccount:<namespace>:<name>` |
 | `ROLLBACK_AUDIENCE` | `clusterdeck-rollback`, as in `gitops.rollbackService.audience` |
 | `ROLLBACK_APP_INTERVAL`, `ROLLBACK_HOURLY_LIMIT` | `10m`, `6`; counted in memory, so run one replica |
@@ -496,7 +499,7 @@ return the same data as JSON.
 ## Docker apps
 
 With `DOCO_CD_URL` and `DOCO_CD_API_KEY` set, the Docker tab shows what one
-doco-cd deploys (written against v0.143.0). clusterdeck only sends GET requests,
+doco-cd deploys (written against v0.143.0). clusterdeck only sends it GET requests,
 and needs a key with exactly these permissions:
 
 | Permission | Shows |
@@ -509,6 +512,28 @@ Without one of them its section is replaced by a notice. doco-cd's own error tex
 can quote a secret, so clusterdeck shows a reason in its own words, or points to
 doco-cd's log. Everyone who can open clusterdeck can see this tab.
 `GET /api/docker` returns the same data as JSON.
+
+### Rolling back a Docker app
+
+With `DOCO_CD_DEPLOY_CONFIG` set to doco-cd's deployment file in `RELEASES_REPO`, such as
+`.doco-cd.testing.yml`, every stack in that file gets a **Roll back…** button. It lists the
+last 10 commits that changed the stack's `working_dir`, with their images. Typing the
+stack's name is the approval: clusterdeck opens a pull request that puts the folder back to
+the chosen commit, and squash-merges it. doco-cd then deploys it like any other change;
+clusterdeck sends doco-cd nothing.
+
+- **The data stays as it is.** An older version may not be able to read data that a newer
+  one changed, and the dialog says so.
+- **Left for you to merge:** when the stack's entry in the deployment file changed since, when
+  a file it uses outside its folder did (`extends`, `include`, `env_file`, mounts, `build` and
+  the like), or when its Compose files can't be followed, for example a path with a variable.
+- **Refused:** when git has a newer change than the list showed, and for a version
+  that is not one of the last 10, or from before the stack was in the deployment file or in this folder.
+- **No button:** for a stack that shares its folder with another, or with a `repository_url`, another `reference`, or no `working_dir`.
+
+It needs `ACTIONS_ENABLED`, and GitHub credentials that may merge or a [rollback
+service](#a-separate-rollback-service) with the same `DOCO_CD_DEPLOY_CONFIG`.
+`ACTIONS_NAMESPACES` does not limit it: the file does, so give each environment a file of its own.
 
 ## Metrics
 
@@ -542,6 +567,7 @@ The binary reads environment variables; the chart sets them from values.
 | `ROLLBACK_SERVICE_URL`, `ROLLBACK_SERVICE_TOKEN_FILE` | empty: clusterdeck writes rollbacks itself; `/var/run/secrets/rollback-service/token`. Needs a GitHub token or App too, to read. See [A separate rollback service](#a-separate-rollback-service) |
 | `RELEASES_REPO`, `RELEASES_BRANCH` | empty: no pull requests, merges, health checks or release rollbacks; `main`. Needs `RELEASES_ENV` and a GitHub token or App |
 | `DOCO_CD_URL`, `DOCO_CD_API_KEY` | empty: no Docker tab. The address without `/v1/api`, and a key ([permissions](#docker-apps)). With only one of them the tab stays off and a warning is logged |
+| `DOCO_CD_DEPLOY_CONFIG` | empty: Docker apps can't be rolled back; else [doco-cd's deployment file](#rolling-back-a-docker-app) in `RELEASES_REPO`, e.g. `.doco-cd.testing.yml` |
 | `RELEASES_ENV` | empty: releases are not recorded; `testing` or `production` |
 | `RELEASES_NAMESPACE`, `RELEASES_PEER_NAMESPACE` | empty; where records are kept (needed with `RELEASES_ENV`), and where the other environment's clusterdeck keeps its own |
 | `HEALTH_POLICY_PATH` | empty: releases can't be verified; the path of the `policy.json` with the [health rules](#health-checks) in `RELEASES_REPO`, e.g. `health/policy.json` |

@@ -53,7 +53,8 @@ test("Backups offers neither Run now nor Restore", async ({ page, world }) => {
 });
 
 test("Docker shows its apps and offers no action", async ({ page, world }) => {
-  const a = need((await world.docker()).apps, () => true, "a Docker app");
+  const { apps, rollbacks } = await world.docker();
+  const a = need(apps, (a) => rollbacks.includes(a.stack), "a Docker app that could be rolled back");
   await page.goto("/#docker");
   await expect(page.getByRole("row", { name: a.stack, exact: true })).toBeVisible();
   await expect(page.locator("main").getByRole("button")).toHaveCount(0);
@@ -67,7 +68,9 @@ test("the API refuses every kind of action", async ({ request, world }) => {
   const job = need(world.jobs, () => true, "a backup job");
   const tmpl = need(world.templates, () => true, "a restore template");
   const r = need((await world.activity()).releases, (r) => r.env === "testing" && r.state === "applied", "an applied release");
+  const docker = await world.docker();
   const posts = [
+    [`/api/docker/${docker.rollbacks[0]}/rollback`, { from: "3f2a9c1", to: "8d0e4b2", confirm: docker.rollbacks[0] }],
     [`/api/releases/${r.id}/rollback`, { to: r.id, confirm: `${r.env}/${r.app}` }],
     [`/api/cronjobs/${job.namespace}/${job.name}/run`, {}],
     [`/api/restores/${tmpl.namespace}/${tmpl.name}/run`, { confirm: `${tmpl.namespace}/${tmpl.name}` }],

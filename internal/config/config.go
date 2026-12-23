@@ -40,6 +40,7 @@ type Config struct {
 	RollbackServiceTokenFile string
 	DocoCDURL                string
 	DocoCDAPIKey             string
+	DocoCDDeployConfig       string
 	ReleasesRepo             string
 	ReleasesBranch           string
 	HealthPolicyPath         string
@@ -98,6 +99,7 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 		RollbackServiceTokenFile: get("ROLLBACK_SERVICE_TOKEN_FILE", "/var/run/secrets/rollback-service/token"),
 		DocoCDURL:                get("DOCO_CD_URL", ""),
 		DocoCDAPIKey:             get("DOCO_CD_API_KEY", ""),
+		DocoCDDeployConfig:       get("DOCO_CD_DEPLOY_CONFIG", ""),
 		ReleasesRepo:             get("RELEASES_REPO", ""),
 		ReleasesBranch:           get("RELEASES_BRANCH", "main"),
 		HealthPolicyPath:         get("HEALTH_POLICY_PATH", ""),
@@ -147,7 +149,10 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 			return nil, fmt.Errorf("RELEASES_REPO must be owner/name, got %q", c.ReleasesRepo)
 		}
 	}
-	if p := c.HealthPolicyPath; p != "" && (p == "." || path.Clean(p) != p || strings.HasPrefix(p, "/") || strings.HasPrefix(p, "../") || strings.ContainsAny(p, "?#%")) {
+	if p := c.DocoCDDeployConfig; !filePath(p) {
+		return nil, fmt.Errorf("DOCO_CD_DEPLOY_CONFIG must be a file path inside RELEASES_REPO, like .doco-cd.testing.yml, got %q", p)
+	}
+	if p := c.HealthPolicyPath; !filePath(p) {
 		return nil, fmt.Errorf("HEALTH_POLICY_PATH must be a file path inside RELEASES_REPO, like health/policy.json, got %q", p)
 	}
 	if c.ReleasesRepo != "" && c.ReleasesEnv == "" {
@@ -208,6 +213,11 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 		return nil, fmt.Errorf("METRICS_PROVIDER must be none, signoz or prometheus, got %q", c.MetricsProvider)
 	}
 	return c, nil
+}
+
+// filePath accepts the path of a file in a repository, or none.
+func filePath(p string) bool {
+	return p == "" || p != "." && p != ".." && path.Clean(p) == p && !strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "../") && !strings.ContainsAny(p, "?#%")
 }
 
 func serverAddress(s string) bool {

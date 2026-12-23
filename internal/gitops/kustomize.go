@@ -94,6 +94,21 @@ func (g *GitHub) contents(ctx context.Context, repo, p, ref string) ([]contentEn
 	return nil, &one, nil
 }
 
+func (g *GitHub) file(ctx context.Context, repo, p, ref string) ([]byte, error) {
+	_, entry, err := g.contents(ctx, repo, p, ref)
+	if err != nil {
+		return nil, err
+	}
+	if entry == nil || entry.Encoding != "base64" {
+		return nil, fmt.Errorf("%s is not a readable file", p)
+	}
+	raw, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(entry.Content, "\n", ""))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", p, err)
+	}
+	return raw, nil
+}
+
 func localRef(dir, ref string) (string, bool) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" || strings.Contains(ref, "\n") || strings.Contains(ref, "://") || strings.HasPrefix(ref, "github.com/") || strings.HasPrefix(ref, "git@") || path.IsAbs(ref) {
@@ -154,16 +169,9 @@ func (r *kustomizeResolver) dir(ctx context.Context, dir string) (bool, error) {
 		return false, nil
 	}
 	kfile := path.Join(dir, name)
-	_, entry, err := r.g.contents(ctx, r.repo, kfile, r.ref)
+	raw, err := r.g.file(ctx, r.repo, kfile, r.ref)
 	if err != nil {
 		return false, err
-	}
-	if entry == nil || entry.Encoding != "base64" {
-		return false, fmt.Errorf("%s is not a readable file", kfile)
-	}
-	raw, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(entry.Content, "\n", ""))
-	if err != nil {
-		return false, fmt.Errorf("%s: %w", kfile, err)
 	}
 	var k kustomization
 	if err := yaml.Unmarshal(raw, &k); err != nil {

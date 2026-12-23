@@ -64,6 +64,7 @@ func settings(t *testing.T, server string) map[string]string {
 	return map[string]string{
 		"KUBECONFIG": path, "KUBERNETES_SERVICE_HOST": "", "LISTEN_ADDR": "127.0.0.1:0", "GITHUB_API_URL": "http://127.0.0.1:1", "GITHUB_TOKEN": "t",
 		"GITHUB_APP_ID": "", "GITHUB_APP_PRIVATE_KEY": "", "ROLLBACK_REPO": "acme/infra", "ROLLBACK_NAMESPACES": "shop-testing", "ROLLBACK_CALLER": caller,
+		"DOCO_CD_DEPLOY_CONFIG": ".doco-cd.testing.yml",
 	}
 }
 
@@ -134,6 +135,18 @@ func TestSettingsReachTheService(t *testing.T) {
 	}
 	if len(github) == 0 || !strings.HasPrefix(github[0], "GET /repos/acme/infra/") || !strings.HasSuffix(github[0], "Bearer t") {
 		t.Errorf("GitHub was asked %v, want acme/infra read with the token first", github)
+	}
+
+	github = nil
+	req, _ := http.NewRequest("POST", "http://"+addr+"/v1/rollbacks", strings.NewReader(`{"stack":"testing-shop","from":"3333333","to":"2222222","user":"alex@example.com","merge":true}`))
+	req.Header.Set("Authorization", "Bearer clusterdeck")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if len(github) != 1 || !strings.HasPrefix(github[0], "GET /repos/acme/infra/contents/.doco-cd.testing.yml ") {
+		t.Errorf("for a stack GitHub was asked %v, want the deployment file", github)
 	}
 
 	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {

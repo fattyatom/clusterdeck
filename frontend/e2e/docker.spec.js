@@ -1,4 +1,4 @@
-import { test, expect, need } from "./fixtures.js";
+import { test, expect, need, dialog } from "./fixtures.js";
 import { serviceText } from "../src/lib/docker.js";
 
 const row = (page, name) => page.getByRole("row", { name, exact: true });
@@ -84,4 +84,75 @@ test("without doco-cd there is no Docker tab, and its address explains why", asy
   await expect(page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Backups" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Docker" })).toHaveCount(0);
   expect(asked).toBe(false);
+});
+
+// open shows the rollback dialog of an app, and the versions it must list.
+async function open(page, world) {
+  const { apps, rollbacks } = await world.docker();
+  const a = need(apps, (a) => rollbacks.includes(a.stack), "a Docker app that can be rolled back");
+  const versions = await world.get(`/api/docker/${a.stack}/versions`);
+  await page.goto("/#docker");
+  await row(page, a.stack).getByRole("button", { name: "Roll back…" }).click();
+  const d = dialog(page, "Roll back");
+  await expect(d.getByRole("radio").first()).toBeVisible();
+  return { a, versions, d, go: d.getByRole("button", { name: "Roll back", exact: true }), choice: (v) => d.getByRole("radio", { name: new RegExp(v.revision.slice(0, 7)) }) };
+}
+
+test("a Docker app goes back to a version once confirmed, and is merged", async ({ page, world }) => {
+  const { a, versions, d, go, choice } = await open(page, world);
+  const v = need(versions.slice(1), (v) => !v.blocked && !v.review, "a version that can be gone back to");
+  await expect(d.getByRole("radio")).toHaveCount(versions.length - 1);
+  await expect(d).toContainText(v.title);
+  await expect(d).toContainText(v.images[0]);
+  await expect(d).toContainText("Its data stays as it is now");
+  await choice(v).check();
+  await expect(go).toBeDisabled();
+  await d.getByLabel(/to confirm$/).fill("something else");
+  await expect(go).toBeDisabled();
+  await d.getByLabel(/to confirm$/).fill(a.stack);
+  const sent = page.waitForRequest((r) => r.method() === "POST");
+  await go.click();
+  expect((await sent).postDataJSON()).toEqual({ from: versions[0].revision, to: v.revision, confirm: a.stack });
+  await expect(d).toContainText("Merged pull request #");
+  await expect(d).toContainText(/https:\/\/\S+\/pull\/\d+/);
+});
+
+test("a version whose settings changed is left for a person to merge", async ({ page, world }) => {
+  const { a, versions, d, go, choice } = await open(page, world);
+  const v = need(versions.slice(1), (v) => v.review, "a version that needs a look");
+  await choice(v).check();
+  await expect(d).toContainText("leaves it for you to merge");
+  await d.getByLabel(/to confirm$/).fill(a.stack);
+  await go.click();
+  await expect(d).toContainText("is not merged");
+});
+
+test("a version out of reach cannot be chosen, and says why", async ({ page, world }) => {
+  const { versions, d, choice } = await open(page, world);
+  const v = need(versions.slice(1), (v) => v.blocked, "a version that cannot be gone back to");
+  await expect(choice(v)).toBeDisabled();
+  await expect(d).toContainText(v.blocked);
+});
+
+test("only apps the server names have a rollback", async ({ page, world }) => {
+  const { apps, rollbacks } = await world.docker();
+  const other = need(apps, (a) => !rollbacks.includes(a.stack), "a Docker app that cannot be rolled back");
+  await page.goto("/#docker");
+  await expect(row(page, other.stack)).toBeVisible();
+  await expect(row(page, other.stack).getByRole("button")).toHaveCount(0);
+});
+
+test("an app with one version, or versions that can't be read, says so", async ({ page, world, allowApiErrors }) => {
+  allowApiErrors();
+  const { rollbacks } = await world.docker();
+  const [name] = rollbacks;
+  await page.route("**/versions", (route) => route.fulfill({ json: [{ revision: "abc1234", title: "first", at: new Date().toISOString() }] }));
+  await page.goto("/#docker");
+  await row(page, name).getByRole("button", { name: "Roll back…" }).click();
+  await expect(dialog(page, "Roll back")).toContainText("There is no earlier version");
+  await dialog(page, "Roll back").getByRole("button", { name: "Cancel" }).click();
+  await page.route("**/versions", (route) => route.fulfill({ status: 500, json: { error: "github: HTTP 502" } }));
+  await row(page, name).getByRole("button", { name: "Roll back…" }).click();
+  await expect(dialog(page, "Roll back")).toContainText("github: HTTP 502");
+  await expect(dialog(page, "Roll back").getByRole("button", { name: "Roll back", exact: true })).toBeDisabled();
 });

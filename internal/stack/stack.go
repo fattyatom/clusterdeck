@@ -1,0 +1,156 @@
+// Package stack rolls back the apps that doco-cd deploys. It only changes git:
+// doco-cd applies what is merged there.
+package stack
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/fattyatom/clusterdeck/internal/doco"
+	"github.com/fattyatom/clusterdeck/internal/gitops"
+	"github.com/fattyatom/clusterdeck/internal/kube"
+)
+
+var ErrNotConfigured = errors.New("rollback of Docker apps is not configured")
+
+const (
+	// namesFor keeps a page that refreshes itself from asking GitHub every time.
+	namesFor = time.Minute
+	// namesWait keeps a slow GitHub from holding up what doco-cd says.
+	namesWait = 5 * time.Second
+)
+
+type Reader interface {
+	StackNames(ctx context.Context, from gitops.Stacks) ([]string, error)
+	StackVersions(ctx context.Context, from gitops.Stacks, name, deployed string) ([]gitops.StackVersion, error)
+}
+
+type Writer interface {
+	RollBackStack(ctx context.Context, req gitops.StackRequest) (*gitops.PullRequest, error)
+}
+
+type Docker interface {
+	App(ctx context.Context, stack string) (*doco.App, error)
+}
+
+type Rollbacks struct {
+	From   gitops.Stacks
+	Reader Reader
+	Writer Writer
+	Docker Docker
+	Now    func() time.Time
+
+	acting sync.Mutex // held for the whole of a rollback
+
+	mu    sync.Mutex // guards what follows
+	names []string
+	err   error
+	read  time.Time
+}
+
+// Request repeats what the person saw: From is the newest version of the list
+// they chose To from.
+type Request struct {
+	From    string `json:"from"`
+	To      string `json:"to"`
+	Confirm string `json:"confirm"`
+}
+
+func refuse(format string, args ...any) error {
+	return fmt.Errorf("%w: %s", kube.ErrInvalid, fmt.Sprintf(format, args...))
+}
+
+func asked(err error) error {
+	if gitops.Refused(err) {
+		return refuse("%v", err)
+	}
+	return err
+}
+
+func (r *Rollbacks) now() time.Time {
+	if r.Now != nil {
+		return r.Now()
+	}
+	return time.Now()
+}
+
+// Names lists the stacks that can be rolled back. When git cannot be read it
+// repeats the last list, because a rollback is checked again before it is written.
+func (r *Rollbacks) Names(ctx context.Context) ([]string, error) {
+	r.mu.Lock()
+	names, err, fresh := r.names, r.err, !r.read.IsZero() && r.now().Sub(r.read) < namesFor
+	r.mu.Unlock()
+	if fresh {
+		return names, err
+	}
+	// Someone who leaves the page must not leave an error for the next.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), namesWait)
+	defer cancel()
+	names, err = r.Reader.StackNames(ctx, r.From)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.read = r.now()
+	if err == nil {
+		r.names, r.err = names, nil
+	} else if r.names == nil {
+		r.err = err
+	}
+	return r.names, r.err
+}
+
+func (r *Rollbacks) offered(ctx context.Context, name string) error {
+	names, err := r.Names(ctx)
+	if err != nil {
+		return asked(err)
+	}
+	if !slices.Contains(names, name) {
+		return refuse("%q is not a Docker app this clusterdeck can roll back", name)
+	}
+	return nil
+}
+
+// Versions lists what a stack can go back to, newest first.
+func (r *Rollbacks) Versions(ctx context.Context, name string) ([]gitops.StackVersion, error) {
+	if err := r.offered(ctx, name); err != nil {
+		return nil, err
+	}
+	deployed := ""
+	// Without an answer from doco-cd only the mark of the running version is missing.
+	if app, err := r.Docker.App(ctx, name); err == nil {
+		deployed = app.Revision
+	}
+	versions, err := r.Reader.StackVersions(ctx, r.From, name, deployed)
+	return versions, asked(err)
+}
+
+// RollBack opens the pull request a person confirmed, and has it merged.
+func (r *Rollbacks) RollBack(ctx context.Context, name string, req Request, user string) (string, error) {
+	if user == "" {
+		return "", fmt.Errorf("%w: a rollback needs a person to ask for it", kube.ErrForbidden)
+	}
+	if !r.acting.TryLock() {
+		return "", refuse("another rollback is being opened; try again in a moment")
+	}
+	defer r.acting.Unlock()
+	if err := r.offered(ctx, name); err != nil {
+		return "", err
+	}
+	if req.Confirm != name {
+		return "", refuse("type %s to confirm", name)
+	}
+	pr, err := r.Writer.RollBackStack(ctx, gitops.StackRequest{Stacks: r.From, Name: name, From: req.From, To: req.To, User: user})
+	if err != nil {
+		return "", asked(err)
+	}
+	switch {
+	case pr.Existing:
+		return fmt.Sprintf("Pull request #%d already takes this app back, so nothing was merged. Check it and merge it there: %s", pr.Number, pr.URL), nil
+	case pr.Unmerged != "":
+		return fmt.Sprintf("Opened pull request #%d, but it is not merged: %s. Nothing changes until you merge it: %s", pr.Number, pr.Unmerged, pr.URL), nil
+	}
+	return fmt.Sprintf("Merged pull request #%d. doco-cd applies it the next time it looks at git, usually within a few minutes: %s", pr.Number, pr.URL), nil
+}

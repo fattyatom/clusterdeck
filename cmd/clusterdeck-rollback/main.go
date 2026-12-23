@@ -54,6 +54,7 @@ func run(logger *slog.Logger) error {
 	}
 	service := rollback.NewService(&kube.Client{Core: core, Dynamic: dyn}, github, rollback.Rules{
 		Repo: cfg.Repo, Branch: cfg.Branch, ArgoNamespace: cfg.ArgoNamespace, Namespaces: cfg.Namespaces,
+		StackConfig: cfg.DocoCDDeployConfig,
 		AppInterval: cfg.AppInterval, HourlyLimit: cfg.HourlyLimit,
 	}, logger)
 	callers := &rollback.Callers{Core: core, User: cfg.Caller, Audience: cfg.Audience, Logger: logger}

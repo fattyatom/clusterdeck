@@ -121,6 +121,9 @@ spec:
                 secretKeyRef:
                   name: {{ required "docker.existingSecret is required" $.Values.docker.existingSecret }}
                   key: {{ $.Values.docker.secretKey }}
+            {{- with $.Values.docker.deployConfig }}
+            - {name: DOCO_CD_DEPLOY_CONFIG, value: {{ . | quote }}}
+            {{- end }}
             {{- end }}
             {{- if eq .Values.metrics.provider "prometheus" }}
             - {name: PROMETHEUS_URL, value: {{ required "metrics.prometheus.url is required" .Values.metrics.prometheus.url | quote }}}
