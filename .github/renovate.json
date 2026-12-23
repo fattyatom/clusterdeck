@@ -1,14 +1,17 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Proposes updates of the actions pinned in .github/workflows, and nothing else. hack/renovate-config_test.sh pins these rules.",
+  "description": "Proposes updates of the actions, npm packages, Go modules and base images. hack/renovate-config_test.sh pins these rules.",
   "extends": ["helpers:pinGitHubActionDigestsToSemver"],
-  "enabledManagers": ["github-actions"],
+  "enabledManagers": ["github-actions", "npm", "gomod", "dockerfile"],
   "schedule": ["* 0-5 * * 1"],
   "minimumReleaseAge": "7 days",
-  "prConcurrentLimit": 3,
+  "prConcurrentLimit": 5,
+  "osvVulnerabilityAlerts": true,
+  "postUpdateOptions": ["gomodTidy"],
   "packageRules": [
     {
       "description": "The github-actions manager also reads node-version inputs, runner images and containers: leave those alone",
+      "matchManagers": ["github-actions"],
       "matchDepTypes": ["!action", "!workflow"],
       "enabled": false
     },
@@ -18,9 +21,38 @@
       "enabled": false
     },
     {
-      "description": "One pull request for all minor and patch updates; each major update gets its own",
+      "description": "One pull request per kind for all minor and patch updates; each major update gets its own",
+      "matchManagers": ["github-actions"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "GitHub Actions"
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "npm packages"
+    },
+    {
+      "matchManagers": ["gomod"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "Go modules"
+    },
+    {
+      "matchManagers": ["dockerfile"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "base images"
+    },
+    {
+      "description": "Skip the odd Node versions, which get no long-term support",
+      "matchManagers": ["dockerfile"],
+      "matchPackageNames": ["node"],
+      "versioning": "node",
+      "versionCompatibility": "^(?<version>[^-]+)(?<compatibility>-.*)?$"
+    },
+    {
+      "matchManagers": ["dockerfile"],
+      "prBodyNotes": [
+        "CI builds the image only after the merge, and tests with the Node version in `.github/workflows/ci.yml` and the Go version in `go.mod`. Change those to match in this pull request, then check the `ci` run on `main`."
+      ]
     }
   ]
 }
