@@ -93,7 +93,7 @@ cd frontend && npx playwright test -g "Run now"        # by title
 | backups | list; actions offered only in action namespaces; Run now confirm; restore disabled until the confirm text is typed; restore sends params; cancel |
 | activity | a line per release with state, merge and message; pull requests not in the cluster yet, with their checks, notes and shortened digests; apps Argo CD has not settled; link to the app's releases; empty day and notices |
 | releases | both environments side by side; current release; timeline; no actions in the other environment; rollback with and without data, refused (by the rollback service too), cancelled; data restore alone; an application without workloads; a deploy shows in the timeline |
-| docker | apps with health, commit and services; failed deployment of a running app; jobs; runs; a refused section is a notice; no apps; no tab when not configured |
+| docker | apps with health, commit and services; failed deployment of a running app; jobs; runs; a refused section is a notice; no apps; no tab when not configured; rollback to a version, with the data it had, a backup or neither, and of the data alone; versions left for a person or out of reach; what automatic rollback did |
 | dialogs | a confirmation and a form stay open and locked while the request runs; answer and failure in the same dialog; the answer survives leaving the page; Escape and backdrop cancel |
 | load | charts; range toggles refetch; hover readout; Details table links to apps; keyboard; legend; more than six series; a late answer for the old range |
 | failures | every view says why it could not load; a failed refresh keeps what is on screen and recovers; a broken link opens Overview |

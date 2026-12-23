@@ -21,7 +21,7 @@ skill) and unit tests for the logic behind it (here).
     dialog that changes something), `DataTable`, `Badge`, `Output` (an action's
     answer, with links), `RestoreDialog`
   - for one page: `Chart` (Load), `UsageBar` (Overview), `LogViewer` (AppPage),
-    `Releases`, `Rollout` and `RollbackDialog` (AppReleases)
+    `Releases`, `Rollout` and `RollbackDialog` (AppReleases), `StackRollbackDialog` (Docker)
 - `src/lib/*.js`: all logic, each with a `*.test.js` beside it.
   - `api.js`: `api(path)` and `post(path, body)`. They always send
     `X-Requested-With: clusterdeck`, throw on errors, and send the user to login on 401.
