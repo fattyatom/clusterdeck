@@ -170,19 +170,21 @@ func (f *fakeGit) opened() (*gitops.PullRequest, error) {
 	return &gitops.PullRequest{Number: 9, URL: "https://github.com/x/y/pull/9", Existing: f.existing}, nil
 }
 
-func (f *fakeGit) OpenRollback(_ context.Context, req gitops.Request) (*gitops.PullRequest, error) {
-	f.rollbacks = append(f.rollbacks, req)
-	return f.opened()
-}
-
-func (f *fakeGit) OpenRestoreRollback(_ context.Context, req gitops.RestoreRequest) (*gitops.PullRequest, error) {
-	f.restores = append(f.restores, req)
-	return f.opened()
-}
-
-func (f *fakeGit) MergeRollback(_ context.Context, _ gitops.Source, pr *gitops.PullRequest) error {
+func (f *fakeGit) RollBack(_ context.Context, req gitops.RestoreRequest) (*gitops.PullRequest, error) {
+	if req.Snapshot == "" {
+		f.rollbacks = append(f.rollbacks, req.Request)
+	} else {
+		f.restores = append(f.restores, req)
+	}
+	pr, err := f.opened()
+	if err != nil || pr.Existing {
+		return pr, err
+	}
 	f.merged = append(f.merged, pr)
-	return f.mergeErr
+	if f.mergeErr != nil {
+		pr.Unmerged = f.mergeErr.Error()
+	}
+	return pr, nil
 }
 
 type rollable struct {
@@ -286,7 +288,10 @@ func TestRollbackIsRefused(t *testing.T) {
 		"clusterdeck has one open": {setup: func(x *rollable, _ *RollbackRequest) {
 			x.api.other["/pulls"] = pullFrom(map[string]any{"head": map[string]any{"ref": gitops.BranchFor("shop-testing", rev1) + "0000000"}})
 		}, says: "#12 already"},
-		"git refuses":  {setup: func(x *rollable, _ *RollbackRequest) { x.git.openErr = fmt.Errorf("%w: same", gitops.ErrNoChange) }, says: "same"},
+		"git refuses": {setup: func(x *rollable, _ *RollbackRequest) { x.git.openErr = fmt.Errorf("%w: same", gitops.ErrNoChange) }, says: "same"},
+		"never on main": {setup: func(x *rollable, _ *RollbackRequest) {
+			x.git.openErr = fmt.Errorf("%w: not on main", gitops.ErrInvalid)
+		}, says: "not on main"},
 		"github fails": {setup: func(x *rollable, _ *RollbackRequest) { x.git.openErr = errors.New("boom") }, is: errAny, says: "boom"},
 	} {
 		t.Run(name, func(t *testing.T) {

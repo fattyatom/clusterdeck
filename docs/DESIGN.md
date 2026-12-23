@@ -66,6 +66,13 @@ cluster. The break-glass path stays `kubectl`.
 - A GitHub token, when configured, can write to every repository it is
   granted. Scope it to the repositories your Applications use and protect
   their target branches.
+- With the rollback service, that write access is out of clusterdeck's reach.
+  The service does not trust clusterdeck: it takes names and versions from it,
+  never a path, a branch or content, and looks up the rest in Argo CD. That holds
+  only while clusterdeck cannot edit an Application's source and history, which
+  takes an admission policy when it may ask for syncs. The service cannot tell
+  whether a person really asked, so a clusterdeck that was taken over can still
+  roll an app back to a version it recently ran. The limits bound how often.
 - Write access exists only when `actions.enabled` is true: `create` on Jobs
   and Events, `patch` on Deployments, StatefulSets and DaemonSets, and
   `update` on Deployments (rollback), cluster-wide or only in

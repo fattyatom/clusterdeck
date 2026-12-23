@@ -1,0 +1,190 @@
+# The rollback service: it holds the write access to GitHub, so clusterdeck's
+# own can be read-only. Change the repository, the namespaces and the account of
+# your clusterdeck (in three places), and point clusterdeck at it:
+#
+#   gitops:
+#     rollbackService:
+#       url: http://clusterdeck-rollback.clusterdeck-rollback.svc:8080
+#
+# Keep this namespace out of clusterdeck's own actions.namespaces, or whoever
+# takes clusterdeck over can restart the service and run Jobs beside its key.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: clusterdeck-rollback
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: clusterdeck-rollback
+  namespace: clusterdeck-rollback
+---
+# Checks the tokens clusterdeck sends. It cannot make any.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: clusterdeck-rollback-token-review
+rules:
+  - apiGroups: [authentication.k8s.io]
+    resources: [tokenreviews]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: clusterdeck-rollback-token-review
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: clusterdeck-rollback-token-review
+subjects:
+  - {kind: ServiceAccount, name: clusterdeck-rollback, namespace: clusterdeck-rollback}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: clusterdeck-rollback
+  namespace: argocd
+rules:
+  - apiGroups: [argoproj.io]
+    resources: [applications]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: clusterdeck-rollback
+  namespace: argocd
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: clusterdeck-rollback
+subjects:
+  - {kind: ServiceAccount, name: clusterdeck-rollback, namespace: clusterdeck-rollback}
+---
+# The service trusts what an Application says of its source and history. With
+# actions.argoSync, clusterdeck may patch Applications, and RBAC cannot limit
+# that to asking for a sync, so this does.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: clusterdeck-applications
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [argoproj.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [applications, applications/*]
+  matchConditions:
+    - name: clusterdeck
+      expression: request.userInfo.username == 'system:serviceaccount:clusterdeck:clusterdeck'
+  validations:
+    - expression: >-
+        oldObject != null
+        && object.spec == oldObject.spec
+        && has(object.status) == has(oldObject.status)
+        && (!has(object.status) || object.status == oldObject.status)
+      message: clusterdeck may not change what an Application deploys or what it says it deployed
+    - expression: >-
+        !has(object.operation)
+        || (dyn(object.operation).all(k, k in ['initiatedBy', 'info', 'sync'])
+        && has(object.operation.sync) && size(dyn(object.operation.sync)) == 0)
+      message: clusterdeck may only ask for a sync to what the Application follows
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: clusterdeck-applications
+spec:
+  policyName: clusterdeck-applications
+  validationActions: [Deny]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: clusterdeck-rollback
+  namespace: clusterdeck-rollback
+spec:
+  # One: it opens one rollback at a time and counts them in memory.
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: clusterdeck-rollback}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: clusterdeck-rollback}
+    spec:
+      serviceAccountName: clusterdeck-rollback
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: clusterdeck-rollback
+          # The image of clusterdeck; use the same version as clusterdeck itself.
+          image: ghcr.io/fattyatom/clusterdeck:latest
+          command: [/clusterdeck-rollback]
+          ports:
+            - {name: http, containerPort: 8080}
+          env:
+            - {name: ROLLBACK_REPO, value: example/infra}
+            - {name: ROLLBACK_BRANCH, value: main}
+            - {name: ROLLBACK_NAMESPACES, value: "shop-testing,photos-testing"}
+            - {name: ROLLBACK_CALLER, value: "system:serviceaccount:clusterdeck:clusterdeck"}
+            - name: GITHUB_APP_ID
+              valueFrom:
+                secretKeyRef: {name: clusterdeck-rollback-github-app, key: app-id}
+            - name: GITHUB_APP_PRIVATE_KEY
+              valueFrom:
+                secretKeyRef: {name: clusterdeck-rollback-github-app, key: private-key}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: clusterdeck-rollback
+  namespace: clusterdeck-rollback
+spec:
+  selector: {app.kubernetes.io/name: clusterdeck-rollback}
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: clusterdeck-rollback
+  namespace: clusterdeck-rollback
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: clusterdeck-rollback}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: clusterdeck}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: clusterdeck}
+      ports:
+        - {port: 8080, protocol: TCP}
+  egress:
+    - ports: # DNS
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+    - ports: # GitHub and the Kubernetes API
+        - {port: 443, protocol: TCP}
+        - {port: 6443, protocol: TCP}

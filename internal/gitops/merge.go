@@ -48,3 +48,23 @@ func (g *GitHub) MergeRollback(ctx context.Context, src Source, pr *PullRequest)
 		}
 	}
 }
+
+// RollBack opens the pull request of a rollback a person confirmed, and merges
+// it when nothing speaks against that. Without a release and a snapshot it
+// leaves the data alone.
+func (g *GitHub) RollBack(ctx context.Context, req RestoreRequest) (*PullRequest, error) {
+	open := g.OpenRestoreRollback
+	if req.ReleaseID == "" && req.Snapshot == "" && !req.DataOnly {
+		open = func(ctx context.Context, req RestoreRequest) (*PullRequest, error) {
+			return g.OpenRollback(ctx, req.Request)
+		}
+	}
+	pr, err := open(ctx, req)
+	if err != nil || pr.Existing {
+		return pr, err
+	}
+	if err := g.MergeRollback(ctx, req.Source, pr); err != nil {
+		pr.Unmerged = err.Error()
+	}
+	return pr, nil
+}

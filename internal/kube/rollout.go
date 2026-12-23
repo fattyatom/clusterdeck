@@ -580,7 +580,7 @@ func (c *Client) RollbackPR(ctx context.Context, appNS, appName, toRevision, use
 	}
 	pr, err := c.Git.OpenRollback(ctx, gitops.Request{App: appName, Source: *m.Source, FromRevision: m.SyncRevision, ToRevision: toRevision, User: user})
 	if err != nil {
-		if errors.Is(err, gitops.ErrUnsupported) || errors.Is(err, gitops.ErrNoChange) || errors.Is(err, gitops.ErrExists) {
+		if gitops.Refused(err) {
 			return "", fmt.Errorf("%w: %v", ErrInvalid, err)
 		}
 		return "", err
@@ -617,10 +617,11 @@ func (c *Client) AutoRollback(ctx context.Context, namespaces []string) ([]AutoR
 		return nil, err
 	}
 	var done []AutoRollbackResult
+	var failed []error
 	for _, ns := range scopes {
 		deps, err := c.Core.AppsV1().Deployments(ns).List(ctx, metav1.ListOptions{})
 		if err != nil {
-			return done, fmt.Errorf("list deployments: %w", err)
+			return done, errors.Join(append(failed, fmt.Errorf("list deployments: %w", err))...)
 		}
 		rsByNS := map[string][]appsv1.ReplicaSet{}
 		podsByNS := map[string][]corev1.Pod{}
@@ -632,24 +633,24 @@ func (c *Client) AutoRollback(ctx context.Context, namespaces []string) ([]AutoR
 			if _, ok := rsByNS[d.Namespace]; !ok {
 				rss, err := c.Core.AppsV1().ReplicaSets(d.Namespace).List(ctx, metav1.ListOptions{})
 				if err != nil {
-					return done, err
+					return done, errors.Join(append(failed, err)...)
 				}
 				pods, err := c.Core.CoreV1().Pods(d.Namespace).List(ctx, metav1.ListOptions{})
 				if err != nil {
-					return done, err
+					return done, errors.Join(append(failed, err)...)
 				}
 				rsByNS[d.Namespace], podsByNS[d.Namespace] = rss.Items, pods.Items
 			}
 			res, err := c.autoRollbackOne(ctx, d, rsByNS[d.Namespace], podsByNS[d.Namespace], apps)
 			if err != nil {
-				return done, fmt.Errorf("%s/%s: %w", d.Namespace, d.Name, err)
+				failed = append(failed, fmt.Errorf("%s/%s: %w", d.Namespace, d.Name, err))
 			}
 			if res != nil {
 				done = append(done, *res)
 			}
 		}
 	}
-	return done, nil
+	return done, errors.Join(failed...)
 }
 
 func (c *Client) autoRollbackOne(ctx context.Context, d *appsv1.Deployment, rss []appsv1.ReplicaSet, pods []corev1.Pod, apps []argoApp) (*AutoRollbackResult, error) {

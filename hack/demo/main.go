@@ -25,31 +25,11 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
-	"github.com/fattyatom/clusterdeck/internal/gitops"
 	"github.com/fattyatom/clusterdeck/internal/kube"
 	"github.com/fattyatom/clusterdeck/internal/metrics"
 	"github.com/fattyatom/clusterdeck/internal/server"
 	"github.com/fattyatom/clusterdeck/web"
 )
-
-type demoGit struct{ n int }
-
-func (g *demoGit) OpenRollback(_ context.Context, req gitops.Request) (*gitops.PullRequest, error) {
-	g.n++
-	return &gitops.PullRequest{Number: 40 + g.n, URL: fmt.Sprintf("https://github.com/example/infra/pull/%d", 40+g.n), Branch: gitops.BranchFor(req.App, req.FromRevision)}, nil
-}
-
-func (g *demoGit) OpenRestoreRollback(ctx context.Context, req gitops.RestoreRequest) (*gitops.PullRequest, error) {
-	return g.OpenRollback(ctx, req.Request)
-}
-
-func (g *demoGit) MergeRollback(context.Context, gitops.Source, *gitops.PullRequest) error {
-	return nil
-}
-
-func (g *demoGit) RolledBackSince(context.Context, gitops.Source, string, string) (bool, error) {
-	return false, nil
-}
 
 type wave struct{}
 
@@ -196,6 +176,7 @@ func main() {
 	worker := revisioned(dep("shop", "worker", "shop", 1, 1), 2, nil)
 	testWeb := revisioned(dep("shop-testing", "web", "shop", 1, 1), 4, nil)
 	testWorker := revisioned(dep("shop-testing", "worker", "shop", 1, 1), 3, nil)
+	tasks := revisioned(dep("tasks-testing", "tasks", "tasks", 1, 1), 2, nil)
 	srv := revisioned(dep("photos", "server", "photos", 0, 1), 5, map[string]string{kube.AnnAutoRollback: "true"})
 	srv.Status.UpdatedReplicas = 1
 	api := revisioned(dep("blog", "api", "blog", 1, 1), 8, map[string]string{kube.AnnAutoRollback: "true", kube.AnnAutoRollbackFrom: "7", kube.AnnAutoRollbackTo: "8", kube.AnnAutoRollbackAt: now.Add(-40 * time.Minute).UTC().Format(time.RFC3339)})
@@ -205,8 +186,9 @@ func main() {
 	cs := fake.NewSimpleClientset(
 		node("server-1", "control-plane", true), node("server-2", "control-plane", true), node("agent-1", "worker", false),
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "shop"}}, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "photos"}},
-		webDep, worker, srv, api, testWeb, testWorker, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "shop-testing"}},
+		webDep, worker, srv, api, testWeb, testWorker, tasks, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "tasks-testing"}}, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "shop-testing"}},
 		pod("shop-testing", "web-8a1c-qwert", "web", "agent-1", true, 0), pod("shop-testing", "worker-9b2-asdfg", "worker", "server-2", true, 1),
+		replicaSet(tasks, 1, "ghcr.io/example/tasks:1.0.0", 20*time.Hour, 0), replicaSet(tasks, 2, "ghcr.io/example/tasks:1.1.0", 17*time.Hour, 1), pod("tasks-testing", "tasks-5d8-zxcvb", "tasks", "server-1", true, 0),
 		testBackup, job(testBackup, "db-backup-t1", 9*time.Hour, batchv1.JobComplete),
 		replicaSet(webDep, 1, "ghcr.io/example/web:1.3.0", 9*24*time.Hour, 0), replicaSet(webDep, 2, "ghcr.io/example/web:1.4.1", 3*24*time.Hour, 0), replicaSet(webDep, 3, "ghcr.io/example/web:1.4.2", 5*time.Hour, 2),
 		replicaSet(worker, 1, "ghcr.io/example/worker:1.4.1", 3*24*time.Hour, 0), replicaSet(worker, 2, "ghcr.io/example/worker:1.4.2", 5*time.Hour, 1),
@@ -243,12 +225,18 @@ func main() {
 				"metadata": map[string]any{"name": name}, "usage": map[string]any{"cpu": use[0], "memory": use[1]}}}, "")
 	}
 	revisions := map[string][2]string{"shop": {"8d0e4b2aa1c30b7e", "3f2a9c1e5b7d44aa"}, "shop-testing": {"8d0e4b2aa1c30b7e", "5c1d7e9f0a2b63cc"}, "photos": {"8d0e4b2aa1c30b7e", "3f2a9c1e5b7d44aa"},
-		"forum-testing": {"1b9e5d70c3a2f864", "a6f0c2d4e8b19375"}, "docs-testing": {"9c4d1e2f3a5b6c7d", demoDocsRollback}, "notes": {"8d0e4b2aa1c30b7e", "3f2a9c1e5b7d44aa"}}
+		"forum-testing": {"1b9e5d70c3a2f864", "a6f0c2d4e8b19375"}, "docs-testing": {"9c4d1e2f3a5b6c7d", demoDocsRollback}, "tasks-testing": {"", demoTasksCurrent}, "notes": {"8d0e4b2aa1c30b7e", "3f2a9c1e5b7d44aa"}}
 	for ns, st := range map[string][3]string{"shop": {"Synced", "Healthy", "auto"}, "shop-testing": {"OutOfSync", "Healthy", "auto"}, "photos": {"Synced", "Degraded", "heal"},
-		"forum-testing": {"Synced", "Healthy", "auto"}, "docs-testing": {"Synced", "Healthy", "auto"}, "notes": {"Synced", "Degraded", "auto"}} {
+		"forum-testing": {"Synced", "Healthy", "auto"}, "docs-testing": {"Synced", "Healthy", "auto"}, "tasks-testing": {"Synced", "Healthy", "auto"}, "notes": {"Synced", "Degraded", "auto"}} {
 		automated := map[string]any{"prune": true}
 		if st[2] == "heal" {
 			automated["selfHeal"] = true
+		}
+		history := []any{}
+		for i, age := range []time.Duration{3 * 24 * time.Hour, 5 * time.Hour} {
+			if rev := revisions[ns][i]; rev != "" {
+				history = append(history, map[string]any{"id": int64(11 + i), "revision": rev, "deployedAt": now.Add(-age).UTC().Format(time.RFC3339)})
+			}
 		}
 		dyn.Tracker().Create(schema.GroupVersionResource{Group: "argoproj.io", Version: "v1alpha1", Resource: "applications"},
 			&unstructured.Unstructured{Object: map[string]any{"apiVersion": "argoproj.io/v1alpha1", "kind": "Application",
@@ -256,10 +244,7 @@ func main() {
 				"spec": map[string]any{"destination": map[string]any{"namespace": ns}, "syncPolicy": map[string]any{"automated": automated},
 					"source": map[string]any{"repoURL": "https://github.com/example/infra.git", "path": demoPath(ns), "targetRevision": "main"}},
 				"status": map[string]any{"sync": map[string]any{"status": st[0], "revision": revisions[ns][1]}, "health": map[string]any{"status": st[1]},
-					"history": []any{
-						map[string]any{"id": int64(11), "revision": revisions[ns][0], "deployedAt": now.Add(-3 * 24 * time.Hour).UTC().Format(time.RFC3339)},
-						map[string]any{"id": int64(12), "revision": revisions[ns][1], "deployedAt": now.Add(-5 * time.Hour).UTC().Format(time.RFC3339)},
-					}}}}, "argocd")
+					"history": history}}}, "argocd")
 	}
 
 	emulateControllers(cs, dyn)
@@ -271,9 +256,9 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	git := &demoGit{}
+	cluster.ActionNamespaces = []string{"shop-testing", "photos", "blog", "forum-testing", "docs-testing", "tasks-testing"}
+	git := demoRollbackService(cs, cluster)
 	cluster.Git = git
-	cluster.ActionNamespaces = []string{"shop-testing", "photos", "blog", "forum-testing", "docs-testing"}
 	recorder := demoRecorder(cs, cluster, now)
 	recorder.Cluster, recorder.Git = cluster, git
 	go recorder.Run(context.Background(), 2*time.Second)

@@ -1,6 +1,7 @@
 package gitops
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -31,6 +32,9 @@ type fakeGitHub struct {
 	queried   []string
 	posted    map[string][]map[string]any
 	auth      string
+	// relation is how the branch's head relates to the target: ahead, unless set.
+	relation string
+	related  []string
 }
 
 func newFake() *fakeGitHub {
@@ -166,6 +170,13 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		write(map[string]any{"sha": sha, "tree": f.trees[sha]})
+	case strings.HasPrefix(p, "/compare/") && r.URL.RawQuery == "per_page=1&page=2":
+		f.related = append(f.related, strings.TrimPrefix(p, "/compare/"))
+		if f.relation == "unknown" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		write(map[string]any{"status": cmp.Or(f.relation, "ahead")})
 	case strings.HasPrefix(p, "/compare/"):
 		write(f.compare)
 	case strings.HasPrefix(p, "/contents/"):

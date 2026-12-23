@@ -57,6 +57,8 @@ type PullRequest struct {
 	Existing bool   `json:"existing"`
 	// Review says why someone should read the pull request before it is merged.
 	Review string `json:"-"`
+	// Unmerged says why RollBack left the pull request open.
+	Unmerged string `json:"-"`
 
 	body, title, message, head string
 }
@@ -68,7 +70,29 @@ type GitHub struct {
 	Client *http.Client
 	// MergeWait is the pause before a refused merge is tried again.
 	MergeWait time.Duration
+
+	allow func(app string) error
 }
+
+// New signs in as a GitHub App when there is one, else with a token. Without
+// either there is no GitHub.
+func New(api, token, appID, privateKey string) (*GitHub, error) {
+	switch {
+	case appID != "":
+		key, err := ParsePrivateKey(privateKey)
+		if err != nil {
+			return nil, fmt.Errorf("GITHUB_APP_PRIVATE_KEY: %w", err)
+		}
+		return &GitHub{API: api, Auth: &AppAuth{API: api, AppID: appID, Key: key}}, nil
+	case token != "":
+		return &GitHub{API: api, Token: token}, nil
+	}
+	return nil, nil
+}
+
+// BeforeWriting sets what is asked once a request holds and before anything is
+// written to the repository. Its error stops the request.
+func (g *GitHub) BeforeWriting(allow func(app string) error) { g.allow = allow }
 
 var repoPath = regexp.MustCompile(`^/repos/([^/]+)/([^/?]+)`)
 
@@ -89,6 +113,11 @@ func ParseRepo(repoURL string) (owner, repo string, ok bool) {
 		return "", "", false
 	}
 	return m[1], m[2], true
+}
+
+// Refused says whether err is about the request, not about GitHub failing.
+func Refused(err error) bool {
+	return errors.Is(err, ErrUnsupported) || errors.Is(err, ErrNoChange) || errors.Is(err, ErrExists) || errors.Is(err, ErrInvalid)
 }
 
 func Supported(src Source) error {
@@ -385,7 +414,7 @@ func (g *GitHub) OpenRollback(ctx context.Context, req Request) (*PullRequest, e
 	if err != nil {
 		return nil, err
 	}
-	oldDir, err := g.targetDir(ctx, repo, req, dir, base.branch, curDir)
+	oldDir, err := g.targetDir(ctx, repo, req, dir, base, curDir)
 	if err != nil {
 		return nil, err
 	}
@@ -398,6 +427,9 @@ func (g *GitHub) OpenRollback(ctx context.Context, req Request) (*PullRequest, e
 		return nil, err
 	}
 	entries := diffEntries(dir, oldFiles, curFiles)
+	if err := g.mayWrite(req.App); err != nil {
+		return nil, err
+	}
 
 	return g.publish(ctx, repo, base, entries, change{
 		branch:  branchPrefix + short(req.ToRevision),
@@ -443,7 +475,34 @@ func (g *GitHub) resolveBase(ctx context.Context, repo string, src Source) (base
 	return baseRef{branch: branch, head: ref.Object.SHA, tree: root}, nil
 }
 
-func (g *GitHub) targetDir(ctx context.Context, repo string, req Request, dir, base, curDir string) (string, error) {
+func (g *GitHub) mayWrite(app string) error {
+	if g.allow == nil {
+		return nil
+	}
+	return g.allow(app)
+}
+
+// onBranch refuses a commit the branch does not contain. GitHub also serves
+// commits of other branches, and those were never merged. The page past the
+// commits leaves out the list of files.
+func (g *GitHub) onBranch(ctx context.Context, repo, commit string, base baseRef) error {
+	var cmp struct {
+		Status string `json:"status"`
+	}
+	err := g.do(ctx, http.MethodGet, repo+"/compare/"+url.PathEscape(commit)+"..."+url.PathEscape(base.head)+"?per_page=1&page=2", nil, &cmp)
+	if err != nil && !isStatus(err, http.StatusNotFound) {
+		return err
+	}
+	if cmp.Status != "ahead" && cmp.Status != "identical" {
+		return fmt.Errorf("%w: %s is not a commit of %s", ErrInvalid, short(commit), base.branch)
+	}
+	return nil
+}
+
+func (g *GitHub) targetDir(ctx context.Context, repo string, req Request, dir string, base baseRef, curDir string) (string, error) {
+	if err := g.onBranch(ctx, repo, req.ToRevision, base); err != nil {
+		return "", err
+	}
 	root, err := g.commitTree(ctx, repo, req.ToRevision)
 	if err != nil {
 		return "", err
@@ -456,7 +515,7 @@ func (g *GitHub) targetDir(ctx context.Context, repo string, req Request, dir, b
 		return "", fmt.Errorf("%w: %s did not exist at %s", ErrNoChange, dir, short(req.ToRevision))
 	}
 	if oldDir == curDir {
-		return "", fmt.Errorf("%w: %s on %s already matches %s", ErrNoChange, dir, base, short(req.ToRevision))
+		return "", fmt.Errorf("%w: %s on %s already matches %s", ErrNoChange, dir, base.branch, short(req.ToRevision))
 	}
 	return oldDir, nil
 }

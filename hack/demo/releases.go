@@ -26,10 +26,14 @@ func demoPath(namespace string) string {
 
 // demoCurrent is what an app's testing folder in git was last changed by.
 var demoCurrent = map[string]string{
-	"apps/shop/testing": "5c1d7e9f0a2b63cc", "apps/forum/testing": "c419", "apps/docs/testing": "c394",
+	"apps/shop/testing": "5c1d7e9f0a2b63cc", "apps/forum/testing": "c419", "apps/docs/testing": "c394", "apps/tasks/testing": "c388",
 }
 
 const demoDocsRollback = "d2e3f4a5b6c7d8e9"
+
+// demoTasksCurrent is the only sync Argo CD still lists of tasks, whose earlier
+// release is recorded all the same.
+const demoTasksCurrent = "e8f9a0b1c2d3e4f5"
 
 // demoRecorder runs the real recorder for testing. Production's records are
 // seeded, as if the production clusterdeck had written them.
@@ -81,6 +85,10 @@ func demoRecorder(core kubernetes.Interface, cluster *kube.Client, now time.Time
 			Backup: snapshot("docs", 198), StartedAt: at(199), Events: []release.Event{{At: at(197), State: "applied", Actor: "argo"}, {At: at(150), State: "reverted", Actor: "demo", Detail: "rolled back by #394"}}},
 		{Env: "testing", App: "docs", Application: "docs-testing", Revision: demoDocsRollback, State: release.StateApplied, Merged: rollback(pr(394, "Roll back docs-testing", "demo", "", "", 150)),
 			StartedAt: at(149), Events: []release.Event{{At: at(148), State: "applied", Actor: "argo"}}},
+		{Env: "testing", App: "tasks", Application: "tasks-testing", Revision: "0b7f3c1d9e2a4586", State: release.StateApplied, Merged: pr(380, "chore(deps): tasks 0.9 → 1.0", "renovate", "0.9", "1.0", 1200),
+			Images: []string{"ghcr.io/example/tasks:1.0.0"}, StartedAt: at(1199), Events: []release.Event{{At: at(1198), State: "applied", Actor: "argo"}}},
+		{Env: "testing", App: "tasks", Application: "tasks-testing", Revision: demoTasksCurrent, State: release.StateApplied, Merged: pr(388, "chore(deps): tasks 1.0 → 1.1", "renovate", "1.0", "1.1", 1000),
+			Images: []string{"ghcr.io/example/tasks:1.1.0"}, StartedAt: at(999), Events: []release.Event{{At: at(998), State: "applied", Actor: "argo"}}},
 		{Env: "testing", App: "reports", Application: "reports-testing", Revision: "5d6e7f8091a2b3c4", State: release.StateRetrying, Retry: &release.Retry{Count: 3, Limit: 10}, Message: "one or more synchronization tasks completed unsuccessfully (retried 3 times)",
 			Merged: pr(415, "Move reports to the new queue", "demo", "", "", 14), StartedAt: at(13), Events: []release.Event{{At: at(3), State: "retrying", Actor: "argo", Detail: "attempt 3"}}},
 	} {
