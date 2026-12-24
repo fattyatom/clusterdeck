@@ -34,16 +34,17 @@ type fakeCluster struct {
 		ns, name, confirm, user string
 		params                  map[string]string
 	}
-	restarted  string
-	podRestart string
-	synced     string
-	rolledBack string
-	rollbackPR string
-	logQuery   kube.LogQuery
-	readErr    error
-	jobsErr    error
-	restoreErr error
-	forbidNS   string // actions in this namespace fail as the scoped kube client would
+	restarted     string
+	podRestart    string
+	synced        string
+	rolledBack    string
+	rollbackPR    string
+	logQuery      kube.LogQuery
+	readErr       error
+	jobsErr       error
+	restoreErr    error
+	templateError string
+	forbidNS      string // actions in this namespace fail as the scoped kube client would
 }
 
 func (f *fakeCluster) Overview(context.Context) (*kube.Overview, error) {
@@ -62,7 +63,7 @@ func (f *fakeCluster) RestoreTemplates(context.Context) ([]kube.RestoreTemplate,
 	if f.restoreErr != nil {
 		return nil, f.restoreErr
 	}
-	return []kube.RestoreTemplate{{Namespace: "shop", Name: "restore-db"}}, nil
+	return []kube.RestoreTemplate{{Namespace: "shop", Name: "restore-db", Error: f.templateError}}, nil
 }
 func (f *fakeCluster) PodLogs(_ context.Context, ns, pod string, q kube.LogQuery) (*kube.Logs, error) {
 	f.logQuery = q
@@ -550,6 +551,7 @@ func TestSignedOutPageStylesUnderCSP(t *testing.T) {
 }
 
 type fakeReleases struct {
+	offers map[string]release.Offer
 	asked  []string
 	rolled string
 	during func(context.Context)
@@ -569,7 +571,7 @@ func (f *fakeReleases) Rollback(ctx context.Context, id string, req release.Roll
 
 func (f *fakeReleases) Releases(applications []string) release.List {
 	f.asked = applications
-	return release.List{Env: "testing", Releases: []release.Shown{{Release: release.Release{ID: "testing-shop-abc1234"}}}, Notices: []string{}}
+	return release.List{Env: "testing", Releases: []release.Shown{{Release: release.Release{ID: "testing-shop-abc1234"}}}, Notices: []string{}, Offers: f.offers}
 }
 func (f *fakeReleases) Activity(context.Context) release.Activity {
 	return release.Activity{List: release.List{Env: "testing", Notices: []string{"careful"}}, Queued: []release.Row{{PR: 7}}}

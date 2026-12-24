@@ -1,6 +1,5 @@
 <script>
   import { api } from "../lib/api.js";
-  import { canAct } from "../lib/catalog.js";
   import { fmtAgo } from "../lib/format.js";
   import { autoText, changeText, offerText, releasesPath, revisionLabel, signalIcon } from "../lib/releases.js";
   import RollbackDialog from "./RollbackDialog.svelte";
@@ -75,7 +74,7 @@
                   </div>
                   {#if r.checkText}<div class="small {r.status.tone}">{r.checkText}</div>{/if}
                   {#if r.message}<div class="small {r.status.tone}">{r.message}</div>{/if}
-                  {#if offer && canAct(config, offer.namespace)}
+                  {#if offer?.canAct}
                     <button class="danger" onclick={() => (asking = { open: true, id: r.id })}>{offerText(offer)}</button>
                   {/if}
                 </li>

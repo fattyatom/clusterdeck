@@ -404,6 +404,9 @@ func TestOffersNameOnlyWhatCanBeDone(t *testing.T) {
 	if got := offers(); len(got) != 1 || got[currentID] != (Offer{Kind: PlanRollback, To: rev2, Namespace: "shop-testing"}) {
 		t.Fatalf("offers = %+v", got)
 	}
+	if offers()[currentID].CanAct {
+		t.Error("the recorder does not know who asks, so it must not say that they may act")
+	}
 	if got := x.Releases([]string{"other"}).Offers; got == nil || len(got) != 0 {
 		t.Fatalf("another app: %+v", got)
 	}

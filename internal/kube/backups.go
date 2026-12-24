@@ -57,6 +57,8 @@ type ScheduledJob struct {
 	Status      platform.Status `json:"status"`
 	Health      string          `json:"-"`
 	Recent      []JobRun        `json:"recent"`
+	// CanAct says that the user asking may act on it. The server sets it for each request.
+	CanAct bool `json:"canAct"`
 }
 
 func (c *Client) ScheduledJobs(ctx context.Context) ([]ScheduledJob, error) {

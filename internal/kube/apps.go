@@ -60,6 +60,8 @@ type App struct {
 	Restarts  int32        `json:"restarts"`
 	Workloads []Workload   `json:"workloads"`
 	Argo      []ArgoStatus `json:"argo"`
+	// CanAct says that the user asking may act on it. The server sets it for each request.
+	CanAct bool `json:"canAct"`
 }
 
 type workloadSource struct {

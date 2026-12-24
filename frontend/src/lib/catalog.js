@@ -15,14 +15,6 @@ export function filterGroups(groups, query) {
   return groups.filter((g) => g.apps.some((a) => matchesApp(a, query)));
 }
 
-// canAct says whether actions may run in a namespace: they must be on for the
-// user, and the namespace must be in the install's list (an empty list is all).
-export function canAct(config, namespace) {
-  if (!config?.actionsEnabled) return false;
-  const scope = config.actionNamespaces ?? [];
-  return !scope.length || scope.includes(namespace);
-}
-
 export function plural(n, word) {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
@@ -45,9 +37,9 @@ export function envSwitchHref(env, selectedKey) {
   return appsHref(env.id, selectedKey && env.groups.some((g) => g.key === selectedKey) ? selectedKey : "");
 }
 
-export function restartTargets(config, group) {
+export function restartTargets(group) {
   return group.apps.flatMap((a) =>
-    canAct(config, a.namespace)
+    a.canAct
       ? a.workloads.map((w) => {
           const kind = w.kind.toLowerCase();
           return { namespace: a.namespace, kind, name: w.name, label: `${kind}/${w.name}`, path: `/api/workloads/${a.namespace}/${kind}/${w.name}/restart` };

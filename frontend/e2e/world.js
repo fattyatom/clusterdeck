@@ -8,7 +8,7 @@
 // way the UI does (env ids, short revisions). What the page shows is asserted
 // against the raw API data.
 import { expect } from "@playwright/test";
-import { canAct, envLabel, pickEnv } from "../src/lib/catalog.js";
+import { envLabel, pickEnv } from "../src/lib/catalog.js";
 
 export const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -24,7 +24,8 @@ export async function loadWorld(request) {
   const catalog = environments.map((env) => ({ ...env, label: envLabel(env.id) }));
   const groups = catalog.flatMap((env) => env.groups.map((group) => ({ env, group })));
   const apps = groups.flatMap(({ group }) => group.apps);
-  const allowed = (ns) => canAct(config, ns);
+  // Worked out here from the settings, not read from what the server allows.
+  const allowed = (ns) => config.actionsEnabled && (!config.actionNamespaces.length || config.actionNamespaces.includes(ns));
 
   return {
     config,

@@ -30,6 +30,8 @@ type Group struct {
 	Pods      int           `json:"pods"`
 	Argo      []ArgoStatus  `json:"argo"`
 	Apps      []App         `json:"apps"`
+	// CanAct says that the user asking may act on one of its apps or more.
+	CanAct bool `json:"canAct"`
 	// Backup is the worst state of its jobs, or nil without any.
 	Backup        *platform.Status `json:"backup"`
 	BackupProblem bool             `json:"backupProblem"`
@@ -99,6 +101,7 @@ func group(key string, apps []App, jobs []ScheduledJob, templates []RestoreTempl
 		if !a.Healthy {
 			g.Unhealthy++
 		}
+		g.CanAct = g.CanAct || a.CanAct
 		g.Restarts += a.Restarts
 		for _, w := range a.Workloads {
 			g.Ready, g.Desired, g.Pods = g.Ready+w.Ready, g.Desired+w.Desired, g.Pods+len(w.Pods)

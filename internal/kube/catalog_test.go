@@ -73,6 +73,17 @@ func TestCatalogAddsUpAnApplication(t *testing.T) {
 	}
 }
 
+func TestAnApplicationCanBeActedOnWhenOneOfItsAppsCan(t *testing.T) {
+	web, worker := placed("production", "shop", "shop", "web"), placed("production", "shop", "shop-jobs", "worker")
+	if g := Catalog([]App{web, worker}, nil, nil)[0].Groups[0]; g.CanAct {
+		t.Error("none of its apps can be acted on, but the application says yes")
+	}
+	web.CanAct = true
+	if g := Catalog([]App{web, worker}, nil, nil)[0].Groups[0]; !g.CanAct {
+		t.Error("one of its apps can be acted on, but the application says no")
+	}
+}
+
 func TestCatalogShowsTheWorstBackup(t *testing.T) {
 	for name, tc := range map[string]struct {
 		states  []string

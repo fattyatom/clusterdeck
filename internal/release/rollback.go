@@ -57,6 +57,8 @@ type Offer struct {
 	Kind      string `json:"kind"`
 	To        string `json:"to"`
 	Namespace string `json:"namespace"`
+	// CanAct says that the user asking may act on it. The server sets it for each request.
+	CanAct bool `json:"canAct"`
 }
 
 // RollbackRequest repeats what the person saw, so a plan that has changed

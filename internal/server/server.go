@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -274,11 +275,42 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
+// mayAct says where the user asking may act, so that the pages offer nothing
+// that would be refused. Each action still checks for itself.
+func (s *Server) mayAct(r *http.Request) func(namespace string) bool {
+	on := s.actionsOn(userFrom(r))
+	return func(namespace string) bool {
+		return on && (len(s.opts.ActionNamespaces) == 0 || slices.Contains(s.opts.ActionNamespaces, namespace))
+	}
+}
+
+func (s *Server) actionsOn(user string) bool {
+	return s.opts.ActionsEnabled && user != anonymous && !s.isViewOnly(user)
+}
+
+func (s *Server) jobs(r *http.Request) ([]kube.ScheduledJob, error) {
+	jobs, err := s.cluster.ScheduledJobs(r.Context())
+	may := s.mayAct(r)
+	for i := range jobs {
+		jobs[i].CanAct = may(jobs[i].Namespace)
+	}
+	return jobs, err
+}
+
+func (s *Server) templates(r *http.Request) ([]kube.RestoreTemplate, error) {
+	templates, err := s.cluster.RestoreTemplates(r.Context())
+	may := s.mayAct(r)
+	for i := range templates {
+		templates[i].CanAct = templates[i].Error == "" && may(templates[i].Namespace)
+	}
+	return templates, err
+}
+
 func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) error {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"clusterName":      s.opts.ClusterName,
 		"user":             userFrom(r),
-		"actionsEnabled":   s.opts.ActionsEnabled && userFrom(r) != anonymous && !s.isViewOnly(userFrom(r)),
+		"actionsEnabled":   s.actionsOn(userFrom(r)),
 		"actionNamespaces": s.actionNamespaces(),
 		"metricsProvider":  s.metrics.Name(),
 		"autoRollback":     s.opts.AutoRollback,
@@ -326,8 +358,12 @@ func (s *Server) handleApps(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	jobs, jobsErr := s.cluster.ScheduledJobs(r.Context())
-	templates, templatesErr := s.cluster.RestoreTemplates(r.Context())
+	may := s.mayAct(r)
+	for i := range apps {
+		apps[i].CanAct = may(apps[i].Namespace)
+	}
+	jobs, jobsErr := s.jobs(r)
+	templates, templatesErr := s.templates(r)
 	out := appList{Environments: kube.Catalog(apps, jobs, templates)}
 	if err := cmp.Or(jobsErr, templatesErr); err != nil {
 		s.opts.Logger.Error("backups unavailable", "path", r.URL.Path, "error", err.Error())
@@ -338,7 +374,7 @@ func (s *Server) handleApps(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) error {
-	jobs, err := s.cluster.ScheduledJobs(r.Context())
+	jobs, err := s.jobs(r)
 	if err != nil {
 		return err
 	}
@@ -347,7 +383,7 @@ func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) handleRestores(w http.ResponseWriter, r *http.Request) error {
-	templates, err := s.cluster.RestoreTemplates(r.Context())
+	templates, err := s.templates(r)
 	if err != nil {
 		return err
 	}
@@ -580,7 +616,13 @@ func (s *Server) handleReleases(w http.ResponseWriter, r *http.Request) error {
 	if len(applications) == 0 {
 		return errors.Join(kube.ErrInvalid, errors.New("name at least one application"))
 	}
-	writeJSON(w, http.StatusOK, s.opts.Releases.Releases(applications))
+	list := s.opts.Releases.Releases(applications)
+	may := s.mayAct(r)
+	for id, offer := range list.Offers {
+		offer.CanAct = may(offer.Namespace)
+		list.Offers[id] = offer
+	}
+	writeJSON(w, http.StatusOK, list)
 	return nil
 }
 
