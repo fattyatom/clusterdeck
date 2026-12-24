@@ -84,7 +84,8 @@ func TestSettingsReachTheService(t *testing.T) {
 	addr := l.Addr().String()
 	l.Close()
 	env := settings(t, api.URL)
-	env["LISTEN_ADDR"], env["GITHUB_API_URL"], env["ROLLBACK_AUTO_APPS"] = addr, hub.URL, "docker/testing-shop"
+	env["LISTEN_ADDR"], env["GITHUB_API_URL"], env["ROLLBACK_AUTO_APPS"] = addr, hub.URL, "docker/testing-shop,docker/testing-wiki"
+	env["DOCO_CD_ROLLBACK_STACKS"] = "testing-shop,testing-blog"
 	for k, v := range env {
 		t.Setenv(k, v)
 	}
@@ -137,7 +138,7 @@ func TestSettingsReachTheService(t *testing.T) {
 		t.Errorf("GitHub was asked %v, want acme/infra read with the token first", github)
 	}
 
-	for name, want := range map[string]int{"testing-shop": 502, "testing-blog": 422} {
+	for name, want := range map[string]int{"testing-shop": 502, "testing-blog": 422, "testing-wiki": 422} {
 		body := fmt.Sprintf(`{"stack":%q,"from":"3333333","to":"2222222","auto":true,"merge":true}`, name)
 		req, _ := http.NewRequest("POST", "http://"+addr+"/v1/rollbacks", strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer clusterdeck")

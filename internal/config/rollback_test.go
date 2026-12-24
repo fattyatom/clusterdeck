@@ -37,7 +37,7 @@ func TestRollbackServiceDefaults(t *testing.T) {
 func TestRollbackServiceSettings(t *testing.T) {
 	c, err := RollbackServiceFromEnv(env(serviceWith(map[string]string{
 		"LISTEN_ADDR": ":9090", "KUBECONFIG": "/k", "GITHUB_TOKEN": "", "GITHUB_API_URL": "https://git.example.com/api/v3", "GITHUB_APP_ID": "1", "GITHUB_APP_PRIVATE_KEY": "k",
-		"DOCO_CD_DEPLOY_CONFIG": "hosts/.doco-cd.testing.yml", "ROLLBACK_BRANCH": "live", "ROLLBACK_AUDIENCE": "a", "ARGOCD_NAMESPACE": "gitops", "ROLLBACK_AUTO_APPS": "shop-testing, docker/testing-wiki", "ROLLBACK_APP_INTERVAL": "0s", "ROLLBACK_HOURLY_LIMIT": "1",
+		"DOCO_CD_DEPLOY_CONFIG": "hosts/.doco-cd.testing.yml", "DOCO_CD_ROLLBACK_STACKS": "testing-wiki, testing-shop", "ROLLBACK_BRANCH": "live", "ROLLBACK_AUDIENCE": "a", "ARGOCD_NAMESPACE": "gitops", "ROLLBACK_AUTO_APPS": "shop-testing, docker/testing-wiki", "ROLLBACK_APP_INTERVAL": "0s", "ROLLBACK_HOURLY_LIMIT": "1",
 	})))
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +45,7 @@ func TestRollbackServiceSettings(t *testing.T) {
 	want := &RollbackService{
 		ListenAddr: ":9090", Kubeconfig: "/k", GitHubAPIURL: "https://git.example.com/api/v3", GitHubAppID: "1", GitHubAppPrivateKey: "k", Repo: "acme/infra", Branch: "live",
 		Namespaces: []string{"shop-testing", "photos-testing"}, Caller: "system:serviceaccount:clusterdeck:clusterdeck", Audience: "a", DocoCDDeployConfig: "hosts/.doco-cd.testing.yml", ArgoNamespace: "gitops", HourlyLimit: 1,
-		AutoApps: []string{"shop-testing", "docker/testing-wiki"},
+		RollbackStacks: []string{"testing-wiki", "testing-shop"}, AutoApps: []string{"shop-testing", "docker/testing-wiki"},
 	}
 	if !reflect.DeepEqual(c, want) {
 		t.Fatalf("got  %+v\nwant %+v", c, want)
@@ -59,6 +59,7 @@ func TestRollbackServiceDoesNotStartHalfConfigured(t *testing.T) {
 		"a URL":                           {"ROLLBACK_REPO", "https://github.com/acme/infra", "ROLLBACK_REPO"},
 		"no namespaces":                   {"ROLLBACK_NAMESPACES", " , ", "ROLLBACK_NAMESPACES"},
 		"a deployment file elsewhere":     {"DOCO_CD_DEPLOY_CONFIG", "../x.yml", "DOCO_CD_DEPLOY_CONFIG"},
+		"a stack that is a path":          {"DOCO_CD_ROLLBACK_STACKS", "apps/shop", "DOCO_CD_ROLLBACK_STACKS"},
 		"an automatic app that is a path": {"ROLLBACK_AUTO_APPS", "apps/shop", "ROLLBACK_AUTO_APPS"},
 		"an automatic stack, but no file": {"ROLLBACK_AUTO_APPS", "docker/testing-shop", "DOCO_CD_DEPLOY_CONFIG"},
 		"no caller":                       {"ROLLBACK_CALLER", "", "ROLLBACK_CALLER"},

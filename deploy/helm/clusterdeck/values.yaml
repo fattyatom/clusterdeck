@@ -72,6 +72,7 @@ docker:
   existingSecret: ""
   secretKey: api-key
   deployConfig: "" # doco-cd's deployment file in releases.repo; its stacks can be rolled back
+  rollbackStacks: [] # only these; empty is every stack in the file
 
 metrics:
   provider: none

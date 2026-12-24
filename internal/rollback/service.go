@@ -38,6 +38,8 @@ type Rules struct {
 	// StackConfig is the deployment file of doco-cd whose stacks may be rolled
 	// back. Without one no stack is.
 	StackConfig string
+	// Stacks are the only ones of that file that may be rolled back; none means all.
+	Stacks []string
 	// AutoApps are what may be rolled back without a person: applications by
 	// name, stacks as gitops.StackApp names them. Without any, nothing is.
 	AutoApps []string
@@ -154,6 +156,9 @@ func (s *Service) rollBack(ctx context.Context, req Request) (*gitops.PullReques
 func (s *Service) rollBackStack(ctx context.Context, req Request) (*gitops.PullRequest, error) {
 	if s.rules.StackConfig == "" {
 		return nil, refuse("the rollback service is not set up for stacks of doco-cd")
+	}
+	if len(s.rules.Stacks) > 0 && !slices.Contains(s.rules.Stacks, req.Stack) {
+		return nil, refuse("the rollback service may not roll back the stack %q", req.Stack)
 	}
 	pr, err := s.git.RollBackStack(ctx, gitops.StackRequest{
 		Stacks: gitops.Stacks{RepoURL: "https://github.com/" + s.rules.Repo, Branch: s.rules.Branch, Config: s.rules.StackConfig},
