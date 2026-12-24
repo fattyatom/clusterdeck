@@ -16,6 +16,17 @@
   let nodesEl = $state();
   const pick = (p) => filterBy({ phase: phase === p ? "" : p });
   const pods = $derived(phase ? ov.pods.filter((p) => p.phase === phase) : []);
+  const podHead = [
+    { title: "Pod", by: (p) => `${p.namespace}/${p.name}` },
+    { title: "Node", by: (p) => p.node },
+    { title: "Restarts", by: (p) => p.restarts },
+  ];
+  const warningHead = [
+    { title: "When", by: (e) => e.time },
+    { title: "Object", by: (e) => `${e.namespace}/${e.object}` },
+    { title: "Reason", by: (e) => e.reason },
+    "Message",
+  ];
 </script>
 
 {#if page.error}<p class="err">{page.error}</p>{/if}
@@ -34,10 +45,10 @@
   {#if phase}
     <h2 class="with-controls">{phase} pods ({pods.length}) <button class="small" onclick={() => filterBy({ phase: "" })}>Clear</button></h2>
     {#if pods.length}
-      <DataTable head={["Pod", "Node", "Restarts"]}>
-        {#each pods as p (p.namespace + "/" + p.name)}
+      <DataTable name="pods" head={podHead} rows={pods}>
+        {#snippet children(rows)}{#each rows as p (p.namespace + "/" + p.name)}
           <tr><td class="mono">{p.namespace}/{p.name}</td><td>{p.node || "–"}</td><td>{p.restarts}</td></tr>
-        {/each}
+        {/each}{/snippet}
       </DataTable>
     {:else}<p class="muted">No {phase.toLowerCase()} pods.</p>{/if}
   {/if}
@@ -60,10 +71,10 @@
 
   <h2>Recent warnings</h2>
   {#if ov.warnings.length}
-    <DataTable head={["When", "Object", "Reason", "Message"]}>
-      {#each ov.warnings as e}
+    <DataTable name="warnings" head={warningHead} rows={ov.warnings}>
+      {#snippet children(rows)}{#each rows as e}
         <tr><td>{fmtAgo(e.time)}</td><td class="mono">{e.namespace}/{e.object}</td><td>{e.reason}</td><td>{e.message}</td></tr>
-      {/each}
+      {/each}{/snippet}
     </DataTable>
   {:else}<p class="muted">No warning events.</p>{/if}
 {/if}

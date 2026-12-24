@@ -193,9 +193,9 @@ test.describe("app actions", () => {
 
   test("Run now on a backup asks, then starts the job", async ({ page, world }) => {
     const j = actionable(world).group.jobs[0];
-    await page.getByRole("row", { name: new RegExp(`^${esc(j.name)}\\b`) }).getByRole("button", { name: "Run now" }).click();
+    await page.getByRole("row", { name: new RegExp(`^${esc(j.namespace)}/${esc(j.name)}\\b`) }).getByRole("button", { name: "Run now" }).click();
     const req = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith(`/api/cronjobs/${j.namespace}/${j.name}/run`));
-    await answer(page, { title: "Run backup now", text: `Run ${j.namespace}/${j.name} now?`, button: "Run now" });
+    await answer(page, { title: "Run now", text: `Run ${j.namespace}/${j.name} now?`, button: "Run now" });
     const res = await (await req).response();
     expect(res.status()).toBe(200);
     await expect(dialog(page, "Run now")).toContainText((await res.json()).result);

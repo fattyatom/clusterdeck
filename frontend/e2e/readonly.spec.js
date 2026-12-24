@@ -5,7 +5,8 @@
 import { test, expect, need } from "./fixtures.js";
 import { appsHref } from "../src/lib/format.js";
 
-const ACTION_BUTTONS = /^(Deploy|Restart|Rolling restart|Run now|Restore…|Roll back|Restore data|Open rollback PR|Rollback PR)/;
+// "Restarts" is the column that sorts, not an action.
+const ACTION_BUTTONS = /^(Deploy|Restart(?!s$)|Rolling restart|Run now|Restore…|Roll back|Restore data|Open rollback PR|Rollback PR)/;
 
 test("actions are off for this user", async ({ world }) => {
   expect(world.config.actionsEnabled).toBe(false);
@@ -57,7 +58,7 @@ test("Docker shows its apps and offers no action", async ({ page, world }) => {
   const a = need(apps, (a) => rollbacks.includes(a.stack), "a Docker app that could be rolled back");
   await page.goto("/#docker");
   await expect(page.getByRole("row", { name: a.stack, exact: true })).toBeVisible();
-  await expect(page.locator("main").getByRole("button")).toHaveCount(0);
+  await expect(page.locator("main button:not(th button)"), "only the columns that sort are buttons").toHaveCount(0);
 });
 
 test("the API refuses every kind of action", async ({ request, world }) => {
