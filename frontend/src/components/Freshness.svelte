@@ -1,10 +1,9 @@
 <script>
-  import { fmtAgo } from "../lib/format.js";
+  import { freshness } from "../lib/freshness.js";
   import { polls } from "../lib/poll.svelte.js";
 
   let now = $state(Date.now());
-  const at = $derived(polls.length ? Math.min(...polls.map((p) => p.at)) : 0);
-  const failed = $derived(polls.some((p) => p.error));
+  const fresh = $derived(freshness(polls, now));
 
   $effect(() => {
     const timer = setInterval(() => (now = Date.now()), 1000);
@@ -12,6 +11,4 @@
   });
 </script>
 
-{#if at}
-  <div class="fresh" class:warn={failed}>{failed ? "not refreshing · " : ""}updated {fmtAgo(at, Math.max(now, at))}</div>
-{/if}
+{#if fresh}<div class="fresh" class:warn={fresh.stale}>{fresh.text}</div>{/if}
