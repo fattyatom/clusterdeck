@@ -1,9 +1,11 @@
 <script>
   import { api } from "../lib/api.js";
-  import { address, filterBy } from "../lib/address.svelte.js";
+  import { address } from "../lib/address.svelte.js";
   import { poll } from "../lib/poll.svelte.js";
-  import { filterTasks, inTrouble } from "../lib/tasks.js";
+  import { filterItems } from "../lib/filter.js";
+  import { taskText } from "../lib/tasks.js";
   import DataTable from "../components/DataTable.svelte";
+  import FilterBar from "../components/FilterBar.svelte";
   import RestoreDialog from "../components/RestoreDialog.svelte";
   import TaskTable from "../components/TaskTable.svelte";
 
@@ -15,9 +17,7 @@
     return { tasks, notices, templates };
   }, { every: 30000 });
   const tasks = $derived(page.data?.tasks);
-  const q = $derived(address.query.q ?? "");
-  const trouble = $derived(address.query.state === "trouble");
-  const shown = $derived(filterTasks(tasks ?? [], address.query));
+  const shown = $derived(filterItems(tasks ?? [], address.query, taskText));
   const templates = $derived(page.data?.templates);
   const error = $derived(page.error);
 
@@ -34,10 +34,7 @@
   <h2>Tasks</h2>
   {#each page.data.notices as n}<div class="callout warn small">{n}</div>{/each}
   {#if tasks.length}
-    <div class="filter">
-      <input type="search" placeholder="Filter tasks…" aria-label="Filter tasks" value={q} oninput={(e) => filterBy({ q: e.currentTarget.value }, { typing: true })} />
-      <span class="segmented"><button class:on={trouble} aria-pressed={trouble} onclick={() => filterBy({ state: trouble ? "" : "trouble" })}>In trouble ({tasks.filter(inTrouble).length})</button></span>
-    </div>
+    <FilterBar label="Filter tasks" items={tasks} />
     {#if shown.length}<TaskTable tasks={shown} reload={page.reload} />
     {:else}<p class="muted">No task matches the filter.</p>{/if}
   {:else}

@@ -27,6 +27,7 @@ import (
 
 type Docker interface {
 	Report(ctx context.Context) (*doco.Report, error)
+	Apps(ctx context.Context) ([]doco.App, error)
 	Jobs(ctx context.Context) ([]doco.Job, error)
 }
 
@@ -116,6 +117,7 @@ func New(cluster Provider, provider metrics.Provider, opts Options) *Server {
 	s.mux.Handle("GET /api/config", s.read(s.handleConfig))
 	s.mux.Handle("GET /api/overview", s.read(s.handleOverview))
 	s.mux.Handle("GET /api/apps", s.read(s.handleApps))
+	s.mux.Handle("GET /api/containers", s.read(s.handleContainers))
 	s.mux.Handle("GET /api/tasks", s.read(s.handleTasks))
 	s.mux.Handle("GET /api/restores", s.read(s.handleRestores))
 	s.mux.Handle("GET /api/metrics/{panel}", s.read(s.handleMetrics))
@@ -347,7 +349,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) error {
 	if apps, err := s.cluster.Apps(r.Context()); err == nil {
 		ov.SetOwners(apps)
 	} else {
-		s.opts.Logger.Error("overview without the apps of its pods", "path", r.URL.Path, "error", err.Error())
+		s.opts.Logger.Error("overview without the apps of its warnings", "path", r.URL.Path, "error", err.Error())
 	}
 	writeJSON(w, http.StatusOK, ov)
 	return nil

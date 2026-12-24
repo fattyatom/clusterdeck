@@ -10,6 +10,7 @@
   import Apps from "./views/Apps.svelte";
   import AppReleases from "./views/AppReleases.svelte";
   import Activity from "./views/Activity.svelte";
+  import Containers from "./views/Containers.svelte";
   import Tasks from "./views/Tasks.svelte";
   import Docker from "./views/Docker.svelte";
   import Load from "./views/Load.svelte";
@@ -29,6 +30,7 @@
   const tabs = $derived([
     ["overview", "Overview"],
     ["apps", "Apps"],
+    ["containers", "Containers"],
     ["activity", "Activity"],
     ...(config?.docker ? [["docker", "Docker"]] : []),
     ["tasks", "Tasks"],
@@ -63,6 +65,7 @@
     {#if route.view === "overview"}<Overview />
     {:else if route.view === "apps"}<Apps {config} env={route.env} group={route.group} />
     {:else if route.view === "app" || route.view === "releases"}{#key JSON.stringify(route)}<AppReleases {config} target={route} />{/key}
+    {:else if route.view === "containers"}<Containers {config} />
     {:else if route.view === "activity"}<Activity {config} />
     {:else if route.view === "docker"}<Docker {config} />
     {:else if route.view === "tasks"}<Tasks />

@@ -11,6 +11,12 @@ test("a cluster without workloads says so", async ({ page }) => {
   await expect(page.getByText("No workloads found.")).toBeVisible();
 });
 
+test("no containers at all says so", async ({ page }) => {
+  await reply(page, "/api/containers", { containers: [], notices: [] });
+  await page.goto("/#containers");
+  await expect(page.getByText("No containers found.")).toBeVisible();
+});
+
 test("Tasks without jobs or templates says how to add them", async ({ page }) => {
   await reply(page, "/api/tasks", { tasks: [], notices: [] });
   await reply(page, "/api/restores", []);

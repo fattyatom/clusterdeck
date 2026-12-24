@@ -176,6 +176,30 @@ func (c *Client) Apps(ctx context.Context) ([]App, error) {
 	return out, nil
 }
 
+// Pod is a pod on its own, also one that belongs to no app.
+type Pod struct {
+	PodInfo
+	Namespace string
+	Images    []string
+}
+
+// Pods lists every pod of the cluster.
+func (c *Client) Pods(ctx context.Context) ([]Pod, error) {
+	list, err := c.Core.CoreV1().Pods("").List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("list pods: %w", err)
+	}
+	out := make([]Pod, 0, len(list.Items))
+	for _, p := range list.Items {
+		pod := Pod{PodInfo: podInfo(p), Namespace: p.Namespace}
+		for _, ctr := range p.Spec.Containers {
+			pod.Images = append(pod.Images, ctr.Image)
+		}
+		out = append(out, pod)
+	}
+	return out, nil
+}
+
 const terminating = "Terminating"
 
 func podInfo(p corev1.Pod) PodInfo {

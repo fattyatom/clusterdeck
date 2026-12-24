@@ -11,6 +11,7 @@ test.beforeEach(({ allowApiErrors }) => allowApiErrors());
 for (const [name, hash, api, blank] of [
   ["Overview", "#overview", "/api/overview", "No warning events."],
   ["Apps", "#apps", "/api/apps", "No workloads found."],
+  ["Containers", "#containers", "/api/containers", "No containers found."],
   ["Activity", "#activity", "/api/activity", "Nothing has moved in the last day"],
   ["Docker", "#docker", "/api/docker", "doco-cd manages no apps."],
   ["Tasks, when jobs fail,", "#tasks", "/api/tasks", "No CronJobs carry"],

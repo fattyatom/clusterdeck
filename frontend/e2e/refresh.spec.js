@@ -22,6 +22,7 @@ async function setHidden(page, hidden) {
 for (const [name, hash, path, every] of [
   ["Overview", "#overview", "/api/overview", 10_000],
   ["Apps", "#apps", "/api/apps", 10_000],
+  ["Containers", "#containers", "/api/containers", 10_000],
   ["Activity", "#activity", "/api/activity", 10_000],
   ["Docker", "#docker", "/api/docker", 30_000],
   ["Tasks", "#tasks", "/api/tasks", 30_000],

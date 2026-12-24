@@ -11,13 +11,14 @@ test("the header shows the cluster and the signed-in user", async ({ page, world
 const tabs = (world) => [
   ["Overview", "#overview", "Cluster"],
   ["Apps", "#apps", new RegExp(`^${world.defaultEnv.label}`)],
+  ["Containers", "#containers", /^Containers/],
   ["Activity", "#activity", "Activity"],
   ["Docker", "#docker", "Docker apps"],
   ["Tasks", "#tasks", "Tasks"],
   ["Load", "#load", `Load · ${world.config.metricsProvider}`],
 ];
 
-for (const name of ["Overview", "Apps", "Activity", "Docker", "Tasks", "Load"]) {
+for (const name of ["Overview", "Apps", "Containers", "Activity", "Docker", "Tasks", "Load"]) {
   test(`the ${name} tab opens its view and marks itself current`, async ({ page, world }) => {
     const [, hash, heading] = tabs(world).find(([n]) => n === name);
     await page.goto("/");

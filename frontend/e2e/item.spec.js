@@ -3,7 +3,7 @@
 import { test, expect, need, esc } from "./fixtures.js";
 import { appsHref } from "../src/lib/format.js";
 
-const running = (world) => need(world.overview.pods, (p) => p.phase === "Running" && p.owner, "a running pod of an app");
+const running = (world) => need(world.containers, (p) => p.phase === "Running" && p.owner, "a running pod of an app");
 const podLink = (page, p) => page.getByRole("link", { name: `${p.namespace}/${p.name}`, exact: true });
 const card = (page) => page.getByRole("tooltip");
 
@@ -11,14 +11,14 @@ test("a pod opens its app, and hovering it shows how the app is doing", async ({
   const p = running(world);
   const { group } = need(world.groups, ({ env, group }) => env.id === p.owner.env && group.key === p.owner.group, "the app of the pod");
   expect(group.apps.flatMap((a) => a.workloads.flatMap((w) => w.pods.map((x) => x.name)))).toContain(p.name);
-  await page.goto(`/#overview?phase=Running`);
+  await page.goto("/#containers?phase=Running");
   await expect(podLink(page, p)).toBeVisible();
   await expect(card(page)).toHaveCount(0);
   await podLink(page, p).hover();
   await expect(card(page)).toContainText(new RegExp(`^${esc(group.key)}.*${group.status.text}.*${group.ready}/${group.desired} pods ready · ${group.restarts} restart`));
   await card(page).hover();
   await expect(card(page), "the pointer can move onto the card").toBeVisible();
-  await page.getByRole("heading", { name: "Nodes" }).hover();
+  await page.getByRole("heading", { name: /^Containers/ }).hover();
   await expect(card(page)).toHaveCount(0);
   await podLink(page, p).click();
   await expect(page).toHaveURL(new RegExp(`${esc(appsHref(p.owner.env, p.owner.group))}$`));
@@ -26,7 +26,7 @@ test("a pod opens its app, and hovering it shows how the app is doing", async ({
 });
 
 test("the keyboard shows the card too, and Escape puts it away", async ({ page, world }) => {
-  await page.goto("/#overview?phase=Running");
+  await page.goto("/#containers?phase=Running");
   await podLink(page, running(world)).focus();
   await expect(card(page)).toBeVisible();
   await page.keyboard.press("Escape");

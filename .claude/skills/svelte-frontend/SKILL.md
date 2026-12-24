@@ -14,14 +14,14 @@ skill) and unit tests for the logic behind it (here).
   `#apps/<env>/<app>`, `#releases/<application>`, `#rollouts/<ns>/<app>`, `#overview`, …), the shared
   result and confirm dialogs.
 - `src/views/*.svelte`: one per tab (`Overview`, `Apps` with its env sidebar,
-  `Activity`, `Docker`, `Tasks`, `Load`), plus `AppPage` (one app: deploy, containers,
+  `Containers`, `Activity`, `Docker`, `Tasks`, `Load`), plus `AppPage` (one app: deploy, containers,
   backups) and `AppReleases` (releases, rollout history and rollback).
 - `src/components/*.svelte`:
   - shared by several pages: `Modal` (native `<dialog>`), `ActionDialog` (every
-    dialog that changes something), `DataTable`, `TaskTable`, `ItemLink` (the name
+    dialog that changes something), `DataTable`, `TaskTable`, `ContainerTable`, `FilterBar`, `ItemLink` (the name
     of something that belongs to an app, with its status card), `Badge`, `Output` (an action's
     answer, with links), `RestoreDialog`
-  - for one page: `Chart` (Load), `UsageBar` (Overview), `LogViewer` (AppPage),
+  - for one page: `Chart` (Load), `UsageBar` (Overview), `LogViewer` (ContainerTable),
     `Releases`, `Rollout` and `RollbackDialog` (AppReleases), `StackRollbackDialog` (Docker)
 - `src/lib/*.js`: all logic, each with a `*.test.js` beside it.
   - `api.js`: `api(path)` and `post(path, body)`. They always send

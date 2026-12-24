@@ -472,3 +472,23 @@ func TestOverviewPropagatesAPIErrors(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestPodsListsThoseOfNoAppToo(t *testing.T) {
+	pod := func(ns, name string, phase corev1.PodPhase) *corev1.Pod {
+		return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name}, Status: corev1.PodStatus{Phase: phase},
+			Spec: corev1.PodSpec{NodeName: "n1", Containers: []corev1.Container{{Name: "main", Image: "example/main:1"}, {Name: "side", Image: "example/side:2"}}}}
+	}
+	c, cs := newClient(t, nil, pod("shop", "web-1", corev1.PodRunning), pod("blog", "backup-1", corev1.PodSucceeded))
+	pods, err := c.Pods(context.Background())
+	if err != nil || len(pods) != 2 {
+		t.Fatalf("pods = %+v (%v)", pods, err)
+	}
+	b := pods[0]
+	if b.Namespace != "blog" || b.Name != "backup-1" || b.Status.Text != "Completed" || b.Node != "n1" || strings.Join(b.Images, " ") != "example/main:1 example/side:2" || strings.Join(b.Containers, " ") != "main side" {
+		t.Errorf("pod = %+v", b)
+	}
+	cs.PrependReactor("list", "pods", func(k8stesting.Action) (bool, runtime.Object, error) { return true, nil, errors.New("boom") })
+	if _, err := c.Pods(context.Background()); err == nil || !strings.Contains(err.Error(), "list pods: boom") {
+		t.Errorf("err = %v", err)
+	}
+}

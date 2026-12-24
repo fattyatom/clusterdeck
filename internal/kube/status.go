@@ -19,6 +19,10 @@ func podStatus(p PodInfo) platform.Status {
 		}
 	case p.Phase == "Running" && !p.Ready:
 		s.Text = "NotReady"
+	case p.Phase == "Succeeded":
+		s = platform.Status{Text: "Completed", Tone: platform.Muted}
+	case p.Phase == "Failed":
+		s.Tone = platform.Bad
 	case p.Phase == "":
 		s.Text = "Unknown"
 	}

@@ -14,6 +14,9 @@ import (
 	"github.com/fattyatom/clusterdeck/internal/gitops"
 )
 
+// Platform is what the pages call where these apps run.
+const Platform = "Kubernetes"
+
 const (
 	AppLabel         = "app.kubernetes.io/name"
 	PartOfLabel      = "app.kubernetes.io/part-of"

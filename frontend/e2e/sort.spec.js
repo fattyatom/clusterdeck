@@ -11,9 +11,9 @@ const cells = (list, name) =>
   }, name);
 
 test("a click sorts a list up, then down, then back to its own order", async ({ page, world }) => {
-  const pods = world.overview.pods.filter((p) => p.phase === "Running");
+  const pods = world.containers.filter((c) => c.platform === "Kubernetes");
   need(pods, (p) => p.restarts > 9, "a pod with a two-digit number of restarts");
-  await page.goto("/#overview?phase=Running");
+  await page.goto("/#containers?platform=Kubernetes");
   const list = table(page, "Restarts");
   const restarts = column(list, "Restarts");
   const own = pods.map((p) => p.restarts);
@@ -24,7 +24,7 @@ test("a click sorts a list up, then down, then back to its own order", async ({ 
   await restarts.getByRole("button").click();
   await expect.poll(shown).toEqual(up);
   await expect(restarts).toHaveAttribute("aria-sort", "ascending");
-  await expect(page).toHaveURL(/#overview\?phase=Running&sort-pods=restarts$/);
+  await expect(page).toHaveURL(/#containers\?platform=Kubernetes&sort-containers=restarts$/);
 
   await restarts.getByRole("button").click();
   await expect.poll(shown).toEqual(up.toReversed());
@@ -33,24 +33,24 @@ test("a click sorts a list up, then down, then back to its own order", async ({ 
   await restarts.getByRole("button").click();
   await expect.poll(shown).toEqual(own);
   await expect(restarts).not.toHaveAttribute("aria-sort");
-  await expect(page).toHaveURL(/#overview\?phase=Running$/);
+  await expect(page).toHaveURL(/#containers\?platform=Kubernetes$/);
 });
 
 test("a sorted list can be linked to, stays sorted when it refreshes, and back undoes a click", async ({ page, world }) => {
-  need(world.overview.pods, (p) => p.phase === "Running", "a running pod");
+  need(world.containers, () => true, "a container");
   await page.clock.install();
-  await page.goto("/#overview?phase=Running&sort-pods=-restarts");
+  await page.goto("/#containers?sort-containers=-restarts");
   const list = table(page, "Restarts");
   await expect(column(list, "Restarts")).toHaveAttribute("aria-sort", "descending");
-  const before = await cells(list, "Pod");
-  const refreshed = page.waitForResponse("**/api/overview");
+  const before = await cells(list, "Container");
+  const refreshed = page.waitForResponse("**/api/containers");
   await page.clock.runFor(11_000);
   await refreshed;
-  expect(await cells(list, "Pod")).toEqual(before);
-  await column(list, "Pod").getByRole("button").click();
-  await expect(column(list, "Pod")).toHaveAttribute("aria-sort", "ascending");
+  expect(await cells(list, "Container")).toEqual(before);
+  await column(list, "Container").getByRole("button").click();
+  await expect(column(list, "Container")).toHaveAttribute("aria-sort", "ascending");
   await page.goBack();
-  await expect.poll(() => cells(list, "Pod")).toEqual(before);
+  await expect.poll(() => cells(list, "Container")).toEqual(before);
 });
 
 test("each list of a page is sorted on its own", async ({ page, world }) => {
@@ -85,7 +85,7 @@ for (const [name, address, title, sorted] of [
 test("the pods of an app are sorted in every workload, and its jobs apart from them", async ({ page, world }) => {
   const { env, group } = need(world.groups, ({ group: g }) => g.jobs?.length && g.apps.some((a) => a.workloads.some((w) => w.pods.length > 1)), "an app with several pods and a backup job");
   const w = group.apps.flatMap((a) => a.workloads).find((w) => w.pods.length > 1);
-  await page.goto(`/${appsHref(env.id, group.key)}?sort-pods=-pod`);
+  await page.goto(`/${appsHref(env.id, group.key)}?sort-containers=-pod`);
   const list = table(page, "Node").filter({ hasText: w.pods[0].name });
   await expect.poll(() => cells(list, "Pod")).toEqual(w.pods.map((p) => p.name).sort().reverse());
   for (const t of await table(page, "Node").all()) await expect(column(t, "Pod")).toHaveAttribute("aria-sort", "descending");

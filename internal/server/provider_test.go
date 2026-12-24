@@ -41,7 +41,7 @@ func TestProviderWithoutKubeExtras(t *testing.T) {
 		t.Fatalf("an unsupported request is not a server error: %s", logs)
 	}
 
-	for _, path := range []string{"/api/overview", "/api/apps", "/api/tasks", "/api/restores"} {
+	for _, path := range []string{"/api/overview", "/api/apps", "/api/containers", "/api/tasks", "/api/restores"} {
 		if rec := do(s, "GET", path, "", authed); rec.Code != http.StatusOK {
 			t.Fatalf("%s = %d %s, want 200 from any Provider", path, rec.Code, rec.Body)
 		}

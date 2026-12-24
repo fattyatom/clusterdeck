@@ -16,8 +16,9 @@ type Owner struct {
 	Restarts int32           `json:"restarts"`
 }
 
-// SetOwners names the application of every pod and warning that has one.
-func (ov *Overview) SetOwners(apps []App) {
+// Owners gives the application of every workload and pod that has one, by
+// namespace, kind and name: "shop/pod/web-1".
+func Owners(apps []App) map[string]*Owner {
 	owners := map[string]*Owner{}
 	for _, env := range Catalog(apps, nil, nil) {
 		for _, g := range env.Groups {
@@ -32,10 +33,12 @@ func (ov *Overview) SetOwners(apps []App) {
 			}
 		}
 	}
-	for i := range ov.Pods {
-		p := &ov.Pods[i]
-		p.Owner = owners[p.Namespace+"/pod/"+p.Name]
-	}
+	return owners
+}
+
+// SetOwners names the application of every warning that has one.
+func (ov *Overview) SetOwners(apps []App) {
+	owners := Owners(apps)
 	for i := range ov.Warnings {
 		w := &ov.Warnings[i]
 		w.Owner = owners[w.Namespace+"/"+w.Object]

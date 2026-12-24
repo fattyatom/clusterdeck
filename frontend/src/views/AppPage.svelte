@@ -1,13 +1,12 @@
 <script>
   import { post } from "../lib/api.js";
-  import { fmtAgo, fmtAge, releasesHref, rolloutsHref, shortRev } from "../lib/format.js";
+  import { releasesHref, rolloutsHref, shortRev } from "../lib/format.js";
   import { argoNamespace, envLabel, plural, restartReport, restartTargets } from "../lib/catalog.js";
   import { confirmAction } from "../lib/notify.svelte.js";
-  import { severity } from "../lib/sort.js";
   import Badge from "../components/Badge.svelte";
+  import ContainerTable from "../components/ContainerTable.svelte";
   import DataTable from "../components/DataTable.svelte";
   import TaskTable from "../components/TaskTable.svelte";
-  import LogViewer from "../components/LogViewer.svelte";
   import RestoreDialog from "../components/RestoreDialog.svelte";
 
   let { config, env, group, twins = [], reload } = $props();
@@ -34,14 +33,6 @@
       run: () => post(`/api/workloads/${ns}/${w.kind.toLowerCase()}/${w.name}/restart`),
     });
 
-  const restartPod = (ns, p) =>
-    confirm({
-      title: "Restart pod",
-      text: `Delete pod ${ns}/${p.name}? Its controller starts a replacement.`,
-      label: "Restart pod",
-      run: () => post(`/api/pods/${ns}/${p.name}/restart`),
-    });
-
   function restartAll() {
     const targets = restartable;
     return confirm({
@@ -60,24 +51,6 @@
         return restartReport(results);
       },
     });
-  }
-
-  const podHead = [
-    { title: "Pod", by: (p) => p.name },
-    { title: "State", by: (p) => severity(p.status) },
-    { title: "Restarts", by: (p) => p.restarts },
-    { title: "Age", by: (p) => p.started && Date.now() - Date.parse(p.started) },
-    { title: "Node", by: (p) => p.node },
-    "",
-  ];
-
-  let logsOpen = $state(false);
-  let logTarget = $state({ namespace: "", pod: "", containers: [] });
-  let logContainer = $state("");
-  function logs(ns, p, container) {
-    logTarget = { namespace: ns, pod: p.name, containers: p.containers };
-    logContainer = container;
-    logsOpen = true;
   }
 
   let restoreOpen = $state(false);
@@ -162,25 +135,7 @@
         </div>
         <div class="small muted mono clamp2" title={w.images.join("\n")}>{w.images.join(", ")}</div>
         {#if w.pods.length}
-          <DataTable name="pods" head={podHead} rows={w.pods}>
-            {#snippet children(rows)}{#each rows as p (p.name)}
-              <tr>
-                <td class="mono pod-name" title={p.name}>{p.name}</td>
-                <td><span class="state {p.status.tone}"><span class="dot" aria-hidden="true"></span>{p.status.text}</span></td>
-                <td class={p.restarts ? "warn" : "muted"}>{p.restarts}</td>
-                <td class="nowrap">{fmtAge(p.started)}</td>
-                <td class="mono small">{p.node || "–"}</td>
-                <td>
-                  <span class="actions nowrap">
-                    {#each p.containers as c}
-                      <button onclick={() => logs(a.namespace, p, c)}>{p.containers.length > 1 ? `Logs: ${c}` : "Logs"}</button>
-                    {/each}
-                    {#if a.canAct}<button onclick={() => restartPod(a.namespace, p)}>Restart</button>{/if}
-                  </span>
-                </td>
-              </tr>
-            {/each}{/snippet}
-          </DataTable>
+          <ContainerTable containers={w.pods.map((p) => ({ ...p, namespace: a.namespace, canAct: a.canAct }))} {reload} />
         {:else}
           <p class="small muted">No pods.</p>
         {/if}
@@ -210,5 +165,4 @@
   {/if}
 </section>
 
-<LogViewer bind:open={logsOpen} namespace={logTarget.namespace} pod={logTarget.pod} containers={logTarget.containers} bind:container={logContainer} />
 <RestoreDialog bind:open={restoreOpen} template={restoreTemplate} />

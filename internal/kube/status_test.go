@@ -18,6 +18,8 @@ func TestPodStatus(t *testing.T) {
 		"terminating":      {PodInfo{Phase: "Running", Reason: "Terminating"}, platform.Status{Text: "Terminating", Tone: "warn"}},
 		"last seconds":     {PodInfo{Phase: "Running", Ready: true, Reason: "Terminating"}, platform.Status{Text: "Terminating", Tone: "good"}},
 		"pending":          {PodInfo{Phase: "Pending"}, platform.Status{Text: "Pending", Tone: "warn"}},
+		"finished":         {PodInfo{Phase: "Succeeded"}, platform.Status{Text: "Completed", Tone: "muted"}},
+		"evicted":          {PodInfo{Phase: "Failed"}, platform.Status{Text: "Failed", Tone: "bad"}},
 		"no phase":         {PodInfo{}, platform.Status{Text: "Unknown", Tone: "warn"}},
 	} {
 		if got := podStatus(tc.pod); got != tc.want {
