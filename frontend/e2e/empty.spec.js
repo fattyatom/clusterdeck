@@ -40,27 +40,33 @@ test("a workload scaled to nothing says it has no pods", async ({ page, world })
   await expect(page.getByRole("button", { name: /^Logs/ })).toHaveCount(0);
 });
 
-test("without metrics-server the overview says live usage is missing and keeps its nodes", async ({ page, world }) => {
+test("without metrics-server Infra says live usage is missing and keeps its nodes", async ({ page, world }) => {
   const nodes = world.overview.nodes.map((n) => ({ ...n, cpuUsageMilli: null, memUsageBytes: null }));
-  await reply(page, "/api/overview", { ...world.overview, liveUsage: false, nodes, warnings: [] });
-  await page.goto("/#overview");
+  await reply(page, "/api/overview", { ...world.overview, liveUsage: false, nodes });
+  await page.goto("/#infra");
   await expect(page.getByText("metrics-server is not answering")).toBeVisible();
   await expect(page.getByRole("meter")).toHaveCount(nodes.length * 2);
   for (const m of await page.getByRole("meter").all()) await expect(m).not.toHaveAttribute("aria-valuenow");
+});
+
+test("an overview without warnings says so", async ({ page, world }) => {
+  await reply(page, "/api/overview", { ...world.overview, warnings: [] });
+  await page.goto("/#overview");
   await expect(page.getByText("No warning events.")).toBeVisible();
 });
 
-test("without a metrics backend Load names the setting and asks for nothing", async ({ page, world }) => {
+test("without a metrics backend Infra keeps its nodes and names the setting and asks for nothing", async ({ page, world }) => {
   await reply(page, "/api/config", { ...world.config, metricsProvider: "none" });
-  await page.goto("/#load");
+  await page.goto("/#infra");
   await expect(page.getByText("Set METRICS_PROVIDER to signoz or prometheus")).toBeVisible();
   await expect(page.locator(".card.chart")).toHaveCount(0);
+  await expect(page.getByRole("meter")).toHaveCount(world.overview.nodes.length * 2);
 });
 
 test("a panel without data says so and offers no details", async ({ page, world }) => {
   const p = need(world.config.panels, () => true, "a metrics panel");
   await page.route(`**/api/metrics/${p.id}?**`, (route) => route.fulfill({ json: [] }));
-  await page.goto("/#load");
+  await page.goto("/#infra");
   const card = page.locator(".card.chart", { has: page.getByRole("heading", { name: p.title }) });
   await expect(card).toContainText("No data in this range.");
   await expect(card.getByRole("button", { name: "Details" })).toHaveCount(0);

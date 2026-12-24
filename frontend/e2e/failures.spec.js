@@ -10,6 +10,7 @@ test.beforeEach(({ allowApiErrors }) => allowApiErrors());
 
 for (const [name, hash, api, blank] of [
   ["Overview", "#overview", "/api/overview", "No warning events."],
+  ["Infra", "#infra", "/api/overview", "metrics-server is not answering"],
   ["Apps", "#apps", "/api/apps", "No workloads found."],
   ["Containers", "#containers", "/api/containers", "No containers found."],
   ["Activity", "#activity", "/api/activity", "Nothing has moved in the last day"],
@@ -70,7 +71,7 @@ test("a panel that fails says why while the others draw", async ({ page, world }
   const [bad, ...rest] = world.config.panels;
   need(rest, () => true, "a second metrics panel");
   await page.route(`**/api/metrics/${bad.id}?**`, refuse);
-  await page.goto("/#load");
+  await page.goto("/#infra");
   const card = (p) => page.locator(".card.chart", { has: page.getByRole("heading", { name: p.title }) });
   await expect(card(bad)).toContainText(REASON);
   await expect(card(bad).getByRole("button", { name: "Details" })).toHaveCount(0);

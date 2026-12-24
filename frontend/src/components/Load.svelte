@@ -2,10 +2,10 @@
   import { api } from "../lib/api.js";
   import { poll } from "../lib/poll.svelte.js";
   import { address, filterBy } from "../lib/address.svelte.js";
-  import { fmtValue, seriesStats, panelTarget } from "../lib/format.js";
+  import { fmtValue, seriesStats, panelTarget, containersHref } from "../lib/format.js";
   import { appPageHref } from "../lib/catalog.js";
-  import Chart from "../components/Chart.svelte";
-  import Modal from "../components/Modal.svelte";
+  import Chart from "./Chart.svelte";
+  import Modal from "./Modal.svelte";
 
   let { config } = $props();
   const RANGES = ["1h", "6h", "24h", "7d"];
@@ -72,7 +72,7 @@
 </script>
 
 {#if config.metricsProvider === "none"}
-  <div class="notice">No metrics backend is configured. Set METRICS_PROVIDER to signoz or prometheus for history; the Overview tab still shows live usage from metrics-server.</div>
+  <div class="notice">No metrics backend is configured. Set METRICS_PROVIDER to signoz or prometheus to see how the load changed over time.</div>
 {:else}
   <h2 class="with-controls">
     Load · {config.metricsProvider}
@@ -119,7 +119,7 @@
               <td>{fmtValue(r.peak, panel.unit)}</td>
               <td class="app-links"><div>
                 {#if target === "node"}
-                  <a class="button" href="#overview">Node on Overview →</a>
+                  <a class="button" href={containersHref({ q: r.label })}>Containers →</a>
                 {:else if appsError}<span class="err small">{appsError}</span>
                 {:else if !apps}<span class="muted small">loading…</span>
                 {:else if byNamespace.get(r.label)?.length}

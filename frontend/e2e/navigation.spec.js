@@ -14,10 +14,10 @@ const tabs = (world) => [
   ["Containers", "#containers", /^Containers/],
   ["Activity", "#activity", "Activity"],
   ["Tasks", "#tasks", "Tasks"],
-  ["Load", "#load", `Load · ${world.config.metricsProvider}`],
+  ["Infra", "#infra", "Nodes"],
 ];
 
-for (const name of ["Overview", "Apps", "Containers", "Activity", "Tasks", "Load"]) {
+for (const name of ["Overview", "Apps", "Containers", "Activity", "Tasks", "Infra"]) {
   test(`the ${name} tab opens its view and marks itself current`, async ({ page, world }) => {
     const [, hash, heading] = tabs(world).find(([n]) => n === name);
     await page.goto("/");

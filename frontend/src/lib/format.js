@@ -87,8 +87,9 @@ export function parseRoute(hash) {
   if (view === "releases" && parts.length === 2) return { view, application: parts[1] };
   if (view === "backups") return { view: "tasks" };
   if (view === "docker") return { view: "activity" };
+  if (view === "load") return { view: "infra" };
   if (view === "apps") return { view, env: parts[1] ?? "", group: parts[2] ?? "" };
-  if (["overview", "containers", "activity", "tasks", "load"].includes(view)) return { view };
+  if (["overview", "containers", "activity", "tasks", "infra"].includes(view)) return { view };
   return { view: "overview" };
 }
 
@@ -110,6 +111,11 @@ export function releasesHref(application) {
 
 export function rolloutsHref(namespace, app) {
   return `#rollouts/${encodeURIComponent(namespace)}/${encodeURIComponent(app)}`;
+}
+
+// containersHref opens the containers that match some filters.
+export function containersHref(filters) {
+  return withQuery("#containers", filters);
 }
 
 export function appsHref(env, group) {

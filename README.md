@@ -12,14 +12,14 @@ undo it. Where it would, the rollback is a pull request.
 
 | Tab | What it shows | Where the data comes from |
 |---|---|---|
-| Overview | Node readiness, CPU and memory now, pod phases, recent warning events | Kubernetes API, metrics-server |
+| Overview | Nodes ready, pod phases, recent warning events | Kubernetes API |
 | Apps | A sidebar per environment (Testing, Production, Platform) listing each application by name. An application's page has its Argo CD sync and health with **Deploy**, every workload and pod with state, restarts, age, node and logs, **Restart** per pod, **Rolling restart** per workload and **Restart all**, and its namespace's backups with **Run now** and **Restore**. An app that [doco-cd](https://github.com/kimdre/doco-cd) deploys has the same page, with its health, commit, services and jobs, and **Roll back** to an earlier version, a backup of its data, or both, by pull request | Kubernetes API, Argo CD `Application`s (optional), backup CronJobs, doco-cd (optional) |
 | App → Releases | Every release of the application in testing and production, side by side: what was merged, by whom, and a timeline of what Argo CD did with it. Below it, per Deployment: a Synced → Rolled out → Available → Healthy pipeline, the last 10 revisions with their images, Argo CD sync history, **Roll back** to any revision, and opt-in **auto-rollback** | Release records (below), Deployments, ReplicaSets, pods, Argo CD `Application`s |
 | Containers | Every pod and every container of a Docker app in one list to sort and filter: state, restarts, age, node, images, a link to its app, logs, and **Restart** for the pods of an app | Kubernetes API, doco-cd (optional) |
 | Activity | Releases under way or in trouble, Argo CD applications not synced or not healthy, promotion and rollback pull requests that have not reached the cluster with what each waits on, everything released in the last day, and doco-cd's newest deployment run and those that failed, for both environments | Release records (below), GitHub (optional), doco-cd (optional) |
 | Tasks | Every backup and restore-check CronJob, and every scheduled job of a Docker app, in one list to sort and filter: health, last run and success, next run. For a CronJob also its last 5 runs and **Run now** | CronJobs and Jobs you label, doco-cd (optional) |
 | Restore | Restore templates with typed parameters and a typed confirmation | ConfigMaps you label |
-| Load | CPU, memory and restarts by node and namespace over 1h to 7d | SigNoz or Prometheus (optional) |
+| Infra | Each node with its readiness, version, pressure and CPU and memory now, and graphs of CPU, memory and restarts by node and namespace over 1h to 7d | Kubernetes API, metrics-server, SigNoz or Prometheus (optional) |
 
 Actions (Run now, Restore, Deploy, Restart pod, Rolling restart, Roll back) are **off by default**. When they
 are on, every action is logged as JSON with the user who asked.
@@ -639,7 +639,7 @@ says so. The copy from before an update is offered for 28 days. A rollback witho
 
 | `metrics.provider` | Needs | Metrics used |
 |---|---|---|
-| `none` | nothing | Overview still shows live usage from metrics-server |
+| `none` | nothing | Infra still shows live usage from metrics-server |
 | `signoz` | `url`, an API key Secret, optional `filter` | the OpenTelemetry `kubeletstats` and `k8s_cluster` receivers: `k8s.node.cpu.usage`, `k8s.node.memory.working_set`, `k8s.pod.cpu.usage`, `k8s.pod.memory.working_set`, `k8s.container.restarts` |
 | `prometheus` | `url` | node-exporter, cAdvisor and kube-state-metrics series |
 
