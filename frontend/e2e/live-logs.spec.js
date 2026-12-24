@@ -59,7 +59,8 @@ test("a pod with two containers offers the logs of each", async ({ page, world }
   const app = need(world.apps, (a) => a.workloads.some((w) => w.pods.length), "an app with a pod");
   const w = app.workloads.find((w) => w.pods.length);
   const pod = { ...w.pods[0], containers: ["main-e2e", "sidecar-e2e"] };
-  const apps = world.apps.map((a) => (a === app ? { ...a, workloads: a.workloads.map((x) => (x === w ? { ...x, pods: [pod] } : x)) } : a));
+  const changed = (a) => (a === app ? { ...a, workloads: a.workloads.map((x) => (x === w ? { ...x, pods: [pod] } : x)) } : a);
+  const apps = world.appsWith((g) => ({ ...g, apps: g.apps.map(changed) }));
   await page.route("**/api/apps", (route) => route.fulfill({ json: apps }));
   await page.goto(`/${appPageHref(app)}`);
   const asks = (c) => page.waitForRequest((r) => r.url().includes(`container=${c}`));

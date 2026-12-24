@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildCatalog, envLabel, backupHealth, pickEnv, filterGroups, canAct, groupTone, PLATFORM, splitEnvs, twinLinks, envSwitchHref, restartTargets, restartReport, argoNamespace, plural, appPageHref } from "./catalog.js";
+import { envLabel, pickEnv, filterGroups, canAct, PLATFORM, splitEnvs, twinLinks, envSwitchHref, restartTargets, restartReport, argoNamespace, plural, appPageHref } from "./catalog.js";
 
 // The server places each app; these stand for its answer.
 const PLACES = {
@@ -19,63 +19,15 @@ const app = (namespace, name, extra = {}) => ({
   ...extra,
 });
 
+// catalog stands for the environments the server answers with, in its order.
+const catalog = (...groups) =>
+  ["testing", "production", "platform"]
+    .map((id) => ({ id, groups: groups.filter((g) => g[0].env === id).map((apps) => ({ key: apps[0].group, namespaces: [apps[0].namespace], apps })) }))
+    .filter((e) => e.groups.length);
+
 test("envLabel capitalises an environment", () => {
   assert.equal(envLabel("testing"), "Testing");
   assert.equal(envLabel(""), "");
-});
-
-test("buildCatalog orders environments testing, production, platform and groups by app name", () => {
-  const apps = [
-    app("argocd", "argocd-server"),
-    app("shop", "shop"),
-    app("shop", "worker", { healthy: false, restarts: 3 }),
-    app("shop-testing", "shop"),
-    app("blog-testing", "blog"),
-    app("photos", "photos"),
-    app("photos-testing", "photos"),
-  ];
-  const jobs = [
-    { namespace: "shop", name: "db-backup", status: { text: "ok" } },
-    { namespace: "shop", name: "restore-check", status: { text: "stale" } },
-    { namespace: "shop-testing", name: "db-backup", status: { text: "ok" } },
-  ];
-  const templates = [{ namespace: "shop-testing", name: "shop-restore-db" }];
-  const envs = buildCatalog(apps, jobs, templates);
-  assert.deepEqual(envs.map((e) => e.id), ["testing", "production", "platform"]);
-  const [testing, production, platform] = envs;
-  assert.deepEqual(testing.groups.map((g) => g.key), ["blog", "photos", "shop"]);
-  assert.deepEqual(production.groups.map((g) => g.key), ["photos", "shop"]);
-  assert.deepEqual(platform.groups.map((g) => g.key), ["argocd"]);
-
-  const shop = production.groups[1];
-  assert.deepEqual(shop.namespaces, ["shop"]);
-  assert.deepEqual(shop.apps.map((a) => a.name), ["shop", "worker"]);
-  assert.equal(shop.unhealthy, 1);
-  assert.equal(shop.restarts, 3);
-  assert.equal(shop.pods, 2);
-  assert.equal(shop.jobs.length, 2);
-  assert.equal(shop.backup.text, "stale");
-  assert.equal(production.unhealthy, 1);
-  assert.equal(production.backupProblems, 1);
-
-  const shopTesting = testing.groups[2];
-  assert.equal(shopTesting.backup.text, "ok");
-  assert.equal(shopTesting.templates.length, 1);
-  assert.equal(testing.groups[0].backup, null);
-  assert.equal(testing.backupProblems, 0);
-});
-
-test("buildCatalog keeps one Argo CD app per group even when several cards share it", () => {
-  const argo = [{ application: "shop-testing", namespace: "argocd", sync: "Synced", health: "Healthy" }];
-  const [env] = buildCatalog([app("shop-testing", "web", { argo }), app("shop-testing", "worker", { argo })]);
-  assert.equal(env.groups[0].argo.length, 1);
-});
-
-test("backupHealth picks the worst state", () => {
-  assert.equal(backupHealth([]), null);
-  assert.equal(backupHealth([{ status: { text: "ok" } }, { status: { text: "running" } }]).text, "running");
-  assert.equal(backupHealth([{ status: { text: "ok" } }, { status: { text: "failed" } }, { status: { text: "stale" } }]).text, "failed");
-  assert.equal(backupHealth([{ status: { text: "never" } }]).text, "never");
 });
 
 test("pickEnv falls back to the first environment", () => {
@@ -86,7 +38,7 @@ test("pickEnv falls back to the first environment", () => {
 });
 
 test("filterGroups keeps a group when any of its apps matches", () => {
-  const [env] = buildCatalog([app("shop-testing", "web"), app("shop-testing", "worker"), app("blog-testing", "blog")]);
+  const [env] = catalog([app("shop-testing", "web"), app("shop-testing", "worker")], [app("blog-testing", "blog")]);
   assert.deepEqual(filterGroups(env.groups, "worker").map((g) => g.key), ["shop"]);
   assert.equal(filterGroups(env.groups, "  ").length, 2);
 });
@@ -100,20 +52,13 @@ test("canAct follows actionsEnabled and the namespace list", () => {
   assert.equal(canAct(null, "a"), false);
 });
 
-test("groupTone", () => {
-  assert.equal(groupTone({ unhealthy: 1, restarts: 0 }), "bad");
-  assert.equal(groupTone({ unhealthy: 0, restarts: 2 }), "warn");
-  assert.equal(groupTone({ unhealthy: 0, restarts: 0 }), "good");
-});
-
-const envs = () =>
-  buildCatalog([app("argocd", "argocd-server"), app("shop", "shop"), app("shop-testing", "shop"), app("blog-testing", "blog")]);
+const envs = () => catalog([app("argocd", "argocd-server")], [app("shop", "shop")], [app("shop-testing", "shop")], [app("blog-testing", "blog")]);
 
 test("splitEnvs puts platform below the environments, unless it is all there is", () => {
   const { primary, secondary } = splitEnvs(envs());
   assert.deepEqual(primary.map((e) => e.id), ["testing", "production"]);
   assert.deepEqual(secondary.map((e) => e.id), ["platform"]);
-  const only = splitEnvs(buildCatalog([app("argocd", "argocd-server")]));
+  const only = splitEnvs(catalog([app("argocd", "argocd-server")]));
   assert.deepEqual(only.primary.map((e) => e.id), ["platform"]);
   assert.deepEqual(only.secondary, []);
 });
@@ -132,9 +77,7 @@ test("envSwitchHref keeps the selected app when the other environment has it", (
 });
 
 test("restartTargets lists workloads only where actions are allowed", () => {
-  const group = buildCatalog([app("shop-testing", "web"), app("shop", "web")])
-    .flatMap((e) => e.groups)
-    .reduce((g, x) => ({ ...x, apps: [...(g.apps ?? []), ...x.apps] }), {});
+  const group = { apps: [app("shop-testing", "web"), app("shop", "web")] };
   const cfg = { actionsEnabled: true, actionNamespaces: ["shop-testing"] };
   assert.deepEqual(restartTargets(cfg, group).map((t) => `${t.namespace}/${t.kind}/${t.name}`), ["shop-testing/deployment/web"]);
   assert.equal(restartTargets(cfg, group)[0].path, "/api/workloads/shop-testing/deployment/web/restart");
@@ -155,7 +98,7 @@ test("restartReport rolls results into one notice", () => {
 
 test("argoNamespace names the namespace an Argo CD app deploys to within a group", () => {
   const argo = { application: "shop-testing", namespace: "argocd" };
-  const [env] = buildCatalog([app("shop-testing", "web", { argo: [argo] })]);
+  const [env] = catalog([app("shop-testing", "web", { argo: [argo] })]);
   assert.equal(argoNamespace(env.groups[0], argo), "shop-testing");
   assert.equal(argoNamespace(env.groups[0], { application: "other" }), "shop-testing");
 });

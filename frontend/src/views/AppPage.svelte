@@ -92,7 +92,7 @@
   <div class="app-title">
     <h2>{group.key}</h2>
     <span class="tag env-{env}">{envLabel(env)}</span>
-    <Badge status={{ text: group.unhealthy ? `${group.unhealthy} unhealthy` : "healthy", tone: group.unhealthy ? "bad" : "good" }} />
+    <Badge status={{ ...group.status, text: group.unhealthy ? `${group.unhealthy} unhealthy` : group.status.text }} />
     {#if group.backup}<Badge status={{ ...group.backup, text: `backups ${group.backup.text}` }} />{/if}
   </div>
   <div class="small muted">
@@ -191,7 +191,7 @@
 
 <section class="panel">
   <h3>Backups</h3>
-  {#if group.jobs.length}
+  {#if group.jobs?.length}
     <DataTable head={["Job", "Kind", "Schedule", "Health", "Last success", "Next run", "Recent", ""]}>
       {#each group.jobs as j (j.namespace + "/" + j.name)}
         <tr>
@@ -206,10 +206,10 @@
         </tr>
       {/each}
     </DataTable>
-  {:else}
+  {:else if group.jobs}
     <p class="small muted">No backup or restore-check CronJob in {group.namespaces.join(", ")}. Label one <span class="mono">clusterdeck.io/role=backup</span> to see it here.</p>
   {/if}
-  {#if group.templates.length}
+  {#if group.templates?.length}
     <h4>Restore</h4>
     <DataTable head={["Template", "Parameters", ""]}>
       {#each group.templates as t (t.namespace + "/" + t.name)}

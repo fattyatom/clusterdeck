@@ -8,7 +8,7 @@
 // way the UI does (env ids, short revisions). What the page shows is asserted
 // against the raw API data.
 import { expect } from "@playwright/test";
-import { buildCatalog, canAct, pickEnv } from "../src/lib/catalog.js";
+import { canAct, envLabel, pickEnv } from "../src/lib/catalog.js";
 
 export const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -18,11 +18,12 @@ export async function loadWorld(request) {
     if (!res.ok()) throw new Error(`GET ${path} -> ${res.status()}`);
     return res.json();
   };
-  const [config, apps, jobs, templates, overview] = await Promise.all(
+  const [config, { environments }, jobs, templates, overview] = await Promise.all(
     ["/api/config", "/api/apps", "/api/backups", "/api/restores", "/api/overview"].map(get),
   );
-  const catalog = buildCatalog(apps, jobs, templates);
+  const catalog = environments.map((env) => ({ ...env, label: envLabel(env.id) }));
   const groups = catalog.flatMap((env) => env.groups.map((group) => ({ env, group })));
+  const apps = groups.flatMap(({ group }) => group.apps);
   const allowed = (ns) => canAct(config, ns);
 
   return {
@@ -34,6 +35,8 @@ export async function loadWorld(request) {
     catalog,
     groups,
     allowed,
+    // The answer of /api/apps with every application changed by change(group).
+    appsWith: (change) => ({ environments: environments.map((env) => ({ ...env, groups: env.groups.map(change) })) }),
     defaultEnv: pickEnv(catalog, ""),
     get,
     // The server reads pull requests in the background: wait until it has them.

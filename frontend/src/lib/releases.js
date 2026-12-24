@@ -257,7 +257,7 @@ export function findGroup(catalog, { application, namespace, app }) {
 // applications that apply it there.
 export function releaseColumns(catalog, key) {
   return catalog
-    .map((env) => ({ id: env.id, label: env.label, applications: env.groups.find((g) => g.key === key)?.argo.map((s) => s.application) ?? [] }))
+    .map((env) => ({ id: env.id, label: envLabel(env.id), applications: env.groups.find((g) => g.key === key)?.argo.map((s) => s.application) ?? [] }))
     .filter((c) => c.applications.length);
 }
 

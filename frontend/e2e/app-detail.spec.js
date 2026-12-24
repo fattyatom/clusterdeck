@@ -5,7 +5,7 @@ const section = (page, r) => page.locator("section.rollout", { has: page.getByTe
 const historyRow = (sec, h) => sec.getByRole("row", { name: new RegExp(`^${h.revision}\\b.*${esc(h.images[0])}`) });
 
 test("an Argo CD app shows its pipeline, revisions and syncs", async ({ page, world }) => {
-  const { app, r } = need(await world.allRollouts(), ({ r }) => r.manager.kind === "argocd" && r.manager.history.length, "a Deployment managed by Argo CD with sync history");
+  const { app, r } = need(await world.allRollouts(), ({ r }) => r.manager.kind === "argocd" && r.manager.history.length && r.history.some((h) => h.current), "a Deployment managed by Argo CD with sync history and a current revision");
   await page.goto(`/#rollouts/${app.namespace}/${app.name}`);
   const sec = section(page, r);
   await expect(sec.getByRole("list", { name: "Rollout stages" }).getByRole("listitem")).toHaveText(r.stages.map((s) => new RegExp(esc(s.name))));
