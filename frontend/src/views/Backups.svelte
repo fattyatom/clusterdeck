@@ -1,28 +1,22 @@
 <script>
   import { api, post } from "../lib/api.js";
+  import { poll } from "../lib/poll.svelte.js";
   import { fmtAgo } from "../lib/format.js";
   import { confirmAction } from "../lib/notify.svelte.js";
   import Badge from "../components/Badge.svelte";
   import DataTable from "../components/DataTable.svelte";
   import RestoreDialog from "../components/RestoreDialog.svelte";
 
-  let jobs = $state(null);
-  let templates = $state([]);
-  let error = $state("");
-
   let restoreOpen = $state(false);
   let current = $state(null);
 
-  function load() {
-    Promise.all([api("/api/backups"), api("/api/restores")])
-      .then(([j, t]) => {
-        jobs = j;
-        templates = t;
-        error = "";
-      })
-      .catch((e) => (error = e.message));
-  }
-  load();
+  const page = poll(async () => {
+    const [jobs, templates] = await Promise.all([api("/api/backups"), api("/api/restores")]);
+    return { jobs, templates };
+  }, { every: 30000 });
+  const jobs = $derived(page.data?.jobs);
+  const templates = $derived(page.data?.templates);
+  const error = $derived(page.error);
 
   async function runNow(j) {
     const ran = await confirmAction({
@@ -31,7 +25,7 @@
       label: "Run now",
       run: () => post(`/api/cronjobs/${j.namespace}/${j.name}/run`),
     });
-    if (ran !== null) load();
+    if (ran !== null) page.reload();
   }
 
   function openRestore(t) {

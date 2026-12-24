@@ -1,5 +1,6 @@
 <script>
   import { api } from "../lib/api.js";
+  import { poll } from "../lib/poll.svelte.js";
   import { address, filterBy } from "../lib/address.svelte.js";
   import { appsHref, withQuery } from "../lib/format.js";
   import { envLabel, envSwitchHref, filterGroups, pickEnv, plural, splitEnvs, twinLinks } from "../lib/catalog.js";
@@ -9,9 +10,10 @@
   let { config, env = "", group = "" } = $props();
 
   const ENV_KEY = "clusterdeck.apps.env";
-  let catalog = $state(null);
-  let error = $state("");
-  let backupError = $state("");
+  const page = poll(() => api("/api/apps"));
+  const catalog = $derived(page.data?.environments ?? null);
+  const error = $derived(page.error);
+  const backupError = $derived(page.data?.backupError);
   const query = $derived(address.query.q ?? "");
   // Moving between apps and environments keeps the filter.
   const keep = (href) => withQuery(href, { q: query });
@@ -37,23 +39,6 @@
   $effect(() => {
     group;
     navOpen = false;
-  });
-
-  async function load() {
-    try {
-      ({ environments: catalog, backupError } = await api("/api/apps"));
-      error = "";
-    } catch (e) {
-      error = e.message;
-    }
-  }
-
-  $effect(() => {
-    load();
-    const timer = setInterval(() => {
-      if (document.visibilityState === "visible") load();
-    }, 10000);
-    return () => clearInterval(timer);
   });
 
 </script>
@@ -109,7 +94,7 @@
         <p class="muted">No app “{group}” in {label.toLowerCase()}. <a href={keep(appsHref(current.id))}>Show all</a></p>
       {:else if selected}
         {#key `${current.id}/${selected.key}`}
-          <AppPage {config} env={current.id} group={selected} {twins} reload={load} />
+          <AppPage {config} env={current.id} group={selected} {twins} reload={page.reload} />
         {/key}
       {:else}
         <h2>{label} <span class="muted small">{plural(current.groups.length, "app")}</span></h2>

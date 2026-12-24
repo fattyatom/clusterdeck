@@ -5,37 +5,16 @@
 
 <script>
   import { api } from "../lib/api.js";
+  import { poll } from "../lib/poll.svelte.js";
   import { fmtAgo, releasesHref, shortTag } from "../lib/format.js";
   import { activityDelay, pullsText } from "../lib/activity.js";
   import DataTable from "../components/DataTable.svelte";
 
   let { config } = $props();
-  let data = $state(last);
-  let error = $state("");
+  const page = poll(async () => (last = config.releases ? await api("/api/activity") : null), { every: activityDelay, start: last });
+  const data = $derived(page.data);
+  const error = $derived(page.error);
 
-  async function load() {
-    try {
-      data = last = await api("/api/activity");
-      error = "";
-    } catch (e) {
-      error = e.message;
-    }
-  }
-
-  $effect(() => {
-    if (!config.releases) return;
-    let timer;
-    let left = false;
-    const next = () => {
-      if (!left) timer = setTimeout(tick, activityDelay(last));
-    };
-    const tick = () => (document.visibilityState === "visible" ? load().then(next) : next());
-    load().then(next);
-    return () => {
-      left = true;
-      clearTimeout(timer);
-    };
-  });
 </script>
 
 <h2>Activity</h2>
