@@ -41,6 +41,7 @@ type fakeCluster struct {
 	rollbackPR    string
 	logQuery      kube.LogQuery
 	readErr       error
+	appsErr       error
 	jobsErr       error
 	restoreErr    error
 	templateError string
@@ -48,10 +49,11 @@ type fakeCluster struct {
 }
 
 func (f *fakeCluster) Overview(context.Context) (*kube.Overview, error) {
-	return &kube.Overview{Namespaces: 3}, f.readErr
+	return &kube.Overview{Namespaces: 3, Pods: []kube.PodBrief{{Namespace: "shop", Name: "a-1"}}}, f.readErr
 }
 func (f *fakeCluster) Apps(context.Context) ([]kube.App, error) {
-	return []kube.App{{Name: "a", Namespace: "shop", Env: "production", Group: "shop", Healthy: true}}, nil
+	return []kube.App{{Name: "a", Namespace: "shop", Env: "production", Group: "shop", Healthy: true,
+		Workloads: []kube.Workload{{Kind: "Deployment", Name: "a", Pods: []kube.PodInfo{{Name: "a-1"}}}}}}, f.appsErr
 }
 func (f *fakeCluster) ScheduledJobs(context.Context) ([]kube.ScheduledJob, error) {
 	if f.jobsErr != nil {
@@ -835,5 +837,20 @@ func TestDockerNotConfigured(t *testing.T) {
 	s, _, _, _ = newServer(Options{Docker: fakeDocker{err: doco.ErrNotConfigured}})
 	if rec := do(s, "GET", "/api/docker", "", nil); rec.Code != http.StatusNotImplemented {
 		t.Fatalf("a client without a key: got %d", rec.Code)
+	}
+}
+
+func TestOverviewNamesTheApplicationOfAPod(t *testing.T) {
+	s, fc, _, logs := newServer(Options{})
+	if rec := do(s, "GET", "/api/overview", "", nil); !strings.Contains(rec.Body.String(), `"owner":{"env":"production","group":"shop"`) {
+		t.Errorf("answer = %s", rec.Body)
+	}
+	fc.appsErr = errors.New("boom")
+	rec := do(s, "GET", "/api/overview", "", nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"name":"a-1"`) || !strings.Contains(rec.Body.String(), `"owner":null`) {
+		t.Errorf("without the apps = %d %s, want the pods without an application", rec.Code, rec.Body)
+	}
+	if !strings.Contains(logs.String(), "boom") {
+		t.Errorf("log = %q, want the reason", logs)
 	}
 }

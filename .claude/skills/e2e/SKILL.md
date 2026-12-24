@@ -33,7 +33,7 @@ cd frontend && npx playwright test -g "Run now"        # by title
 ## Writing a spec
 
 - One file per view or flow: `navigation`, `overview`, `apps`, `logs`,
-  `live-logs`, `app-detail`, `releases`, `activity`, `backups`, `docker`, `load`, `sort`, `dialogs`,
+  `live-logs`, `app-detail`, `releases`, `activity`, `backups`, `docker`, `load`, `sort`, `item`, `dialogs`,
   `failures`, `empty`, `session`, `phone`, `readonly`.
 - **Always import from `./fixtures.js`**, never `@playwright/test`:
   ```js
