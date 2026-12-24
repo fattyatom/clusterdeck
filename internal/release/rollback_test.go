@@ -11,6 +11,7 @@ import (
 
 	"github.com/fattyatom/clusterdeck/internal/gitops"
 	"github.com/fattyatom/clusterdeck/internal/kube"
+	"github.com/fattyatom/clusterdeck/internal/platform"
 	"github.com/fattyatom/clusterdeck/internal/verify"
 )
 
@@ -211,10 +212,10 @@ func rollableRecorder(t *testing.T) *rollable {
 	return x
 }
 
-func (x *rollable) request(data bool) RollbackRequest {
-	req := RollbackRequest{To: goodID, Data: data, Confirm: "testing/shop"}
+func (x *rollable) request(data bool) platform.RollbackRequest {
+	req := platform.RollbackRequest{To: goodID, Confirm: "testing/shop"}
 	if data {
-		req.Snapshot = dump(now.Add(-110 * time.Second))
+		req.Data = dump(now.Add(-110 * time.Second))
 	}
 	return req
 }
@@ -266,33 +267,34 @@ func TestRollbackIsRefused(t *testing.T) {
 		return []any{p}
 	}
 	for name, tc := range map[string]struct {
-		setup func(*rollable, *RollbackRequest)
+		setup func(*rollable, *platform.RollbackRequest)
 		user  string
 		is    error
 		says  string
 	}{
 		"nobody asked":          {user: "-", is: kube.ErrForbidden, says: "person"},
-		"not confirmed":         {setup: func(_ *rollable, q *RollbackRequest) { q.Confirm = "shop" }, says: "type testing/shop"},
-		"another target":        {setup: func(_ *rollable, q *RollbackRequest) { q.To = "testing-shop-0000000" }, says: "changed since"},
-		"another snapshot":      {setup: func(_ *rollable, q *RollbackRequest) { q.Snapshot = "/backups/other" }, says: "changed since"},
-		"data without a file":   {setup: func(_ *rollable, q *RollbackRequest) { q.Snapshot = "" }, says: "changed since"},
-		"namespace not allowed": {setup: func(x *rollable, _ *RollbackRequest) { x.cluster.denied = kube.ErrForbidden }, is: kube.ErrForbidden, says: ""},
-		"git moved on": {setup: func(x *rollable, _ *RollbackRequest) {
+		"not confirmed":         {setup: func(_ *rollable, q *platform.RollbackRequest) { q.Confirm = "shop" }, says: "type testing/shop"},
+		"another target":        {setup: func(_ *rollable, q *platform.RollbackRequest) { q.To = "testing-shop-0000000" }, says: "changed since"},
+		"another snapshot":      {setup: func(_ *rollable, q *platform.RollbackRequest) { q.Data = "/backups/other" }, says: "changed since"},
+		"namespace not allowed": {setup: func(x *rollable, _ *platform.RollbackRequest) { x.cluster.denied = kube.ErrForbidden }, is: kube.ErrForbidden, says: ""},
+		"git moved on": {setup: func(x *rollable, _ *platform.RollbackRequest) {
 			x.api.byPath[shopDir+"/testing"] = gitCommit("newer", 0, "me")
 		}, says: "newer change"},
-		"git unreadable":   {setup: func(x *rollable, _ *RollbackRequest) { x.api.fail = "/commits" }, is: errAny, says: "newest change could not be read"},
-		"pulls unreadable": {setup: func(x *rollable, _ *RollbackRequest) { x.api.fail = "/pulls" }, is: errAny, says: "open pull requests could not be read"},
-		"pin-promoter rolls back": {setup: func(x *rollable, _ *RollbackRequest) {
+		"git unreadable":   {setup: func(x *rollable, _ *platform.RollbackRequest) { x.api.fail = "/commits" }, is: errAny, says: "newest change could not be read"},
+		"pulls unreadable": {setup: func(x *rollable, _ *platform.RollbackRequest) { x.api.fail = "/pulls" }, is: errAny, says: "open pull requests could not be read"},
+		"pin-promoter rolls back": {setup: func(x *rollable, _ *platform.RollbackRequest) {
 			x.api.other["/pulls"] = pullFrom(map[string]any{"labels": labels(LabelRollback), "body": footer(map[string]any{"path": shopDir + "/testing/kustomization.yaml"})})
 		}, says: "#12 already"},
-		"clusterdeck has one open": {setup: func(x *rollable, _ *RollbackRequest) {
+		"clusterdeck has one open": {setup: func(x *rollable, _ *platform.RollbackRequest) {
 			x.api.other["/pulls"] = pullFrom(map[string]any{"head": map[string]any{"ref": gitops.BranchFor("shop-testing", rev1) + "0000000"}})
 		}, says: "#12 already"},
-		"git refuses": {setup: func(x *rollable, _ *RollbackRequest) { x.git.openErr = fmt.Errorf("%w: same", gitops.ErrNoChange) }, says: "same"},
-		"never on main": {setup: func(x *rollable, _ *RollbackRequest) {
+		"git refuses": {setup: func(x *rollable, _ *platform.RollbackRequest) {
+			x.git.openErr = fmt.Errorf("%w: same", gitops.ErrNoChange)
+		}, says: "same"},
+		"never on main": {setup: func(x *rollable, _ *platform.RollbackRequest) {
 			x.git.openErr = fmt.Errorf("%w: not on main", gitops.ErrInvalid)
 		}, says: "not on main"},
-		"github fails": {setup: func(x *rollable, _ *RollbackRequest) { x.git.openErr = errors.New("boom") }, is: errAny, says: "boom"},
+		"github fails": {setup: func(x *rollable, _ *platform.RollbackRequest) { x.git.openErr = errors.New("boom") }, is: errAny, says: "boom"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			x := rollableRecorder(t)
@@ -384,16 +386,16 @@ func TestRestoringOnlyTheData(t *testing.T) {
 	saved("/backups/testing/shop/b.gz")(&x.view[1])
 	x.view[1].State = StateReverted
 	x.mu.Unlock()
-	q := RollbackRequest{To: currentID, Snapshot: "/backups/testing/shop/b.gz", Confirm: "testing/shop"}
+	q := platform.RollbackRequest{To: currentID, Confirm: "testing/shop"}
 	if _, err := x.Rollback(ctx, goodID, q, "me"); !errors.Is(err, kube.ErrInvalid) {
 		t.Fatalf("without data: %v", err)
 	}
-	q.Data = true
+	q.Data = "/backups/testing/shop/b.gz"
 	if _, err := x.Rollback(ctx, goodID, q, "me"); err != nil {
 		t.Fatal(err)
 	}
 	got := x.git.restores[0]
-	if !got.DataOnly || got.ReleaseID != goodID || got.FromRevision != rev1 || got.ToRevision != "" || got.Snapshot != q.Snapshot {
+	if !got.DataOnly || got.ReleaseID != goodID || got.FromRevision != rev1 || got.ToRevision != "" || got.Snapshot != q.Data {
 		t.Fatalf("request = %+v", got)
 	}
 }
@@ -455,5 +457,42 @@ func TestADataRestoreDoesNotRevertTheRollback(t *testing.T) {
 	Settle(list)
 	if list[0].State != StateApplied {
 		t.Fatalf("the rollback became %s", list[0].State)
+	}
+}
+
+func TestTheDialogOfARollback(t *testing.T) {
+	at := now.Add(-time.Hour)
+	p := Plan{Kind: PlanRollback, Confirm: "testing/shop", To: Target{ID: goodID, Revision: rev2 + "2222222", Images: []string{"example/shop:1"}},
+		Snapshot: &Snapshot{File: "/backups/a.gz", TakenAt: at}, WithData: true, Checked: verify.Good}
+	ask := p.Ask()
+	v := ask.Versions[0]
+	if ask.Title != "Roll back" || ask.Confirm != "testing/shop" || v.ID != goodID || v.Name != "2222222" || !v.Chosen || v.Warning != "" || !strings.Contains(v.Merge, "merges it right away") {
+		t.Errorf("%+v", ask)
+	}
+	keep, old := v.Data[0], v.Data[1]
+	if keep.ID != "" || keep.Chosen || old.ID != "/backups/a.gz" || !old.Chosen || !old.At.Equal(at) || !strings.Contains(old.Warnings[0], "is lost") {
+		t.Errorf("data = %+v", v.Data)
+	}
+
+	p.WithData = false
+	if d := p.Ask().Versions[0].Data; !d[0].Chosen || d[1].Chosen {
+		t.Errorf("a blocked release must leave the data alone unless asked: %+v", d)
+	}
+	p.Snapshot, p.NoData, p.Checked = nil, "this app takes no backup before a release", ""
+	v = p.Ask().Versions[0]
+	if len(v.Data) != 1 || !v.Data[0].Chosen || v.DataNote != "Its data can't go back: this app takes no backup before a release." || v.Warning != "The health checks never confirmed that 2222222 ran well." {
+		t.Errorf("without a snapshot, never checked: %+v", v)
+	}
+}
+
+func TestTheDialogOfADataRestore(t *testing.T) {
+	p := Plan{Kind: PlanRestore, To: Target{ID: goodID, Revision: "v1.2.3"}, Snapshot: &Snapshot{File: "/backups/a.gz", TakenAt: now}, WithData: true}
+	ask := p.Ask()
+	v := ask.Versions[0]
+	if ask.Title != "Restore data" || v.Name != "Stay on v1.2.3" || v.Warning != "" || len(v.Data) != 1 || !v.Data[0].Chosen || v.DataNote != "" {
+		t.Errorf("%+v", ask)
+	}
+	if strings.Contains(v.Data[0].Warnings[0], "version and settings") {
+		t.Errorf("only the data goes back: %v", v.Data[0].Warnings)
 	}
 }

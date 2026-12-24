@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fmtBytes, fmtCores, fmtValue, fmtAgo, pct, bounds, linePath, parseRoute, rolloutsHref, releasesHref, appsHref, fmtAge, shortRev, autoRollbackText, linkify, matchesApp, parseQuery, withQuery, pointAt, seriesStats, panelTarget, fmtDuration, shortTag } from "./format.js";
+import { fmtBytes, fmtCores, fmtValue, fmtAgo, pct, bounds, linePath, parseRoute, rolloutsHref, releasesHref, appsHref, fmtAge, shortRev, autoRollbackText, linkify, matchesApp, parseQuery, withQuery, pointAt, seriesStats, panelTarget, shortTag } from "./format.js";
 
 test("fmtBytes picks a binary unit", () => {
   assert.equal(fmtBytes(512), "512 B");
@@ -148,16 +148,6 @@ test("seriesStats sums up a series", () => {
 test("panelTarget reads the label kind from a panel id", () => {
   assert.equal(panelTarget("node_cpu"), "node");
   assert.equal(panelTarget("namespace_restarts"), "namespace");
-});
-
-test("fmtDuration rounds to the largest useful unit", () => {
-  assert.equal(fmtDuration(0), "done");
-  assert.equal(fmtDuration(-5), "done");
-  assert.equal(fmtDuration(42), "42s");
-  assert.equal(fmtDuration(2400), "40m");
-  assert.equal(fmtDuration(3600), "1h");
-  assert.equal(fmtDuration(5400), "1h 30m");
-  assert.equal(fmtDuration(null), "–");
 });
 
 const A = "sha256:f736285a1c0e9b4d7e3f2a6c8b5d1e0f9a7c3b2e4d6f8a0c1b3e5d7f9a2c4e6b8";

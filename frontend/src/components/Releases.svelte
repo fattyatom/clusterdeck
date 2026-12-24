@@ -77,4 +77,4 @@
   {/if}
 </section>
 
-<RollbackDialog bind:open={asking.open} id={asking.id} done={page.reload} />
+<RollbackDialog bind:open={asking.open} path="/api/releases/{encodeURIComponent(asking.id)}/rollback" subject={asking.id} done={page.reload} />

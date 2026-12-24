@@ -16,10 +16,10 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
 	"github.com/fattyatom/clusterdeck/internal/doco"
-	"github.com/fattyatom/clusterdeck/internal/gitops"
 	"github.com/fattyatom/clusterdeck/internal/kube"
 	"github.com/fattyatom/clusterdeck/internal/metrics"
 	"github.com/fattyatom/clusterdeck/internal/netfail"
+	"github.com/fattyatom/clusterdeck/internal/platform"
 	"github.com/fattyatom/clusterdeck/internal/release"
 	"github.com/fattyatom/clusterdeck/internal/stack"
 )
@@ -32,16 +32,15 @@ type Docker interface {
 // Stacks rolls Docker apps back in git.
 type Stacks interface {
 	Names(ctx context.Context) ([]string, error)
-	Versions(ctx context.Context, name string) ([]gitops.StackVersion, error)
-	Backups(ctx context.Context, name string) ([]stack.Backup, error)
-	RollBack(ctx context.Context, name string, req stack.Request, user string) (string, error)
+	Plan(ctx context.Context, name string) (platform.RollbackPlan, error)
+	RollBack(ctx context.Context, name string, req platform.RollbackRequest, user string) (string, error)
 }
 
 type Releases interface {
 	Releases(applications []string) release.List
 	Activity(ctx context.Context) release.Activity
 	Plan(id string) (release.Plan, error)
-	Rollback(ctx context.Context, id string, req release.RollbackRequest, user string) (string, error)
+	Rollback(ctx context.Context, id string, req platform.RollbackRequest, user string) (string, error)
 }
 
 type Login interface {
@@ -121,8 +120,7 @@ func New(cluster Provider, provider metrics.Provider, opts Options) *Server {
 	s.mux.Handle("GET /api/metrics/{panel}", s.read(s.handleMetrics))
 	s.mux.Handle("GET /api/pods/{ns}/{pod}/logs", s.read(s.handleLogs))
 	s.mux.Handle("GET /api/rollouts/{ns}/{app}", s.read(s.handleRollouts))
-	s.mux.Handle("GET /api/docker/{stack}/versions", s.read(s.handleStackVersions))
-	s.mux.Handle("GET /api/docker/{stack}/backups", s.read(s.handleStackBackups))
+	s.mux.Handle("GET /api/docker/{stack}/rollback", s.read(s.handleStackPlan))
 	s.mux.Handle("POST /api/docker/{stack}/rollback", s.action(s.handleStackRollback))
 	s.mux.Handle("GET /api/releases", s.read(s.handleReleases))
 	s.mux.Handle("GET /api/releases/{id}/rollback", s.read(s.handleRollbackPlan))
@@ -512,27 +510,15 @@ func (s *Server) handleSync(_ http.ResponseWriter, r *http.Request) (string, err
 	return s.cluster.SyncArgo(r.Context(), r.PathValue("ns"), r.PathValue("app"), userFrom(r))
 }
 
-func (s *Server) handleStackVersions(w http.ResponseWriter, r *http.Request) error {
+func (s *Server) handleStackPlan(w http.ResponseWriter, r *http.Request) error {
 	if s.opts.Stacks == nil {
 		return stack.ErrNotConfigured
 	}
-	versions, err := s.opts.Stacks.Versions(r.Context(), r.PathValue("stack"))
+	plan, err := s.opts.Stacks.Plan(r.Context(), r.PathValue("stack"))
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, versions)
-	return nil
-}
-
-func (s *Server) handleStackBackups(w http.ResponseWriter, r *http.Request) error {
-	if s.opts.Stacks == nil {
-		return stack.ErrNotConfigured
-	}
-	backups, err := s.opts.Stacks.Backups(r.Context(), r.PathValue("stack"))
-	if err != nil {
-		return err
-	}
-	writeJSON(w, http.StatusOK, backups)
+	writeJSON(w, http.StatusOK, plan)
 	return nil
 }
 
@@ -540,7 +526,7 @@ func (s *Server) handleStackRollback(_ http.ResponseWriter, r *http.Request) (st
 	if s.opts.Stacks == nil {
 		return "", stack.ErrNotConfigured
 	}
-	var body stack.Request
+	var body platform.RollbackRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		return "", errors.Join(kube.ErrInvalid, err)
 	}
@@ -576,7 +562,7 @@ func (s *Server) handleRollbackPlan(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, plan)
+	writeJSON(w, http.StatusOK, plan.Ask())
 	return nil
 }
 
@@ -584,7 +570,7 @@ func (s *Server) handleReleaseRollback(_ http.ResponseWriter, r *http.Request) (
 	if s.opts.Releases == nil {
 		return "", release.ErrNotConfigured
 	}
-	var body release.RollbackRequest
+	var body platform.RollbackRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		return "", errors.Join(kube.ErrInvalid, err)
 	}

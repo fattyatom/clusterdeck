@@ -13,6 +13,7 @@ import (
 	"github.com/fattyatom/clusterdeck/internal/doco"
 	"github.com/fattyatom/clusterdeck/internal/gitops"
 	"github.com/fattyatom/clusterdeck/internal/kube"
+	"github.com/fattyatom/clusterdeck/internal/platform"
 )
 
 var ErrNotConfigured = errors.New("rollback of Docker apps is not configured")
@@ -54,22 +55,6 @@ type Rollbacks struct {
 	names []string
 	err   error
 	read  time.Time
-}
-
-// Request repeats what the person saw: From is the newest version of the list
-// they chose To from. Backup is the id of one, gitops.BeforeUpdate, or "" to leave the data alone.
-// With a Backup, To may be "" to leave the version alone.
-type Request struct {
-	From    string `json:"from"`
-	To      string `json:"to"`
-	Backup  string `json:"backup"`
-	Confirm string `json:"confirm"`
-}
-
-// Backup is one that the data of an app can go back to.
-type Backup struct {
-	ID string    `json:"id"`
-	At time.Time `json:"at"`
 }
 
 func refuse(format string, args ...any) error {
@@ -128,38 +113,9 @@ func (r *Rollbacks) offered(ctx context.Context, name string) error {
 	return nil
 }
 
-// Versions lists what a stack can go back to, newest first.
-func (r *Rollbacks) Versions(ctx context.Context, name string) ([]gitops.StackVersion, error) {
-	if err := r.offered(ctx, name); err != nil {
-		return nil, err
-	}
-	deployed := ""
-	// Without an answer from doco-cd only the mark of the running version is missing.
-	if app, err := r.Docker.App(ctx, name); err == nil {
-		deployed = app.Revision
-	}
-	versions, err := r.Reader.StackVersions(ctx, r.From, name, deployed)
-	return versions, asked(err)
-}
-
-// Backups lists what the data of a stack can go back to, newest first.
-func (r *Rollbacks) Backups(ctx context.Context, name string) ([]Backup, error) {
-	if err := r.offered(ctx, name); err != nil {
-		return nil, err
-	}
-	taken, err := r.Docker.Backups(ctx, name)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]Backup, 0, len(taken))
-	for _, b := range taken {
-		out = append(out, Backup{ID: gitops.Backup(b.Start, b.End), At: b.Start})
-	}
-	return out, nil
-}
-
-// RollBack opens the pull request a person confirmed, and has it merged.
-func (r *Rollbacks) RollBack(ctx context.Context, name string, req Request, user string) (string, error) {
+// RollBack opens the pull request a person confirmed, and has it merged. The data
+// asked for is a backup, gitops.BeforeUpdate, or "" to leave it alone.
+func (r *Rollbacks) RollBack(ctx context.Context, name string, req platform.RollbackRequest, user string) (string, error) {
 	if user == "" {
 		return "", fmt.Errorf("%w: a rollback needs a person to ask for it", kube.ErrForbidden)
 	}
@@ -173,24 +129,24 @@ func (r *Rollbacks) RollBack(ctx context.Context, name string, req Request, user
 	if req.Confirm != name {
 		return "", refuse("type %s to confirm", name)
 	}
-	if req.Backup == "" && req.To == "" {
+	if req.Data == "" && req.To == "" {
 		return "", refuse("pick a version or a backup to go back to")
 	}
-	if req.Backup != "" && req.Backup != gitops.BeforeUpdate {
-		backups, err := r.Backups(ctx, name)
+	if req.Data != "" && req.Data != gitops.BeforeUpdate {
+		backups, err := r.Docker.Backups(ctx, name)
 		if err != nil {
 			return "", err
 		}
-		if !slices.ContainsFunc(backups, func(b Backup) bool { return b.ID == req.Backup }) {
+		if !slices.ContainsFunc(backups, func(b doco.Backup) bool { return gitops.Backup(b.Start, b.End) == req.Data }) {
 			return "", refuse("that backup is not among the last ones of %s any more; look again", name)
 		}
 	}
-	pr, err := r.Writer.RollBackStack(ctx, gitops.StackRequest{Stacks: r.From, Name: name, From: req.From, To: req.To, Backup: req.Backup, User: user})
+	pr, err := r.Writer.RollBackStack(ctx, gitops.StackRequest{Stacks: r.From, Name: name, From: req.From, To: req.To, Backup: req.Data, User: user})
 	if err != nil {
 		return "", asked(err)
 	}
 	said := outcome(pr)
-	if req.Backup != "" && pr.Unmerged != "" && !pr.Existing {
+	if req.Data != "" && pr.Unmerged != "" && !pr.Existing {
 		said += " Merge it within a day: after that the data stays as it is."
 	}
 	return said, nil

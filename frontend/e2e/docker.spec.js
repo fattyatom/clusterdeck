@@ -56,62 +56,71 @@ test("apps doco-cd refuses are a notice beside the cluster's apps", async ({ pag
   await expect(page.locator(".app-tile", { hasText: g.key }).first()).toBeVisible();
 });
 
-// open shows the rollback dialog of an app, and the versions it must list.
-async function open(page, world, name) {
-  const a = need(rollable(world), (a) => !name || a.namespace === name, "a Docker app that can be rolled back");
-  const versions = await world.get(`/api/docker/${a.namespace}/versions`);
+const planOf = (world, a) => world.get(`/api/docker/${a.namespace}/rollback`);
+
+// choosable are the versions a plan offers, without the choice to stay.
+const choosable = (plan) => plan.versions.filter((v) => v.id);
+
+// restores says whether the data of an app can go back.
+const restores = (plan) => plan.versions.some((v) => v.data.some((d) => d.id));
+
+// open shows the rollback dialog of an app, and the plan it must show.
+async function open(page, world, wanted = () => true) {
+  const plans = await Promise.all(rollable(world).map(async (a) => ({ a, plan: await planOf(world, a) })));
+  const { a, plan } = need(plans, ({ plan }) => wanted(plan), "a Docker app that can be rolled back");
   await page.goto(`/${appPageHref(a)}`);
   await row(page, a.namespace).getByRole("button", { name: "Roll back…" }).click();
   const d = dialog(page, "Roll back");
-  await expect(d.getByRole("radio").first()).toBeVisible();
-  const backups = versions[0].restores ? await world.get(`/api/docker/${a.namespace}/backups`) : [];
-  return { a, versions, backups, d, go: d.getByRole("button", { name: "Roll back", exact: true }), choice: (v) => d.getByRole("radio", { name: new RegExp(v.revision.slice(0, 7)) }) };
+  await expect(d.getByRole("group", { name: "Go back to" }).getByRole("radio")).toHaveCount(plan.versions.length);
+  return {
+    a,
+    plan,
+    d,
+    go: d.getByRole("button", { name: "Roll back", exact: true }),
+    confirm: () => d.getByLabel(/to confirm$/).fill(plan.confirm),
+    choice: (v) => d.getByRole("radio", { name: new RegExp(`^${esc(v.name)}`) }),
+    data: d.getByRole("group", { name: "Data" }).getByRole("radio"),
+    keep: d.getByRole("radio", { name: /^Keep/ }),
+    before: d.getByRole("radio", { name: /^From just before this version was updated/ }),
+    backup: d.getByRole("radio", { name: /^Backup, / }),
+  };
+}
+
+// asked confirms the dialog, and returns what it sent.
+async function asked(page, { d, go, confirm }, answer = "Merged pull request #") {
+  await confirm();
+  const sent = page.waitForRequest((r) => r.method() === "POST");
+  await go.click();
+  const body = (await sent).postDataJSON();
+  await expect(d).toContainText(answer);
+  return body;
 }
 
 test("a Docker app goes back to a version once confirmed, and is merged", async ({ page, world }) => {
-  const { a, versions, d, go, choice } = await open(page, world);
-  const v = need(versions.slice(1), (v) => !v.blocked && !v.review, "a version that can be gone back to");
-  await expect(d.getByRole("group", { name: "Go back to" }).getByRole("radio", { name: /^[0-9a-f]{7} / })).toHaveCount(versions.length - 1);
+  const it = await open(page, world, (p) => !restores(p));
+  const { a, plan, d, go, choice, data, keep } = it;
+  const v = need(choosable(plan), (v) => !v.blocked && v.merge.includes("merges it right away"), "a version that can be gone back to");
   await expect(d).toContainText(v.title);
   await expect(d).toContainText(v.images[0]);
-  await expect(d).toContainText("Its data stays as it is now");
   await choice(v).check();
+  await expect(data, "an app without a restore step has no other data").toHaveCount(1);
+  await expect(keep).toBeChecked();
+  await expect(d).toContainText("Its data stays as it is now");
   await expect(go).toBeDisabled();
   await d.getByLabel(/to confirm$/).fill("something else");
   await expect(go).toBeDisabled();
-  await d.getByLabel(/to confirm$/).fill(a.namespace);
-  const sent = page.waitForRequest((r) => r.method() === "POST");
-  await go.click();
-  expect((await sent).postDataJSON()).toEqual({ from: versions[0].revision, to: v.revision, backup: "", confirm: a.namespace });
-  await expect(d).toContainText("Merged pull request #");
+  expect(await asked(page, it)).toEqual({ from: plan.from, to: v.id, data: "", confirm: a.namespace });
   await expect(d).toContainText(/https:\/\/\S+\/pull\/\d+/);
 });
 
-// restorable opens the dialog of an app whose data can go back too.
-async function restorable(page, world) {
-  for (const { namespace: name } of rollable(world)) {
-    const versions = await world.get(`/api/docker/${name}/versions`);
-    if (versions[0].restores) {
-      const it = await open(page, world, name);
-      const data = it.d.getByRole("group", { name: "Data" });
-      await expect(data.getByRole("radio", { name: /^(Keep|Backup from)/ })).toHaveCount(it.backups.length + 1);
-      return { ...it, data, before: data.getByRole("radio", { name: /^From just before this version was updated/ }), keep: data.getByRole("radio", { name: /^Keep/ }), backup: data.getByRole("radio", { name: /^Backup from/ }) };
-    }
-  }
-  throw new Error("the demo has no Docker app whose data can go back");
-}
-
 test("a rollback brings back the data the version had, unless told otherwise", async ({ page, world }) => {
-  const { a, versions, d, go, choice, keep, before } = await restorable(page, world);
-  const v = need(versions.slice(1), (v) => v.copiedAt && !v.blocked && !v.review, "a version whose data was copied before it was updated");
+  const it = await open(page, world, restores);
+  const { a, plan, d, choice, keep, before } = it;
+  const v = need(choosable(plan), (v) => v.data.some((d) => d.id === "before-update") && !v.blocked, "a version whose data was copied before it was updated");
   await choice(v).check();
   await expect(before).toBeChecked();
   await expect(d).toContainText("Everything saved after that is lost");
-  await d.getByLabel(/to confirm$/).fill(a.namespace);
-  const sent = page.waitForRequest((r) => r.method() === "POST");
-  await go.click();
-  expect((await sent).postDataJSON()).toEqual({ from: versions[0].revision, to: v.revision, backup: "before-update", confirm: a.namespace });
-  await expect(d).toContainText("Merged pull request #");
+  expect(await asked(page, it)).toEqual({ from: plan.from, to: v.id, data: "before-update", confirm: a.namespace });
   await d.getByRole("button", { name: "Close" }).last().click();
   await row(page, a.namespace).getByRole("button", { name: "Roll back…" }).click();
   await choice(v).check();
@@ -120,120 +129,71 @@ test("a rollback brings back the data the version had, unless told otherwise", a
 });
 
 test("every backup shows the version it is from, and one that is too new warns", async ({ page, world }) => {
-  const { versions, d, choice, keep, before, backup } = await restorable(page, world);
-  const v = need(versions.slice(1), (v) => v.copiedAt, "a version whose data was copied before it was updated");
-  const named = (image) => new RegExp(`${image.replaceAll(".", "\\.")}$`);
+  const { plan, d, choice, keep, before, backup } = await open(page, world, restores);
+  const v = need(choosable(plan), (v) => v.data.some((d) => d.warnings.length > 1), "a version with a backup from a newer one");
   await choice(v).check();
-  await expect(before).toHaveAccessibleName(named(v.images[0]));
-  await expect(backup.first()).toHaveAccessibleName(named(versions[0].images[0]));
-  await expect(backup.last()).toHaveAccessibleName(named(v.images[0]));
+  for (const c of v.data.filter((c) => c.version)) await expect(d.getByRole("radio", { name: new RegExp(`${esc(c.version)}$`) }).first()).toBeVisible();
   const warning = d.getByText("may not be able to read it");
   await backup.first().check();
   await expect(warning).toBeVisible();
-  await expect(d).toContainText(`from a newer version, ${versions[0].images[0]}`);
   for (const other of [backup.last(), before, keep]) {
     await other.check();
     await expect(warning).toHaveCount(0);
   }
 });
 
-test("a version without a copy of its data keeps the data, and staying offers no copy", async ({ page, world }) => {
-  const { versions, d, choice, keep, before } = await restorable(page, world);
-  const v = need(versions.slice(1), (v) => !v.copiedAt && !v.blocked, "a version without a copy of its data");
-  await choice(v).check();
-  await expect(before).toHaveCount(0);
-  await expect(keep).toBeChecked();
-  await d.getByRole("radio", { name: /^Stay on the current version/ }).check();
-  await expect(before).toHaveCount(0);
-  await expect(keep).toBeChecked();
-});
-
 test("a Docker app goes back together with a backup of its data", async ({ page, world }) => {
-  const { a, versions, backups, d, go, choice, keep, backup } = await restorable(page, world);
-  const v = need(versions.slice(1), (v) => v.restores && !v.blocked && !v.review, "a version whose data can go back too");
+  const it = await open(page, world, restores);
+  const { a, plan, d, choice, keep, backup } = it;
+  const v = need(choosable(plan), (v) => v.data.filter((c) => c.id).length > 2 && !v.blocked, "a version with more than one backup to go back to");
   await choice(v).check();
   await keep.check();
   await expect(d).toContainText("Its data stays as it is now");
   await backup.nth(1).check();
   await expect(d).toContainText("Everything saved after that is lost");
   await expect(d).not.toContainText("Its data stays as it is now");
-  await d.getByLabel(/to confirm$/).fill(a.namespace);
-  const sent = page.waitForRequest((r) => r.method() === "POST");
-  await go.click();
-  expect((await sent).postDataJSON()).toEqual({ from: versions[0].revision, to: v.revision, backup: backups[1].id, confirm: a.namespace });
-  await expect(d).toContainText("Merged pull request #");
+  expect(await asked(page, it)).toEqual({ from: plan.from, to: v.id, data: v.data.filter((c) => c.name === "Backup")[1].id, confirm: a.namespace });
 });
 
 test("only the data of a Docker app goes back, once a backup is chosen", async ({ page, world }) => {
-  const { a, versions, backups, d, go, backup } = await restorable(page, world);
+  const it = await open(page, world, restores);
+  const { a, plan, d, go, confirm, before, keep, backup } = it;
   await d.getByRole("radio", { name: /^Stay on the current version/ }).check();
-  await d.getByLabel(/to confirm$/).fill(a.namespace);
+  await expect(before.or(keep)).toHaveCount(0);
+  await confirm();
   await expect(go).toBeDisabled();
-  await expect(d).toContainText("Pick an earlier version, a backup, or both");
+  await expect(d).toContainText("Pick what to go back to");
   await backup.first().check();
-  const sent = page.waitForRequest((r) => r.method() === "POST");
-  await go.click();
-  expect((await sent).postDataJSON()).toEqual({ from: versions[0].revision, to: "", backup: backups[0].id, confirm: a.namespace });
-  await expect(d).toContainText("Merged pull request #");
+  expect(await asked(page, it)).toEqual({ from: plan.from, to: "", data: plan.versions[0].data[0].id, confirm: a.namespace });
 });
 
 test("a version from before backups could be restored keeps the data", async ({ page, world }) => {
-  const { a, versions, d, go, choice, backup, keep } = await restorable(page, world);
-  const v = need(versions.slice(1), (v) => !v.restores && !v.blocked, "a version that cannot restore data");
+  const it = await open(page, world, restores);
+  const { plan, d, choice, data, keep, backup } = it;
+  const v = need(choosable(plan), (v) => v.dataNote && !v.blocked, "a version that cannot restore data");
   await backup.first().check();
   await choice(v).check();
-  await expect(backup.first()).toBeDisabled();
+  await expect(data).toHaveCount(1);
   await expect(keep).toBeChecked();
   await expect(d).toContainText("That version can't restore a backup");
-  await expect(d).toContainText("Its data stays as it is now");
-  await d.getByLabel(/to confirm$/).fill(a.namespace);
-  const sent = page.waitForRequest((r) => r.method() === "POST");
-  await go.click();
-  expect((await sent).postDataJSON().backup).toBe("");
-});
-
-test("an app without a restore step has no choice of data", async ({ page, world }) => {
-  for (const { namespace: name } of rollable(world)) {
-    const versions = await world.get(`/api/docker/${name}/versions`);
-    if (versions[0].restores) continue;
-    const { d } = await open(page, world, name);
-    await expect(d.getByRole("group", { name: "Data" })).toHaveCount(0);
-    await expect(d.getByRole("radio", { name: /^Stay/ })).toHaveCount(0);
-    return;
-  }
-  throw new Error("the demo has no Docker app without a restore step");
-});
-
-test("backups that are missing or can't be read leave the version choice", async ({ page, world, allowApiErrors }) => {
-  allowApiErrors();
-  await page.route("**/backups", (route) => route.fulfill({ status: 502, json: { error: "doco-cd gave no usable answer" } }));
-  const all = await Promise.all(rollable(world).map(async ({ namespace: name }) => ({ name, versions: await world.get(`/api/docker/${name}/versions`) })));
-  const { name } = need(all, (a) => a.versions[0].restores, "a Docker app whose data can go back");
-  const { d, go } = await open(page, world, name);
-  await expect(d).toContainText("doco-cd gave no usable answer");
-  await d.getByLabel(/to confirm$/).fill(name);
-  await expect(go).toBeEnabled();
-  await d.getByRole("button", { name: "Cancel" }).click();
-  await page.route("**/backups", (route) => route.fulfill({ json: [] }));
-  await row(page, name).getByRole("button", { name: "Roll back…" }).click();
-  await expect(d).toContainText("doco-cd remembers no backup");
+  expect((await asked(page, it, "Opened pull request #")).data).toBe("");
 });
 
 test("a version whose settings changed is left for a person to merge", async ({ page, world }) => {
-  const { a, versions, d, go, choice } = await open(page, world);
-  const v = need(versions.slice(1), (v) => v.review, "a version that needs a look");
+  const { plan, d, go, confirm, choice } = await open(page, world);
+  const v = need(choosable(plan), (v) => v.merge.includes("leaves it for you to merge"), "a version that needs a look");
   await choice(v).check();
-  await expect(d).toContainText("leaves it for you to merge");
-  await d.getByLabel(/to confirm$/).fill(a.namespace);
+  await expect(d).toContainText(v.merge);
+  await confirm();
   await go.click();
   await expect(d).toContainText("is not merged");
 });
 
 test("a version out of reach cannot be chosen, and says why", async ({ page, world }) => {
-  const { versions, d, choice } = await open(page, world);
-  const v = need(versions.slice(1), (v) => v.blocked, "a version that cannot be gone back to");
+  const { plan, d, choice } = await open(page, world);
+  const v = need(choosable(plan), (v) => v.blocked, "a version that cannot be gone back to");
   await expect(choice(v)).toBeDisabled();
-  await expect(d).toContainText(v.blocked);
+  await expect(d).toContainText(v.note);
 });
 
 test("only apps the server names have a rollback", async ({ page, world }) => {
@@ -243,19 +203,21 @@ test("only apps the server names have a rollback", async ({ page, world }) => {
   await expect(row(page, other.namespace).getByRole("button")).toHaveCount(0);
 });
 
-test("an app with one version, or versions that can't be read, says so", async ({ page, world, allowApiErrors }) => {
+test("an app with nothing to go back to, or that can't be read, says so", async ({ page, world, allowApiErrors }) => {
   allowApiErrors();
   const a = need(rollable(world), () => true, "a Docker app that can be rolled back");
-  const name = a.namespace;
-  await page.route("**/versions", (route) => route.fulfill({ json: [{ revision: "abc1234", title: "first", at: new Date().toISOString() }] }));
+  const ask = () => row(page, a.namespace).getByRole("button", { name: "Roll back…" }).click();
+  const d = dialog(page, "Roll back");
+  await page.route("**/rollback", (route) => route.fulfill({ json: { title: "Roll back", from: "abc1234", confirm: a.namespace, versions: [], note: "There is no earlier version." } }));
   await page.goto(`/${appPageHref(a)}`);
-  await row(page, name).getByRole("button", { name: "Roll back…" }).click();
-  await expect(dialog(page, "Roll back")).toContainText("There is no earlier version");
-  await dialog(page, "Roll back").getByRole("button", { name: "Cancel" }).click();
-  await page.route("**/versions", (route) => route.fulfill({ status: 500, json: { error: "github: HTTP 502" } }));
-  await row(page, name).getByRole("button", { name: "Roll back…" }).click();
-  await expect(dialog(page, "Roll back")).toContainText("github: HTTP 502");
-  await expect(dialog(page, "Roll back").getByRole("button", { name: "Roll back", exact: true })).toBeDisabled();
+  await ask();
+  await expect(d).toContainText("There is no earlier version");
+  await expect(d.getByRole("button", { name: "Roll back", exact: true })).toBeDisabled();
+  await d.getByRole("button", { name: "Cancel" }).click();
+  await page.route("**/rollback", (route) => route.fulfill({ status: 500, json: { error: "github: HTTP 502" } }));
+  await ask();
+  await expect(d).toContainText("github: HTTP 502");
+  await expect(d.getByRole("button", { name: "Roll back", exact: true })).toBeDisabled();
 });
 
 test("an app that is rolled back automatically says so, and what was last done", async ({ page, world }) => {

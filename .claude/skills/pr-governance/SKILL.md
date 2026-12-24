@@ -50,6 +50,7 @@ Also fill in:
 - **Mutation checks**: which guards you broke on purpose and saw go red.
 - **Risk**: what could break that tests do not cover (real cluster RBAC,
   GitHub permissions, browser differences), and how to check it after merge.
+  If you run a testing installation, check it there before you start the next change.
 - **Tests changed or removed**: any existing assertion you changed, and why.
   "None" is the normal answer.
 

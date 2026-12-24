@@ -484,7 +484,7 @@ clusterdeck.snapshot none fingerprint=<fp>
 ```
 
 clusterdeck keeps that path on the release and offers the snapshot from before the first
-release being undone. With **Also restore the data** the pull request adds
+release being undone. When that snapshot is chosen, the pull request also adds
 `restore-request.yaml`, and the app's `restore-hook` Job restores it and logs
 `clusterdeck.restored releaseId=<id> snapshot=<path>`. Everything written since the
 snapshot is lost, and the dialog says how long ago that was. A release rolled back without its
