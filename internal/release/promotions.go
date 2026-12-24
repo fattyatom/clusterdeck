@@ -15,6 +15,7 @@ import (
 
 	"github.com/fattyatom/clusterdeck/internal/gitops"
 	"github.com/fattyatom/clusterdeck/internal/kube"
+	"github.com/fattyatom/clusterdeck/internal/platform"
 )
 
 const (
@@ -272,16 +273,6 @@ func ParseMeta(body string) *Meta {
 	return &meta
 }
 
-func AppEnv(p string) (app, env string) {
-	parts := strings.Split(strings.Trim(p, "/"), "/")
-	for i := len(parts) - 1; i > 0; i-- {
-		if parts[i] == "production" || parts[i] == "testing" {
-			return parts[i-1], parts[i]
-		}
-	}
-	return "", ""
-}
-
 func isKustomization(p string) bool {
 	b := path.Base(p)
 	return b == "kustomization.yaml" || b == "kustomization.yml" || b == "Kustomization"
@@ -321,7 +312,7 @@ func (s *Promotions) rowFor(p pull, meta *Meta, labels map[string]bool) Row {
 			r.App, r.Env = meta.App, "production"
 			r.To = ShortSHA(meta.SourceCommit)
 		} else {
-			r.App, r.Env = AppEnv(meta.Path)
+			r.App, r.Env = platform.FromFolder(meta.Path)
 			r.From, r.To = meta.OldTag, meta.NewTag
 		}
 		if r.App == "" {

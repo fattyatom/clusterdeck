@@ -50,7 +50,7 @@ test("Details lists every series and links a namespace to its app", async ({ pag
   await expect(row.getByRole("button", { name: s.label })).toHaveAttribute("aria-pressed", "true");
   await expect(d).toContainText(`Showing ${s.label}`);
   await row.getByRole("link", { name: `${app.name} →` }).click();
-  await expect(page).toHaveURL(new RegExp(`${esc(appPageHref(world.apps, app))}$`));
+  await expect(page).toHaveURL(new RegExp(`${esc(appPageHref(app))}$`));
 });
 
 test("the keyboard steps through a chart and opens the series it is on", async ({ page, world }) => {

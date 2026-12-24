@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fmtBytes, fmtCores, fmtValue, fmtAgo, pct, tone, bounds, linePath, parseRoute, rolloutsHref, releasesHref, appsHref, fmtAge, shortRev, autoRollbackText, linkify, envOf, appGroup, matchesApp, pointAt, seriesStats, panelTarget, fmtDuration, shortTag } from "./format.js";
+import { fmtBytes, fmtCores, fmtValue, fmtAgo, pct, tone, bounds, linePath, parseRoute, rolloutsHref, releasesHref, appsHref, fmtAge, shortRev, autoRollbackText, linkify, matchesApp, pointAt, seriesStats, panelTarget, fmtDuration, shortTag } from "./format.js";
 
 test("fmtBytes picks a binary unit", () => {
   assert.equal(fmtBytes(512), "512 B");
@@ -113,23 +113,12 @@ test("linkify splits out https links only", () => {
   assert.deepEqual(linkify(""), []);
 });
 
-test("envOf reads the namespace suffix", () => {
-  assert.equal(envOf("photos-testing"), "testing");
-  assert.equal(envOf("photos"), "");
-  assert.equal(envOf("cert-manager"), "");
-});
-
-test("appGroup prefers part-of, else the namespace without its environment", () => {
-  assert.equal(appGroup({ namespace: "photos-testing", name: "photos" }), "photos");
-  assert.equal(appGroup({ namespace: "demo", name: "podinfo", partOf: "gitops-demo" }), "gitops-demo");
-  assert.equal(appGroup({ namespace: "argocd", name: "argocd-redis" }), "argocd");
-});
-
 test("matchesApp needs every word to appear somewhere on the card", () => {
-  const a = { name: "shop", namespace: "shop-testing", argo: [{ application: "shop-testing" }], workloads: [{ name: "worker" }] };
+  const a = { name: "shop", namespace: "shop-testing", group: "bakery", argo: [{ application: "shop-testing" }], workloads: [{ name: "worker" }] };
   assert.equal(matchesApp(a, ""), true);
   assert.equal(matchesApp(a, "SHOP"), true);
   assert.equal(matchesApp(a, "shop worker"), true);
+  assert.equal(matchesApp(a, "bakery"), true);
   assert.equal(matchesApp(a, "shop redis"), false);
   assert.equal(matchesApp(a, "photos"), false);
 });

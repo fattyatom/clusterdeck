@@ -1,10 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildCatalog, envFor, envId, envLabel, backupHealth, pickEnv, filterGroups, canAct, groupTone, podState, PLATFORM, splitEnvs, twinLinks, envSwitchHref, restartTargets, restartReport, podTone, operationStatus, argoNamespace, plural, appPageHref } from "./catalog.js";
+import { buildCatalog, envLabel, backupHealth, pickEnv, filterGroups, canAct, groupTone, podState, PLATFORM, splitEnvs, twinLinks, envSwitchHref, restartTargets, restartReport, podTone, operationStatus, argoNamespace, plural, appPageHref } from "./catalog.js";
 
+// The server places each app; these stand for its answer.
+const PLACES = {
+  "shop-testing": ["testing", "shop"], shop: ["production", "shop"], "blog-testing": ["testing", "blog"], argocd: ["platform", "argocd"],
+  "photos-testing": ["testing", "photos"], photos: ["production", "photos"],
+};
 const app = (namespace, name, extra = {}) => ({
   namespace,
   name,
+  env: PLACES[namespace]?.[0],
+  group: PLACES[namespace]?.[1],
   healthy: true,
   restarts: 0,
   argo: [],
@@ -12,21 +19,9 @@ const app = (namespace, name, extra = {}) => ({
   ...extra,
 });
 
-test("envId folds suffix spellings into one environment", () => {
-  assert.equal(envId("test"), "testing");
-  assert.equal(envId("prod"), "production");
-  assert.equal(envId("stage"), "staging");
-  assert.equal(envId("dev"), "dev");
+test("envLabel capitalises an environment", () => {
   assert.equal(envLabel("testing"), "Testing");
   assert.equal(envLabel(""), "");
-});
-
-test("envFor: suffix wins, unsuffixed twin is production, the rest is platform", () => {
-  const twins = new Set(["shop"]);
-  assert.equal(envFor({ namespace: "shop-testing" }, twins), "testing");
-  assert.equal(envFor({ namespace: "shop" }, twins), "production");
-  assert.equal(envFor({ namespace: "argocd" }, twins), PLATFORM);
-  assert.equal(envFor({ namespace: "wiki-prod" }, twins), "production");
 });
 
 test("buildCatalog orders environments testing, production, platform and groups by app name", () => {
@@ -193,9 +188,6 @@ test("plural", () => {
 });
 
 test("appPageHref links an app card to its application page in its environment", () => {
-  const apps = [app("shop", "web"), app("shop-testing", "web"), app("argocd", "argocd-server"), app("wiki", "web", { partOf: "store" })];
-  assert.equal(appPageHref(apps, apps[0]), "#apps/production/shop");
-  assert.equal(appPageHref(apps, apps[1]), "#apps/testing/shop");
-  assert.equal(appPageHref(apps, apps[2]), "#apps/platform/argocd");
-  assert.equal(appPageHref(apps, apps[3]), "#apps/platform/store");
+  assert.equal(appPageHref(app("shop", "web")), "#apps/production/shop");
+  assert.equal(appPageHref(app("wiki", "web", { env: "platform", group: "store" })), "#apps/platform/store");
 });

@@ -12,13 +12,14 @@ Read `tdd` first; this skill is the Go half of its inner loop.
 | Package | Owns | Test seam |
 |---|---|---|
 | `internal/server` | HTTP routes, auth, CSRF header, action audit log, JSON errors | `Provider` (every backend), `KubeExtras` (optional, Kubernetes only; 501 without it), `Releases`, `Docker` and `metrics.Provider` interfaces; `newServer()` and `do()` helpers in `server_test.go` with `fakeCluster` |
+| `internal/platform` | the rules that name an app and its environment, for the packages that need them | pure functions |
 | `internal/kube` | reading the cluster, rollouts, rollback, backups, restore, logs | `k8s.io/client-go/kubernetes/fake` and `dynamic/fake` clientsets |
 | `internal/gitops` | GitHub App auth, rollback pull requests with or without data, merging them, release commit statuses | `httptest.NewServer` standing in for the GitHub API |
 | `internal/metrics` | SigNoz and Prometheus queries for the charts; SigNoz log counts and uptime for the health checks | `httptest.NewServer` |
 | `internal/verify` | judging a release from its logs, uptime and workloads, by the rules in the policy file | fakes for `metrics.Health`, `PolicySource` and `Commits` with a fixed clock; `testdata` shared with pin-promoter's rules |
-| `internal/release` | the release model and state rules, records in ConfigMaps, the recorder, and reading pin-promoter's pull requests | pure functions over `[]Release` with a fixed `now`; `Store`, `GitHub` and `ArgoLister` fakes |
+| `internal/release` | the release model and state rules, records in ConfigMaps, the recorder, reading pin-promoter's pull requests, and rolling failed releases back without a person (`auto.go`) | pure functions over `[]Release` with a fixed `now`; `Store`, `GitHub` and `ArgoLister` fakes |
 | `internal/doco` | reading apps, runs and jobs from doco-cd, without quoting its messages | `doco/fake`, pinned to recorded v0.143.0 answers |
-| `internal/stack` | rolling Docker apps back in git: what is offered, the confirmation, the answer | `Reader`, `Writer` and `Docker` fakes; the git work itself is in `internal/gitops` |
+| `internal/stack` | rolling Docker apps back in git: what is offered, the confirmation, the answer, and doing it without a person (`auto.go`) | `Reader`, `Writer` and `Docker` fakes; the git work itself is in `internal/gitops` |
 | `internal/netfail` | wording a failed request for the browser without its address | pure functions over errors |
 | `internal/rollback` | the rollback service that holds the write access to git, and clusterdeck's client of it | `fakeApps`, `fakeGit`; a `tokenreviews` reactor; client and server over `httptest` |
 | `internal/auth`, `internal/config` | OIDC and env config | `httptest`, `t.Setenv` |
@@ -36,6 +37,10 @@ in `cmd/` or a handler body.
   releases, not in `kube`.
 - **Reading and changing are separate files.** Don't add an action to a file that lists
   things, or a second concern to a file already past about 400 lines.
+- **One place names environments.** Use `platform.Split`, `FromFolder` or
+  `FromApplication`, or the `env` and `group` that `kube` gives each app. Don't read a
+  `-testing` suffix or a folder anywhere else. One place still does: `unlistedColumns`
+  in `lib/releases.js`.
 - **Handlers only translate:** parse the request, call one method, write the answer.
 
 ## Writing the test first

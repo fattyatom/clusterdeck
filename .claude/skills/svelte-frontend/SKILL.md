@@ -21,14 +21,15 @@ skill) and unit tests for the logic behind it (here).
     dialog that changes something), `DataTable`, `Badge`, `Output` (an action's
     answer, with links), `RestoreDialog`
   - for one page: `Chart` (Load), `UsageBar` (Overview), `LogViewer` (AppPage),
-    `Releases`, `Rollout` and `RollbackDialog` (AppReleases)
+    `Releases`, `Rollout` and `RollbackDialog` (AppReleases), `StackRollbackDialog` (Docker)
 - `src/lib/*.js`: all logic, each with a `*.test.js` beside it.
   - `api.js`: `api(path)` and `post(path, body)`. They always send
     `X-Requested-With: clusterdeck`, throw on errors, and send the user to login on 401.
   - `notify.svelte.js`: `confirmAction({ title, text, label, done, run })` asks,
     runs the action and shows its answer in one dialog. It resolves `null` when
     the user cancels. Never use `window.confirm` or `alert`.
-  - `catalog.js`: groups apps into environments and app pages, and decides
+  - `catalog.js`: groups apps into environments and app pages, by the `env` and `group`
+    the server gives each app, and decides
     `canAct(config, namespace)`. Gate every action button on it, not on
     `config.actionsEnabled` alone.
   - `format.js`: units, times, the router and its `*Href` helpers, and `tone(status)`,
