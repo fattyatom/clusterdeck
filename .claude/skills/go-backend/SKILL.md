@@ -12,7 +12,7 @@ Read `tdd` first; this skill is the Go half of its inner loop.
 | Package | Owns | Test seam |
 |---|---|---|
 | `internal/server` | HTTP routes, auth, CSRF header, action audit log, JSON errors | `Provider` (every backend), `KubeExtras` (optional, Kubernetes only; 501 without it), `Releases`, `Docker` and `metrics.Provider` interfaces; `newServer()` and `do()` helpers in `server_test.go` with `fakeCluster` |
-| `internal/platform` | the rules that name an app and its environment, for the packages that need them | pure functions |
+| `internal/platform` | the rules that name an app and its environment, and `Status`: the text and tone the pages show for a state | pure functions |
 | `internal/kube` | reading the cluster, rollouts, rollback, backups, restore, logs | `k8s.io/client-go/kubernetes/fake` and `dynamic/fake` clientsets |
 | `internal/gitops` | GitHub App auth, rollback pull requests with or without data, merging them, release commit statuses | `httptest.NewServer` standing in for the GitHub API |
 | `internal/metrics` | SigNoz and Prometheus queries for the charts; SigNoz log counts and uptime for the health checks | `httptest.NewServer` |
@@ -41,6 +41,8 @@ in `cmd/` or a handler body.
   `FromApplication`, or the `env` and `group` that `kube` gives each app. Don't read a
   `-testing` suffix or a folder anywhere else. One place still does: `unlistedColumns`
   in `lib/releases.js`.
+- **The server decides, the browser shows.** What state something is in, and how serious
+  that is, is a `platform.Status` made beside the code that reads it (`kube/status.go`).
 - **Handlers only translate:** parse the request, call one method, write the answer.
 
 ## Writing the test first

@@ -15,7 +15,6 @@
   let nodesEl = $state();
   const pick = (p) => (phase = phase === p ? "" : p);
   const pods = $derived(phase ? ov.pods.filter((p) => p.phase === phase) : []);
-  const nodeStatus = (n) => (n.ready ? (n.unschedulable ? "cordoned" : "Ready") : "NotReady");
 </script>
 
 {#if error}<p class="err">{error}</p>
@@ -46,7 +45,7 @@
   <div class="grid">
     {#each ov.nodes as n (n.name)}
       <div class="card">
-        <h3>{n.name} <Badge status={nodeStatus(n)} /></h3>
+        <h3>{n.name} <Badge status={n.status} /></h3>
         <div class="small muted">{n.roles.join(", ") || "worker"} · {n.version} · {n.podCount} pods</div>
         {#if n.pressure.length}<div class="small warn">{n.pressure.join(", ")}</div>{/if}
         <div class="row"><span>CPU</span><span class="muted">{fmtCores(n.cpuUsageMilli)} / {fmtCores(n.cpuAllocatableMilli)}</span></div>

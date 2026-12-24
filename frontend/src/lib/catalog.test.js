@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildCatalog, envLabel, backupHealth, pickEnv, filterGroups, canAct, groupTone, podState, PLATFORM, splitEnvs, twinLinks, envSwitchHref, restartTargets, restartReport, podTone, operationStatus, argoNamespace, plural, appPageHref } from "./catalog.js";
+import { buildCatalog, envLabel, backupHealth, pickEnv, filterGroups, canAct, groupTone, PLATFORM, splitEnvs, twinLinks, envSwitchHref, restartTargets, restartReport, argoNamespace, plural, appPageHref } from "./catalog.js";
 
 // The server places each app; these stand for its answer.
 const PLACES = {
@@ -100,14 +100,10 @@ test("canAct follows actionsEnabled and the namespace list", () => {
   assert.equal(canAct(null, "a"), false);
 });
 
-test("groupTone and podState", () => {
+test("groupTone", () => {
   assert.equal(groupTone({ unhealthy: 1, restarts: 0 }), "bad");
   assert.equal(groupTone({ unhealthy: 0, restarts: 2 }), "warn");
   assert.equal(groupTone({ unhealthy: 0, restarts: 0 }), "good");
-  assert.equal(podState({ phase: "Running", ready: true }), "Running");
-  assert.equal(podState({ phase: "Running", ready: false }), "NotReady");
-  assert.equal(podState({ phase: "Running", ready: false, reason: "CrashLoopBackOff" }), "CrashLoopBackOff");
-  assert.equal(podState({}), "Unknown");
 });
 
 const envs = () =>
@@ -155,23 +151,6 @@ test("restartReport rolls results into one notice", () => {
   assert.equal(bad.tone, "bad");
   assert.equal(bad.title, "Restart app: some workloads failed");
   assert.equal(bad.text, "a: restarted deployment/web\na: deployment/db failed: forbidden");
-});
-
-test("podTone: errors are bad, not-ready is warn, terminating is not an error", () => {
-  assert.equal(podTone({ ready: true }), "good");
-  assert.equal(podTone({ ready: false }), "warn");
-  assert.equal(podTone({ ready: false, reason: "CrashLoopBackOff" }), "bad");
-  assert.equal(podTone({ ready: false, reason: "Terminating" }), "warn");
-});
-
-test("operationStatus maps an Argo CD operation phase onto a badge status", () => {
-  assert.equal(operationStatus("Succeeded"), "ok");
-  assert.equal(operationStatus("Running"), "running");
-  assert.equal(operationStatus("Terminating"), "running");
-  assert.equal(operationStatus("Failed"), "failed");
-  assert.equal(operationStatus("Error"), "failed");
-  assert.equal(operationStatus(""), "");
-  assert.equal(operationStatus("Odd"), "unknown");
 });
 
 test("argoNamespace names the namespace an Argo CD app deploys to within a group", () => {

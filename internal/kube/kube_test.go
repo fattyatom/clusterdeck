@@ -103,7 +103,9 @@ func TestOverview(t *testing.T) {
 		LastTimestamp:  metav1.NewTime(now),
 	}
 	normal := &corev1.Event{ObjectMeta: metav1.ObjectMeta{Name: "n", Namespace: "a"}, Type: corev1.EventTypeNormal}
-	c, _ := newClient(t, dyn, node("n1", true), node("n2", false), pod, ev, normal,
+	cordoned := node("n1", true)
+	cordoned.Spec.Unschedulable = true
+	c, _ := newClient(t, dyn, cordoned, node("n2", false), pod, ev, normal,
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "a"}})
 
 	ov, err := c.Overview(context.Background())
@@ -114,6 +116,9 @@ func TestOverview(t *testing.T) {
 		t.Fatalf("nodes = %+v", ov.Nodes)
 	}
 	n1 := ov.Nodes[0]
+	if n1.Status.Text != "cordoned" || ov.Nodes[1].Status.Text != "NotReady" {
+		t.Fatalf("statuses = %v, %v", n1.Status, ov.Nodes[1].Status)
+	}
 	if n1.CPUUsageMilli == nil || *n1.CPUUsageMilli != 1500 || *n1.MemUsageBytes != 2<<30 {
 		t.Fatalf("live usage not read: %+v", n1)
 	}
@@ -158,8 +163,9 @@ func TestAppsGroupsWorkloadsAndPods(t *testing.T) {
 		"metadata": map[string]any{"name": "shop", "namespace": "argocd"},
 		"spec":     map[string]any{"destination": map[string]any{"namespace": "shop"}},
 		"status": map[string]any{
-			"sync":   map[string]any{"status": "Synced", "revision": "abc"},
-			"health": map[string]any{"status": "Healthy"},
+			"sync":           map[string]any{"status": "Synced", "revision": "abc"},
+			"health":         map[string]any{"status": "Healthy"},
+			"operationState": map[string]any{"phase": "Running"},
 		},
 	}}
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme, map[schema.GroupVersionResource]string{
@@ -202,8 +208,14 @@ func TestAppsGroupsWorkloadsAndPods(t *testing.T) {
 	if shop.Restarts != 3 || len(shop.Workloads[0].Pods) != 1 || shop.Workloads[0].Pods[0].Name != "web-1" {
 		t.Fatalf("pod not attributed by selector: %+v", shop.Workloads)
 	}
-	if len(shop.Argo) != 1 || shop.Argo[0].Sync != "Synced" || shop.Argo[0].Revision != "abc" {
+	if len(shop.Argo) != 1 || shop.Argo[0].Sync.Text != "Synced" || shop.Argo[0].Revision != "abc" {
 		t.Fatalf("argo = %+v", shop.Argo)
+	}
+	if a := shop.Argo[0]; a.Health.Text != "Healthy" || a.Operation == nil || a.Operation.Text != "Running" || !a.Syncing {
+		t.Fatalf("argo = %+v", a)
+	}
+	if web, worker := shop.Workloads[0], shop.Workloads[1]; web.Status.Text != "1/1 ready" || worker.Status.Tone != "bad" || web.Pods[0].Status.Text != "Running" {
+		t.Fatalf("statuses = %+v", shop.Workloads)
 	}
 }
 

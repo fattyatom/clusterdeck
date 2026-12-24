@@ -105,12 +105,6 @@ export function groupTone(g) {
   return "good";
 }
 
-export function podState(p) {
-  if (p.reason) return p.reason;
-  if (p.phase === "Running" && !p.ready) return "NotReady";
-  return p.phase || "Unknown";
-}
-
 export function plural(n, word) {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
@@ -151,18 +145,6 @@ export function restartReport(results) {
     text: results.map((r) => (r.error ? `${r.namespace}: ${r.label} failed: ${r.error}` : `${r.namespace}: ${r.result}`)).join("\n"),
     tone: failed ? "bad" : "good",
   };
-}
-
-export function podTone(p) {
-  if (p.reason && p.reason !== "Terminating") return "bad";
-  return p.ready ? "good" : "warn";
-}
-
-const OPERATION = { Succeeded: "ok", Running: "running", Terminating: "running", Failed: "failed", Error: "failed" };
-
-export function operationStatus(phase) {
-  if (!phase) return "";
-  return OPERATION[phase] ?? "unknown";
 }
 
 export function argoNamespace(group, s) {
