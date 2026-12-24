@@ -63,7 +63,7 @@
     {:else if route.view === "app" || route.view === "releases"}{#key JSON.stringify(route)}<AppReleases {config} target={route} />{/key}
     {:else if route.view === "activity"}<Activity {config} />
     {:else if route.view === "docker"}<Docker {config} />
-    {:else if route.view === "backups"}<Backups {config} />
+    {:else if route.view === "backups"}<Backups />
     {:else if route.view === "load"}<Load {config} />
     {/if}
   {/if}

@@ -30,6 +30,8 @@ type RestoreTemplate struct {
 	Description string  `json:"description"`
 	Params      []Param `json:"params"`
 	Error       string  `json:"error,omitempty"`
+	// CanAct says that the user asking may act on it. The server sets it for each request.
+	CanAct bool `json:"canAct"`
 }
 
 func (c *Client) RestoreTemplates(ctx context.Context) ([]RestoreTemplate, error) {

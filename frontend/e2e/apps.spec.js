@@ -224,7 +224,7 @@ test.describe("app actions", () => {
   test("a restore template with an error shows it and cannot be run", async ({ page, world }) => {
     const { group: g } = actionable(world);
     const t = need(world.templates, (t) => g.namespaces.includes(t.namespace), "a restore template of that app");
-    const broken = world.appsWith((o) => ({ ...o, templates: o.templates.filter((x) => x.namespace === t.namespace && x.name === t.name).map((x) => ({ ...x, error: "template-broken-e2e" })) }));
+    const broken = world.appsWith((o) => ({ ...o, templates: o.templates.filter((x) => x.namespace === t.namespace && x.name === t.name).map((x) => ({ ...x, error: "template-broken-e2e", canAct: false })) }));
     await page.route("**/api/apps", (route) => route.fulfill({ json: broken }));
     await page.getByRole("button", { name: "Refresh" }).click();
     await expect(page.getByText("template-broken-e2e")).toBeVisible();

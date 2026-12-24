@@ -1,7 +1,7 @@
 <script>
   import { post } from "../lib/api.js";
   import { fmtAgo, fmtAge, releasesHref, rolloutsHref, shortRev } from "../lib/format.js";
-  import { argoNamespace, canAct, envLabel, plural, restartReport, restartTargets } from "../lib/catalog.js";
+  import { argoNamespace, envLabel, plural, restartReport, restartTargets } from "../lib/catalog.js";
   import { confirmAction } from "../lib/notify.svelte.js";
   import Badge from "../components/Badge.svelte";
   import DataTable from "../components/DataTable.svelte";
@@ -10,8 +10,7 @@
 
   let { config, env, group, twins = [], reload } = $props();
 
-  const actionable = $derived(group.namespaces.some((ns) => canAct(config, ns)));
-  const restartable = $derived(restartTargets(config, group));
+  const restartable = $derived(restartTargets(group));
 
   async function confirm(spec) {
     if ((await confirmAction(spec)) !== null) reload();
@@ -103,7 +102,7 @@
     {/each}
   </div>
   <div class="toolbar">
-    {#if actionable}
+    {#if group.canAct}
       {#each group.argo as s (s.namespace + s.application)}
         <button class="primary" disabled={s.syncing} onclick={() => sync(s, argoNamespace(group, s))} title="Argo CD sync of {s.application}">{s.syncing ? "Deploying…" : group.argo.length > 1 ? `Deploy ${s.application}` : "Deploy (sync)"}</button>
       {/each}
@@ -113,7 +112,7 @@
   </div>
   {#if !config.actionsEnabled}
     <p class="small muted">Actions are off for this clusterdeck install or user, so this page is read-only.</p>
-  {:else if !actionable}
+  {:else if !group.canAct}
     <p class="small muted">Actions are not enabled in {group.namespaces.join(", ")}, so this page is read-only here.</p>
   {/if}
 </header>
@@ -132,7 +131,7 @@
         </tr>
       {/each}
     </DataTable>
-    {#if actionable}<p class="small muted">Deploy asks Argo CD to sync to the revision its application tracks. It never prunes; with auto-sync on it mostly picks up a new commit sooner.</p>{/if}
+    {#if group.canAct}<p class="small muted">Deploy asks Argo CD to sync to the revision its application tracks. It never prunes; with auto-sync on it mostly picks up a new commit sooner.</p>{/if}
   {:else}
     <p class="small muted">Not managed by Argo CD. Restart rolls the pods onto the current spec.</p>
   {/if}
@@ -158,7 +157,7 @@
           {#if group.namespaces.length > 1}<span class="small muted mono">{a.namespace}</span>{/if}
           <span class="small {w.status.tone === "good" ? "muted" : w.status.tone}">{w.status.text}</span>
           <span class="spacer"></span>
-          {#if canAct(config, a.namespace)}<button onclick={() => restartWorkload(a.namespace, w)}>Rolling restart</button>{/if}
+          {#if a.canAct}<button onclick={() => restartWorkload(a.namespace, w)}>Rolling restart</button>{/if}
         </div>
         <div class="small muted mono clamp2" title={w.images.join("\n")}>{w.images.join(", ")}</div>
         {#if w.pods.length}
@@ -175,7 +174,7 @@
                     {#each p.containers as c}
                       <button onclick={() => logs(a.namespace, p, c)}>{p.containers.length > 1 ? `Logs: ${c}` : "Logs"}</button>
                     {/each}
-                    {#if canAct(config, a.namespace)}<button onclick={() => restartPod(a.namespace, p)}>Restart</button>{/if}
+                    {#if a.canAct}<button onclick={() => restartPod(a.namespace, p)}>Restart</button>{/if}
                   </span>
                 </td>
               </tr>
@@ -202,7 +201,7 @@
           <td>{fmtAgo(j.lastSuccess)}</td>
           <td>{j.nextRun ? fmtAgo(j.nextRun) : "–"}</td>
           <td><span class="dots" title="newest first">{#each j.recent as r (r.name)}<span class="dot {r.status.tone}" title="{r.name}: {r.status.text}{r.manual ? ' (manual)' : ''}"></span>{/each}</span></td>
-          <td>{#if canAct(config, j.namespace)}<button onclick={() => runNow(j)}>Run now</button>{/if}</td>
+          <td>{#if j.canAct}<button onclick={() => runNow(j)}>Run now</button>{/if}</td>
         </tr>
       {/each}
     </DataTable>
@@ -216,7 +215,7 @@
         <tr>
           <td><div class="mono">{t.name}</div>{#if t.description}<div class="small muted">{t.description}</div>{/if}{#if t.error}<div class="small err">{t.error}</div>{/if}</td>
           <td>{t.params.map((p) => p.name).join(", ") || "–"}</td>
-          <td>{#if canAct(config, t.namespace) && !t.error}<button class="danger" onclick={() => openRestore(t)}>Restore…</button>{/if}</td>
+          <td>{#if t.canAct}<button class="danger" onclick={() => openRestore(t)}>Restore…</button>{/if}</td>
         </tr>
       {/each}
     </DataTable>

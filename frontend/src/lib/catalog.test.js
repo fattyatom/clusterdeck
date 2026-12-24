@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { envLabel, pickEnv, filterGroups, canAct, PLATFORM, splitEnvs, twinLinks, envSwitchHref, restartTargets, restartReport, argoNamespace, plural, appPageHref } from "./catalog.js";
+import { envLabel, pickEnv, filterGroups, PLATFORM, splitEnvs, twinLinks, envSwitchHref, restartTargets, restartReport, argoNamespace, plural, appPageHref } from "./catalog.js";
 
 // The server places each app; these stand for its answer.
 const PLACES = {
@@ -43,15 +43,6 @@ test("filterGroups keeps a group when any of its apps matches", () => {
   assert.equal(filterGroups(env.groups, "  ").length, 2);
 });
 
-test("canAct follows actionsEnabled and the namespace list", () => {
-  assert.equal(canAct({ actionsEnabled: false, actionNamespaces: [] }, "a"), false);
-  assert.equal(canAct({ actionsEnabled: true, actionNamespaces: [] }, "a"), true);
-  assert.equal(canAct({ actionsEnabled: true }, "a"), true);
-  assert.equal(canAct({ actionsEnabled: true, actionNamespaces: ["a-testing"] }, "a"), false);
-  assert.equal(canAct({ actionsEnabled: true, actionNamespaces: ["a-testing"] }, "a-testing"), true);
-  assert.equal(canAct(null, "a"), false);
-});
-
 const envs = () => catalog([app("argocd", "argocd-server")], [app("shop", "shop")], [app("shop-testing", "shop")], [app("blog-testing", "blog")]);
 
 test("splitEnvs puts platform below the environments, unless it is all there is", () => {
@@ -76,12 +67,10 @@ test("envSwitchHref keeps the selected app when the other environment has it", (
   assert.equal(envSwitchHref(testing, ""), "#apps/testing");
 });
 
-test("restartTargets lists workloads only where actions are allowed", () => {
-  const group = { apps: [app("shop-testing", "web"), app("shop", "web")] };
-  const cfg = { actionsEnabled: true, actionNamespaces: ["shop-testing"] };
-  assert.deepEqual(restartTargets(cfg, group).map((t) => `${t.namespace}/${t.kind}/${t.name}`), ["shop-testing/deployment/web"]);
-  assert.equal(restartTargets(cfg, group)[0].path, "/api/workloads/shop-testing/deployment/web/restart");
-  assert.deepEqual(restartTargets({ actionsEnabled: false }, group), []);
+test("restartTargets lists workloads only where the user may act", () => {
+  const group = { apps: [app("shop-testing", "web", { canAct: true }), app("shop", "web", { canAct: false })] };
+  assert.deepEqual(restartTargets(group).map((t) => `${t.namespace}/${t.kind}/${t.name}`), ["shop-testing/deployment/web"]);
+  assert.equal(restartTargets(group)[0].path, "/api/workloads/shop-testing/deployment/web/restart");
 });
 
 test("restartReport rolls results into one notice", () => {
