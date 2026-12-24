@@ -9,18 +9,16 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/fattyatom/clusterdeck/internal/platform"
 )
 
 const (
-	RoleService = platform.RoleService
-	RoleOneShot = platform.RoleOneShot
-	RoleJob     = platform.RoleJob
+	RoleService = "service"
+	RoleOneShot = "one-shot"
+	RoleJob     = "job"
 
-	Healthy     = platform.Healthy
-	Progressing = platform.Progressing
-	Degraded    = platform.Degraded
+	Healthy     = "healthy"
+	Progressing = "progressing"
+	Degraded    = "degraded"
 
 	manager        = "doco-cd"
 	labelManager   = "cd.doco.metadata.manager"

@@ -22,8 +22,8 @@ const (
 	StateRetrying   State = "retrying"
 	StateBlocked    State = "blocked"
 	StateFailed     State = "failed"
-	StateApplied    State = platform.Applied
-	StateSuperseded State = platform.Superseded
+	StateApplied    State = "applied"
+	StateSuperseded State = "superseded"
 	StateReverted   State = "reverted"
 )
 

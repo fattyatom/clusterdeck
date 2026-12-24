@@ -48,7 +48,7 @@ type ArgoStatus struct {
 type App struct {
 	Name      string       `json:"name"`
 	Namespace string       `json:"namespace"`
-	PartOf    string       `json:"partOf,omitempty"`
+	PartOf    string       `json:"-"`
 	Env       string       `json:"env"`
 	Group     string       `json:"group"`
 	Healthy   bool         `json:"healthy"`

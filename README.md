@@ -553,11 +553,6 @@ can quote a secret, so clusterdeck shows a reason in its own words, or points to
 doco-cd's log. Everyone who can open clusterdeck can see this tab.
 `GET /api/docker` returns the same data as JSON.
 
-`GET /api/inventory` lists the apps of Kubernetes and Docker together, each with its
-environment, health and containers. `GET /api/history?app=<name>` (repeatable, up to 20)
-lists their releases, newest first. The names are in each app's `releasedAs`. When
-one platform can't be read, both still answer with the other and a notice.
-
 ### Rolling back a Docker app
 
 With `DOCO_CD_DEPLOY_CONFIG` set to doco-cd's deployment file in `RELEASES_REPO`, such as

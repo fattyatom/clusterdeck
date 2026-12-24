@@ -19,13 +19,11 @@ import (
 	"github.com/fattyatom/clusterdeck/internal/kube"
 	"github.com/fattyatom/clusterdeck/internal/metrics"
 	"github.com/fattyatom/clusterdeck/internal/netfail"
-	"github.com/fattyatom/clusterdeck/internal/platform"
 	"github.com/fattyatom/clusterdeck/internal/release"
 	"github.com/fattyatom/clusterdeck/internal/stack"
 )
 
 type Docker interface {
-	Apps(ctx context.Context) ([]doco.App, error)
 	Report(ctx context.Context) (*doco.Report, error)
 }
 
@@ -34,7 +32,6 @@ type Stacks interface {
 	Names(ctx context.Context) ([]string, error)
 	Versions(ctx context.Context, name string) ([]gitops.StackVersion, error)
 	Backups(ctx context.Context, name string) ([]stack.Backup, error)
-	Releases(ctx context.Context, name string) ([]platform.Release, error)
 	RollBack(ctx context.Context, name string, req stack.Request, user string) (string, error)
 }
 
@@ -116,8 +113,6 @@ func New(cluster Provider, provider metrics.Provider, opts Options) *Server {
 	s.mux.Handle("GET /api/config", s.read(s.handleConfig))
 	s.mux.Handle("GET /api/overview", s.read(s.handleOverview))
 	s.mux.Handle("GET /api/apps", s.read(s.handleApps))
-	s.mux.Handle("GET /api/inventory", s.read(s.handleInventory))
-	s.mux.Handle("GET /api/history", s.read(s.handleHistory))
 	s.mux.Handle("GET /api/backups", s.read(s.handleBackups))
 	s.mux.Handle("GET /api/restores", s.read(s.handleRestores))
 	s.mux.Handle("GET /api/metrics/{panel}", s.read(s.handleMetrics))

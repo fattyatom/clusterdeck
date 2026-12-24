@@ -14,8 +14,6 @@ import (
 	"time"
 
 	"sigs.k8s.io/yaml"
-
-	"github.com/fattyatom/clusterdeck/internal/platform"
 )
 
 // maxVersions is how many versions of a stack are listed.
@@ -64,7 +62,7 @@ type StackVersion struct {
 
 // StackApp is what a stack is called where applications of Argo CD are too, so
 // that one of the same name is not taken for it.
-func StackApp(name string) string { return platform.DockerPrefix + name }
+func StackApp(name string) string { return "docker/" + name }
 
 type stack struct {
 	Name          string   `json:"name"`

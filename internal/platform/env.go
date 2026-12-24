@@ -1,3 +1,5 @@
+// Package platform holds the rules that name an app and its environment. It
+// imports no other package of ours, so that all of them can use it.
 package platform
 
 import (
@@ -15,26 +17,18 @@ const (
 
 var suffix = regexp.MustCompile(`^(.+)-(testing|test|staging|stage|dev|qa|uat|preview|canary|sandbox|prod|production)$`)
 
-// Env gives the spellings of an environment one name. Without one it is Shared.
-func Env(name string) string {
-	switch name {
-	case "":
-		return Shared
-	case "test":
-		return Testing
-	case "stage":
-		return "staging"
-	case "prod":
-		return Production
-	}
-	return name
-}
+// spellings gives the short forms of an environment its full name.
+var spellings = map[string]string{"test": Testing, "stage": "staging", "prod": Production}
 
 // Split reads the environment off the end of a namespace: "shop-testing" is shop
 // in testing. A name without one is returned as it is.
 func Split(name string) (app, env string) {
 	if m := suffix.FindStringSubmatch(name); m != nil {
-		return m[1], Env(m[2])
+		app, env = m[1], m[2]
+		if full, ok := spellings[env]; ok {
+			env = full
+		}
+		return app, env
 	}
 	return name, ""
 }
@@ -56,7 +50,7 @@ func FromFolder(p string) (app, env string) {
 // beside the app's own, such as testing-actions, names the environment only when
 // the Application's name does too: testing-tools may be an app.
 //
-// Unlike PlaceAll it knows two environments, and calls all else production:
+// It knows two environments only, and calls all else production:
 // releases are recorded by the clusterdeck of one or the other.
 func FromApplication(name, destination, folder string) (app, env string) {
 	if app, env = FromFolder(folder); app != "" {
@@ -68,37 +62,4 @@ func FromApplication(name, destination, folder string) (app, env string) {
 		return strings.TrimSuffix(name, end), Testing
 	}
 	return name, Production
-}
-
-// Member is what a workload says about where it belongs.
-type Member struct{ Namespace, PartOf string }
-
-type Place struct{ Group, Env string }
-
-// PlaceAll finds the group and environment of each member. A suffix of the
-// namespace names the environment. Without one it is production when the same
-// group also has an environment elsewhere, and Shared otherwise.
-func PlaceAll(members []Member) []Place {
-	out := make([]Place, len(members))
-	twins := map[string]bool{}
-	for i, m := range members {
-		app, env := Split(m.Namespace)
-		if m.PartOf != "" {
-			app = m.PartOf
-		}
-		out[i] = Place{Group: app, Env: env}
-		if env != "" {
-			twins[app] = true
-		}
-	}
-	for i := range out {
-		switch {
-		case out[i].Env != "":
-		case twins[out[i].Group]:
-			out[i].Env = Production
-		default:
-			out[i].Env = Shared
-		}
-	}
-	return out
 }
