@@ -206,6 +206,8 @@ func main() {
 		tmpl, testTmpl,
 		&corev1.Event{ObjectMeta: metav1.ObjectMeta{Name: "e1", Namespace: "photos"}, Type: corev1.EventTypeWarning, Reason: "BackOff",
 			Message: "Back-off restarting failed container server", InvolvedObject: corev1.ObjectReference{Kind: "Pod", Name: "server-6b8-pqrst"}, LastTimestamp: ago(2 * time.Minute), Count: 14},
+		&corev1.Event{ObjectMeta: metav1.ObjectMeta{Name: "e2", Namespace: "shop"}, Type: corev1.EventTypeWarning, Reason: "BackoffLimitExceeded",
+			Message: "Job has reached the specified backoff limit", InvolvedObject: corev1.ObjectReference{Kind: "Job", Name: "import-old"}, LastTimestamp: ago(40 * time.Minute), Count: 1},
 	)
 
 	cs.PrependReactor("create", "*", func(a k8stesting.Action) (bool, runtime.Object, error) {

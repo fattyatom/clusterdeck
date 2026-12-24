@@ -18,7 +18,8 @@ skill) and unit tests for the logic behind it (here).
   backups) and `AppReleases` (releases, rollout history and rollback).
 - `src/components/*.svelte`:
   - shared by several pages: `Modal` (native `<dialog>`), `ActionDialog` (every
-    dialog that changes something), `DataTable`, `JobTable`, `Badge`, `Output` (an action's
+    dialog that changes something), `DataTable`, `JobTable`, `ItemLink` (the name
+    of something that belongs to an app, with its status card), `Badge`, `Output` (an action's
     answer, with links), `RestoreDialog`
   - for one page: `Chart` (Load), `UsageBar` (Overview), `LogViewer` (AppPage),
     `Releases`, `Rollout` and `RollbackDialog` (AppReleases), `StackRollbackDialog` (Docker)

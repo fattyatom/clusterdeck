@@ -160,6 +160,10 @@ td.rev .badge { margin-left: 6px; }
 .filter input { max-width: 360px; }
 .pods li.multi .actions { flex-basis: 100%; margin-left: 0; justify-content: flex-start; }
 .card h3 > a { min-width: 0; }
+.item-card { position: fixed; inset: auto; margin: 0; max-width: calc(100vw - 16px); padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); box-shadow: 0 6px 18px rgb(0 0 0 / .16); font-family: system-ui, -apple-system, Segoe UI, sans-serif; }
+.item > a { color: var(--accent); }
+.item-card > span { display: block; }
+.item-head { margin-bottom: 4px; }
 .tags { display: inline-flex; gap: 6px; align-items: center; flex: none; }
 .tag { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 4px; background: color-mix(in srgb, var(--warn) 15%, transparent); color: var(--warn); }
 .argo .mono.clamp2 { display: inline; -webkit-line-clamp: unset; }

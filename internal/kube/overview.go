@@ -36,6 +36,7 @@ type EventInfo struct {
 	Message   string    `json:"message"`
 	Count     int32     `json:"count"`
 	Time      time.Time `json:"time"`
+	Owner     *Owner    `json:"owner"`
 }
 
 type PodBrief struct {
@@ -44,6 +45,7 @@ type PodBrief struct {
 	Phase     string `json:"phase"`
 	Node      string `json:"node"`
 	Restarts  int32  `json:"restarts"`
+	Owner     *Owner `json:"owner"`
 }
 
 type Overview struct {

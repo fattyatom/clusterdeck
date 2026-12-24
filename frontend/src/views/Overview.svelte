@@ -4,6 +4,7 @@
   import { address, filterBy } from "../lib/address.svelte.js";
   import { fmtBytes, fmtCores, fmtAgo } from "../lib/format.js";
   import Badge from "../components/Badge.svelte";
+  import ItemLink from "../components/ItemLink.svelte";
   import UsageBar from "../components/UsageBar.svelte";
   import DataTable from "../components/DataTable.svelte";
 
@@ -47,7 +48,7 @@
     {#if pods.length}
       <DataTable name="pods" head={podHead} rows={pods}>
         {#snippet children(rows)}{#each rows as p (p.namespace + "/" + p.name)}
-          <tr><td class="mono">{p.namespace}/{p.name}</td><td>{p.node || "–"}</td><td>{p.restarts}</td></tr>
+          <tr><td class="mono"><ItemLink owner={p.owner}>{p.namespace}/{p.name}</ItemLink></td><td>{p.node || "–"}</td><td>{p.restarts}</td></tr>
         {/each}{/snippet}
       </DataTable>
     {:else}<p class="muted">No {phase.toLowerCase()} pods.</p>{/if}
@@ -73,7 +74,7 @@
   {#if ov.warnings.length}
     <DataTable name="warnings" head={warningHead} rows={ov.warnings}>
       {#snippet children(rows)}{#each rows as e}
-        <tr><td>{fmtAgo(e.time)}</td><td class="mono">{e.namespace}/{e.object}</td><td>{e.reason}</td><td>{e.message}</td></tr>
+        <tr><td>{fmtAgo(e.time)}</td><td class="mono"><ItemLink owner={e.owner}>{e.namespace}/{e.object}</ItemLink></td><td>{e.reason}</td><td>{e.message}</td></tr>
       {/each}{/snippet}
     </DataTable>
   {:else}<p class="muted">No warning events.</p>{/if}

@@ -343,6 +343,11 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if apps, err := s.cluster.Apps(r.Context()); err == nil {
+		ov.SetOwners(apps)
+	} else {
+		s.opts.Logger.Error("overview without the apps of its pods", "path", r.URL.Path, "error", err.Error())
+	}
 	writeJSON(w, http.StatusOK, ov)
 	return nil
 }
