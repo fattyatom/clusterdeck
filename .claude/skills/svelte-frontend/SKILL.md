@@ -31,6 +31,9 @@ skill) and unit tests for the logic behind it (here).
   - `address.svelte.js`: the open page and its filters, read from the address. A page
     reads `address.query.<name>` and changes it with `filterBy({ name: value })`, so a
     filter, a range or a selection is never only in the page's own state.
+  - `poll.svelte.js`: `poll(() => api(path), { every })` loads a page's data and keeps it up
+    to date: `page.data`, `page.error`, `page.reload()`. Every page uses it, so none has its
+    own timer, and the header can say how old the data is.
   - `catalog.js`: finds and filters the environments and app pages the server sends.
     Gate every action button on the item's `canAct`, not on `config.actionsEnabled` alone.
   - `format.js`: units, times, the router and its `*Href` helpers.

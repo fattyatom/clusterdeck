@@ -1,31 +1,18 @@
 <script>
   import { api } from "../lib/api.js";
+  import { poll } from "../lib/poll.svelte.js";
   import { fmtAgo } from "../lib/format.js";
   import { autoText, changeText, offerText, releasesPath, revisionLabel, signalIcon } from "../lib/releases.js";
   import RollbackDialog from "./RollbackDialog.svelte";
 
   let { config, columns } = $props();
   let asking = $state({ open: false, id: "" });
-  let list = $state(null);
-  let error = $state("");
   const path = $derived(releasesPath(columns));
+  const page = poll(() => api(path));
+  const list = $derived(page.data);
+  const error = $derived(page.error);
   const auto = $derived(autoText(columns, config.autoRollbackApps));
 
-  async function load() {
-    try {
-      list = await api(path);
-      error = "";
-    } catch (e) {
-      error = e.message;
-    }
-  }
-
-  $effect(() => {
-    path;
-    load();
-    const timer = setInterval(load, 10000);
-    return () => clearInterval(timer);
-  });
 </script>
 
 <section class="panel" aria-label="Releases">
@@ -90,4 +77,4 @@
   {/if}
 </section>
 
-<RollbackDialog bind:open={asking.open} id={asking.id} done={load} />
+<RollbackDialog bind:open={asking.open} id={asking.id} done={page.reload} />

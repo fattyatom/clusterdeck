@@ -1,5 +1,6 @@
 <script>
   import { api } from "../lib/api.js";
+  import { poll } from "../lib/poll.svelte.js";
   import { fmtAgo, shortRev } from "../lib/format.js";
   import { appRows, autoNote, scheduleText, stacksText } from "../lib/docker.js";
   import Badge from "../components/Badge.svelte";
@@ -7,30 +8,14 @@
   import StackRollbackDialog from "../components/StackRollbackDialog.svelte";
 
   let { config } = $props();
-  let report = $state(null);
-  let error = $state("");
+  const page = poll(() => (config.docker ? api("/api/docker") : null), { every: 30000 });
+  const report = $derived(page.data);
+  const error = $derived(page.error);
   let rolling = $state("");
   let open = $state(false);
   const apps = $derived(appRows(report?.apps));
   const canRollBack = (stack) => config.actionsEnabled && !!report?.rollbacks?.includes(stack);
 
-  async function load() {
-    try {
-      report = await api("/api/docker");
-      error = "";
-    } catch (e) {
-      error = e.message;
-    }
-  }
-
-  $effect(() => {
-    if (!config.docker) return;
-    load();
-    const timer = setInterval(() => {
-      if (document.visibilityState === "visible") load();
-    }, 30000);
-    return () => clearInterval(timer);
-  });
 </script>
 
 <h2>Docker apps</h2>
@@ -99,4 +84,4 @@
   {/if}
 {/if}
 
-{#if rolling}<StackRollbackDialog bind:open stack={rolling} done={load} />{/if}
+{#if rolling}<StackRollbackDialog bind:open stack={rolling} done={page.reload} />{/if}

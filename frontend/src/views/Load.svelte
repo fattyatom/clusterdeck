@@ -1,5 +1,6 @@
 <script>
   import { api } from "../lib/api.js";
+  import { poll } from "../lib/poll.svelte.js";
   import { address, filterBy } from "../lib/address.svelte.js";
   import { fmtValue, seriesStats, panelTarget } from "../lib/format.js";
   import { appPageHref } from "../lib/catalog.js";
@@ -12,15 +13,25 @@
   const range = $derived(RANGES.includes(address.query.range) ? address.query.range : DEFAULT);
   let results = $state({});
 
-  $effect(() => {
+  // Each graph is drawn as its answer comes; only another range clears them first.
+  let drawn = "";
+  poll(async () => {
     const r = range;
-    results = {};
-    for (const panel of config.panels) {
-      api(`/api/metrics/${panel.id}?range=${r}`)
-        .then((series) => r === range && (results[panel.id] = { series }))
-        .catch((e) => r === range && (results[panel.id] = { error: e.message }));
-    }
-  });
+    if (config.metricsProvider === "none") return;
+    if (r !== drawn) results = {};
+    drawn = r;
+    const answers = await Promise.allSettled(config.panels.map(async ({ id }) => {
+      try {
+        const series = await api(`/api/metrics/${id}?range=${r}`);
+        if (r === range) results[id] = { series };
+      } catch (e) {
+        if (r === range && !results[id]?.series) results[id] = { error: e.message };
+        throw e;
+      }
+    }));
+    const failed = answers.find((a) => a.reason);
+    if (failed) throw failed.reason;
+  }, { every: 60000 });
 
   // The detail modal: one panel, every series, with links to what each series names.
   let open = $state(false);

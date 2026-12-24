@@ -36,7 +36,8 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 syst
 nav { display: flex; gap: 4px; flex: 1; overflow-x: auto; }
 nav a { color: var(--muted); text-decoration: none; padding: 6px 10px; border-radius: 6px; white-space: nowrap; }
 nav a.active { color: var(--ink); background: var(--bg); }
-.who { color: var(--muted); font-size: 12px; }
+.who, .fresh { color: var(--muted); font-size: 12px; }
+.fresh.warn { color: var(--warn); }
 main { max-width: 1200px; margin: 0 auto; padding: 16px; }
 h2 { font-size: 16px; margin: 24px 0 10px; }
 h2:first-child { margin-top: 4px; }

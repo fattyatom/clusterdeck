@@ -3,6 +3,7 @@
   import { address, readAddress } from "./lib/address.svelte.js";
   import { notice, confirmation, settleConfirmation } from "./lib/notify.svelte.js";
   import ActionDialog from "./components/ActionDialog.svelte";
+  import Freshness from "./components/Freshness.svelte";
   import Modal from "./components/Modal.svelte";
   import Output from "./components/Output.svelte";
   import Overview from "./views/Overview.svelte";
@@ -51,6 +52,7 @@
       <a href="#{id}" class:active={activeTab === id} aria-current={activeTab === id ? "page" : undefined}>{label}</a>
     {/each}
   </nav>
+  <Freshness />
   {#if config}<div class="who">{config.user}{config.actionsEnabled ? "" : " · read-only"}{#if config.logout} · <a href={config.logout}>Sign out</a>{/if}</div>{/if}
 </header>
 

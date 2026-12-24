@@ -1,14 +1,14 @@
 <script>
   import { api } from "../lib/api.js";
+  import { poll } from "../lib/poll.svelte.js";
   import { address, filterBy } from "../lib/address.svelte.js";
   import { fmtBytes, fmtCores, fmtAgo } from "../lib/format.js";
   import Badge from "../components/Badge.svelte";
   import UsageBar from "../components/UsageBar.svelte";
   import DataTable from "../components/DataTable.svelte";
 
-  let ov = $state(null);
-  let error = $state("");
-  api("/api/overview").then((d) => (ov = d)).catch((e) => (error = e.message));
+  const page = poll(() => api("/api/overview"));
+  const ov = $derived(page.data);
 
   const ready = $derived(ov ? ov.nodes.filter((n) => n.ready).length : 0);
   const phases = $derived(ov?.podPhases ?? {});
@@ -18,8 +18,9 @@
   const pods = $derived(phase ? ov.pods.filter((p) => p.phase === phase) : []);
 </script>
 
-{#if error}<p class="err">{error}</p>
-{:else if !ov}<p class="muted">Loading…</p>
+{#if page.error}<p class="err">{page.error}</p>{/if}
+{#if !ov}
+  {#if !page.error}<p class="muted">Loading…</p>{/if}
 {:else}
   <h2>Cluster</h2>
   <div class="kpis">
