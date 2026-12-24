@@ -47,7 +47,7 @@ test("bounds and linePath scale points into the box", () => {
 
 test("parseRoute opens Activity and an application's releases", () => {
   assert.deepEqual(parseRoute("#activity"), { view: "activity" });
-  assert.deepEqual(parseRoute("#docker"), { view: "docker" });
+  assert.deepEqual(parseRoute("#docker"), { view: "activity" }, "the address of the runs of doco-cd");
   assert.deepEqual(parseRoute(releasesHref("shop testing")), { view: "releases", application: "shop testing" });
   assert.deepEqual(parseRoute("#releases"), { view: "overview" });
 });

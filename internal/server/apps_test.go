@@ -171,6 +171,10 @@ func TestADockerThatNeverAnswersDoesNotHoldUpTheCluster(t *testing.T) {
 		if waited := time.Since(start); waited > 2*dockerWait || len(groups) != 1 || len(got.Notices) != 1 {
 			t.Errorf("after %v: %+v", waited, got)
 		}
+		start = time.Now()
+		if activity := readActivity(t, s); time.Since(start) > dockerWait || len(activity.Notices) != 1 {
+			t.Errorf("activity after %v: %+v", time.Since(start), activity)
+		}
 	})
 }
 

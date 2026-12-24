@@ -88,7 +88,7 @@ func TestAReleaseLineSaysWhatChangedAndWhy(t *testing.T) {
 	merged := func(r *Release) { r.Merged = m }
 	got := activityOf([]Release{moved("a", StateApplied, 1, merged)}, Activity{Merged: watch}).Lines
 	want := []Line{{Key: "a", Status: mark("✓", "applied", platform.Good), App: "a", Env: EnvTesting, Application: "a-testing", Revision: "0123456",
-		Change: "1 → 2", PR: 7, URL: m.URL, By: "alex", Detail: "watch · 38m left", At: before(time.Minute)}}
+		Change: "1 → 2", PR: 7, URL: m.URL, By: "alex", Detail: "watch · 38m left", part: partSettled, At: before(time.Minute)}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("line = %+v\nwant   %+v", got, want)
 	}

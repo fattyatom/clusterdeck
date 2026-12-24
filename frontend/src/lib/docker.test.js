@@ -1,13 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { newerData, versionAt, versionName, BEFORE_UPDATE, STAY, defaultData, dataWarning, restores, rollbackBody, firstTarget, imagesText, mergeText, stacksText, targetsOf, versionNote } from "./docker.js";
-
-test("stacksText names the failed stacks, or else counts what the run covered", () => {
-  assert.equal(stacksText({ stacks: ["a", "b"], failedStacks: ["b"] }), "failed: b");
-  assert.equal(stacksText({ stacks: ["a", "b"], failedStacks: [] }), "2 stacks");
-  assert.equal(stacksText({ stacks: ["a"], failedStacks: [] }), "a");
-  assert.equal(stacksText({ stacks: [], failedStacks: [] }), "–");
-});
+import { newerData, versionAt, versionName, BEFORE_UPDATE, STAY, defaultData, dataWarning, restores, rollbackBody, firstTarget, imagesText, mergeText, targetsOf, versionNote } from "./docker.js";
 
 test("a rollback offers every version but the newest, and picks the first it may", () => {
   const versions = [{ revision: "c" }, { revision: "b", blocked: "not deployed then" }, { revision: "a" }];

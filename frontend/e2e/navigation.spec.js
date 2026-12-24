@@ -13,12 +13,11 @@ const tabs = (world) => [
   ["Apps", "#apps", new RegExp(`^${world.defaultEnv.label}`)],
   ["Containers", "#containers", /^Containers/],
   ["Activity", "#activity", "Activity"],
-  ["Docker", "#docker", "Deployment runs"],
   ["Tasks", "#tasks", "Tasks"],
   ["Load", "#load", `Load · ${world.config.metricsProvider}`],
 ];
 
-for (const name of ["Overview", "Apps", "Containers", "Activity", "Docker", "Tasks", "Load"]) {
+for (const name of ["Overview", "Apps", "Containers", "Activity", "Tasks", "Load"]) {
   test(`the ${name} tab opens its view and marks itself current`, async ({ page, world }) => {
     const [, hash, heading] = tabs(world).find(([n]) => n === name);
     await page.goto("/");

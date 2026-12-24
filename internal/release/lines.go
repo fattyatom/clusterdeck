@@ -1,6 +1,7 @@
 package release
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"slices"
@@ -11,24 +12,37 @@ import (
 	"github.com/fattyatom/clusterdeck/internal/verify"
 )
 
-// Line is one row of the Activity page, whether a release, a pull request or
-// an application Argo CD has not settled.
+// Line is one row of the Activity page, whether a release, a pull request, an
+// application Argo CD has not settled or a deployment run of another platform.
 type Line struct {
-	Key         string     `json:"key"`
-	Status      Mark       `json:"status"`
-	App         string     `json:"app"`
-	Env         string     `json:"env"`
-	Application string     `json:"application,omitempty"`
-	Revision    string     `json:"revision,omitempty"`
-	Change      string     `json:"change,omitempty"`
-	PR          int        `json:"pr,omitempty"`
-	URL         string     `json:"url,omitempty"`
-	By          string     `json:"by,omitempty"`
-	Detail      string     `json:"detail,omitempty"`
-	Gates       []Gate     `json:"gates,omitempty"`
-	Notes       []string   `json:"notes,omitempty"`
-	At          *time.Time `json:"at,omitempty"`
+	Key         string `json:"key"`
+	Status      Mark   `json:"status"`
+	App         string `json:"app"`
+	Env         string `json:"env"`
+	Application string `json:"application,omitempty"`
+	// Group is the app to link to when there is no Application.
+	Group    string     `json:"group,omitempty"`
+	Revision string     `json:"revision,omitempty"`
+	Change   string     `json:"change,omitempty"`
+	PR       int        `json:"pr,omitempty"`
+	URL      string     `json:"url,omitempty"`
+	By       string     `json:"by,omitempty"`
+	Detail   string     `json:"detail,omitempty"`
+	Gates    []Gate     `json:"gates,omitempty"`
+	Notes    []string   `json:"notes,omitempty"`
+	At       *time.Time `json:"at,omitempty"`
+	part     part
 }
+
+// part is where on the page a line goes.
+type part int
+
+const (
+	partMoving part = iota
+	partMerged
+	partQueued
+	partSettled
+)
 
 // Gate is a check an open pull request must pass.
 type Gate struct {
@@ -63,7 +77,11 @@ func (a Activity) lines() []Line {
 			watching[m.PR] = left("watch", m.WatchRemainingS)
 		}
 	}
-	var moving, merged, queued, settled []Line
+	out := []Line{}
+	add := func(p part, l Line) {
+		l.part = p
+		out = append(out, l)
+	}
 	replaced := map[string]bool{}
 	for _, r := range a.Releases {
 		l := releaseLine(r)
@@ -74,16 +92,16 @@ func (a Activity) lines() []Line {
 			}
 		}
 		if replaced[r.Application] || r.settled() {
-			settled = append(settled, l)
+			add(partSettled, l)
 		} else {
-			moving = append(moving, l)
+			add(partMoving, l)
 		}
 		if r.State == StateApplied || r.State == StateFailed {
 			replaced[r.Application] = true
 		}
 	}
 	for _, u := range a.Unsettled {
-		moving = append(moving, unsettledLine(u))
+		add(partMoving, unsettledLine(u))
 	}
 	for _, m := range a.Merged {
 		if released[m.PR] {
@@ -93,21 +111,34 @@ func (a Activity) lines() []Line {
 		if m.Argo != nil && !a.reached(m) {
 			detail = "waiting for Argo CD"
 		}
-		merged = append(merged, pullLine(m, markMerged, detail))
+		add(partMerged, pullLine(m, markMerged, detail))
 	}
 	for _, q := range a.Queued {
 		status := markQueued
 		if q.Health == "failure" || q.CI == "failure" {
 			status = markFailing
 		}
-		queued = append(queued, pullLine(q, status, q.waitsOn()))
+		add(partQueued, pullLine(q, status, q.waitsOn()))
 	}
-	out := []Line{}
-	for _, part := range [][]Line{moving, merged, queued, settled} {
-		slices.SortStableFunc(part, func(a, b Line) int { return since(b).Compare(since(a)) })
-		out = append(out, part...)
-	}
+	inOrder(out)
 	return out
+}
+
+func inOrder(lines []Line) {
+	slices.SortStableFunc(lines, func(a, b Line) int { return cmp.Or(cmp.Compare(a.part, b.part), since(b).Compare(since(a))) })
+}
+
+// Add puts a deployment run of another platform where it belongs. One that is
+// still in trouble goes with what is moving; of the others only the last day shows.
+func (a *Activity) Add(l Line, trouble bool, now time.Time) {
+	l.part = partSettled
+	if trouble {
+		l.part = partMoving
+	} else if since(l).Before(now.Add(-recentWindow)) {
+		return
+	}
+	a.Lines = append(a.Lines, l)
+	inOrder(a.Lines)
 }
 
 func since(l Line) time.Time {

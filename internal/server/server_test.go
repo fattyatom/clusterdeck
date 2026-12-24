@@ -710,7 +710,12 @@ func (f fakeDocker) Report(context.Context) (*doco.Report, error) {
 	}
 	good, bad := platform.Status{Text: "healthy", Tone: platform.Good}, platform.Status{Text: "exited (1)", Tone: platform.Bad}
 	at := time.Date(2026, 1, 1, 4, 0, 0, 0, time.UTC)
-	return &doco.Report{Notices: []string{"Runs: no"}, Runs: []doco.Run{{ID: "run-1"}}, Apps: []doco.AppReport{
+	return &doco.Report{Notices: []string{"Runs: no"}, Runs: []doco.Run{
+		{ID: "all", Trigger: "poll", State: platform.Status{Text: "running", Tone: platform.Info}, Stacks: []string{"testing-web", "testing-shop"}, FailedStacks: []string{}, CreatedAt: time.Now()},
+		{ID: "broke-shop", Trigger: "webhook", State: platform.Status{Text: "failed", Tone: platform.Bad}, Stacks: []string{"testing-web", "testing-shop"}, FailedStacks: []string{"testing-shop"}, Reason: "no image", CreatedAt: at},
+		{ID: "mended", State: platform.Status{Text: "failed", Tone: platform.Bad}, Stacks: []string{"testing-gone"}, FailedStacks: []string{"testing-gone"}, CreatedAt: time.Now().Add(-time.Hour)},
+		{ID: "long-ago", State: platform.Status{Text: "failed", Tone: platform.Bad}, FailedStacks: []string{"testing-web"}, CreatedAt: at},
+	}, Apps: []doco.AppReport{
 		{App: doco.App{Stack: "testing-web", App: "web", Env: platform.Testing, Revision: "abc1234", DeployedAt: &at, Status: good, Services: []doco.Service{
 			{Name: "web", Container: "testing-web-web-1", Image: "example/web:2", State: "running", Role: doco.RoleService, Status: good},
 			{Name: "migrate", Container: "testing-web-migrate-1", Image: "example/web:2", State: "exited", Role: doco.RoleOneShot, Status: good},
@@ -719,26 +724,8 @@ func (f fakeDocker) Report(context.Context) (*doco.Report, error) {
 		{App: doco.App{Stack: "testing-shop", App: "shop", Env: platform.Testing, Status: bad, Services: []doco.Service{
 			{Name: "web", Container: "shop-web-1", Image: "example/shop:2", State: "running", Role: doco.RoleService, Status: good},
 			{Name: "web", Container: "shop-web-2", Image: "example/shop:2", State: "exited", Role: doco.RoleService, Status: bad},
-		}}, FailedRun: &doco.Run{CreatedAt: at, Reason: "no image"}},
+		}}, FailedRun: &doco.Run{ID: "broke-shop", CreatedAt: at, Reason: "no image"}},
 	}}, nil
-}
-
-func TestDockerEndpoint(t *testing.T) {
-	s, _, _, _ := newServer(Options{Docker: fakeDocker{}, AuthHeader: "X-Forwarded-Email", AllowedUsers: []string{"me@example.com"}})
-	if rec := do(s, "GET", "/api/docker", "", nil); rec.Code != http.StatusUnauthorized {
-		t.Fatalf("no identity: %d", rec.Code)
-	}
-	if rec := do(s, "GET", "/api/docker", "", map[string]string{"X-Forwarded-Email": "other@example.com"}); rec.Code != http.StatusForbidden {
-		t.Fatalf("not allowed: %d", rec.Code)
-	}
-	rec := do(s, "GET", "/api/docker", "", authed)
-	var rep doco.Report
-	if err := json.Unmarshal(rec.Body.Bytes(), &rep); err != nil || rec.Code != http.StatusOK || len(rep.Runs) != 1 || rep.Runs[0].ID != "run-1" || len(rep.Notices) != 1 {
-		t.Fatalf("report: %d %s (%v)", rec.Code, rec.Body, err)
-	}
-	if rec := do(s, "GET", "/api/config", "", authed); !strings.Contains(rec.Body.String(), `"docker":true`) {
-		t.Fatalf("config = %s", rec.Body)
-	}
 }
 
 type fakeStacks struct {
@@ -821,20 +808,6 @@ func TestStackRollback(t *testing.T) {
 		if rec := do(s, method, at, body, authed); rec.Code != http.StatusNotImplemented {
 			t.Errorf("%s not configured: %d", at, rec.Code)
 		}
-	}
-}
-
-func TestDockerNotConfigured(t *testing.T) {
-	s, _, _, _ := newServer(Options{})
-	if rec := do(s, "GET", "/api/docker", "", nil); rec.Code != http.StatusNotImplemented || !strings.Contains(rec.Body.String(), "no doco-cd configured") {
-		t.Fatalf("got %d %s", rec.Code, rec.Body)
-	}
-	if rec := do(s, "GET", "/api/config", "", nil); !strings.Contains(rec.Body.String(), `"docker":false`) {
-		t.Fatalf("config = %s", rec.Body)
-	}
-	s, _, _, _ = newServer(Options{Docker: fakeDocker{err: doco.ErrNotConfigured}})
-	if rec := do(s, "GET", "/api/docker", "", nil); rec.Code != http.StatusNotImplemented {
-		t.Fatalf("a client without a key: got %d", rec.Code)
 	}
 }
 

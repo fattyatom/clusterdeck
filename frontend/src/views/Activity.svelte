@@ -6,13 +6,14 @@
 <script>
   import { api } from "../lib/api.js";
   import { poll } from "../lib/poll.svelte.js";
-  import { fmtAgo, releasesHref, shortTag } from "../lib/format.js";
+  import { appsHref, fmtAgo, releasesHref, shortTag } from "../lib/format.js";
   import { activityDelay, pullsText } from "../lib/activity.js";
   import { severity } from "../lib/sort.js";
   import DataTable from "../components/DataTable.svelte";
 
   let { config } = $props();
-  const page = poll(async () => (last = config.releases ? await api("/api/activity") : null), { every: activityDelay, start: last });
+  const on = config.releases || config.docker;
+  const page = poll(async () => (last = on ? await api("/api/activity") : null), { every: activityDelay, start: last });
   const data = $derived(page.data);
   const error = $derived(page.error);
   const head = [
@@ -27,7 +28,8 @@
 <h2>Activity</h2>
 {#if !config.releases}
   <p class="muted">Releases are not recorded on this clusterdeck: set RELEASES_ENV to turn them on.</p>
-{:else}
+{/if}
+{#if on}
   {#if error}<p class="err">{error}</p>{/if}
   {#if data}
     {#each data.notices as n}<div class="callout warn small">{n}</div>{/each}
@@ -39,7 +41,7 @@
             <tr aria-label={i.key}>
               <td class="nowrap release-state {i.status.tone}"><span aria-hidden="true">{i.status.icon}</span> {i.status.text}</td>
               <td>
-                {#if i.application}<a href={releasesHref(i.application)}>{i.app}</a>{:else}{i.app}{/if}
+                {#if i.application}<a href={releasesHref(i.application)}>{i.app}</a>{:else if i.group}<a href={appsHref(i.env, i.group)}>{i.app}</a>{:else}{i.app}{/if}
                 <div class="small muted">{i.env}{#if i.revision}{" "}<span class="mono">{i.revision}</span>{/if}</div>
               </td>
               <td>
@@ -59,7 +61,7 @@
     {:else if data.pullsAt || !data.refreshing}
       <p class="muted">Nothing has moved in the last day, and no pull request is waiting.</p>
     {/if}
-    <p class="small muted">What is under way or in trouble, apps Argo CD has not synced or finds unhealthy, pull requests on their way, and everything released in the last day.</p>
+    <p class="small muted">What is under way or in trouble, apps Argo CD has not synced or finds unhealthy, pull requests on their way, and everything released in the last day{config.docker ? ", with the newest and the failed deployment runs of doco-cd" : ""}.</p>
   {:else if !error}<p class="muted">Loading…</p>
   {/if}
 {/if}
