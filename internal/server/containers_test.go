@@ -28,6 +28,9 @@ func TestContainersHoldsThoseOfBothPlatforms(t *testing.T) {
 	if web.Platform != "Kubernetes" || web.Owner == nil || web.Owner.Group != "shop" || !web.CanAct || *web.Restarts != 2 || web.Node != "n1" || web.Phase != "Running" || web.Images[0] != "example/a:1" || web.Containers[0] != "a" {
 		t.Errorf("pod = %+v", web)
 	}
+	if web.CPUUsageMilli == nil || *web.CPUUsageMilli != 300 || web.MemUsageBytes == nil || *web.MemUsageBytes != 4096 || docker.CPUUsageMilli != nil {
+		t.Errorf("usage = %+v and %+v, want the pod's, and unknown for Docker", web.Usage, docker.Usage)
+	}
 	if backup.Owner != nil || backup.CanAct {
 		t.Errorf("pod of no app = %+v, want no action: nothing may start it again", backup)
 	}

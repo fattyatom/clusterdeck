@@ -61,7 +61,7 @@ func crashingPod(rev int64) *corev1.Pod {
 func argoDyn(t *testing.T, apps ...map[string]any) *dynamicfake.FakeDynamicClient {
 	t.Helper()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
-		nodeMetricsGVR: "NodeMetricsList", argoAppGVR: "ApplicationList",
+		nodeMetricsGVR: "NodeMetricsList", podMetricsGVR: "PodMetricsList", argoAppGVR: "ApplicationList",
 	})
 	for _, a := range apps {
 		if err := dyn.Tracker().Create(argoAppGVR, &unstructured.Unstructured{Object: a}, "argocd"); err != nil {

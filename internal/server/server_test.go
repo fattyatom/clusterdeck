@@ -53,7 +53,7 @@ func (f *fakeCluster) Overview(context.Context) (*kube.Overview, error) {
 }
 func (f *fakeCluster) Pods(context.Context) ([]kube.Pod, error) {
 	return []kube.Pod{
-		{Namespace: "shop", Images: []string{"example/a:1"}, PodInfo: kube.PodInfo{Name: "a-1", Phase: "Running", Restarts: new(int32(2)), Node: "n1", Containers: []string{"a"}}},
+		{Namespace: "shop", Images: []string{"example/a:1"}, PodInfo: kube.PodInfo{Name: "a-1", Phase: "Running", Restarts: new(int32(2)), Node: "n1", Containers: []string{"a"}, Usage: kube.Usage{CPUUsageMilli: new(int64(300)), MemUsageBytes: new(int64(4096))}}},
 		{Namespace: "shop", PodInfo: kube.PodInfo{Name: "db-backup-1", Phase: "Succeeded"}},
 	}, f.podsErr
 }

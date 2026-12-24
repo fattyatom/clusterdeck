@@ -1,6 +1,7 @@
 // Every pod and Docker container in one list. What is listed and who may act
 // comes from the server.
 import { test, expect, answer, dialog, need, esc } from "./fixtures.js";
+import { fmtBytes, fmtCores } from "../src/lib/format.js";
 
 const rows = (page) => page.locator("main tbody tr");
 const rowOf = (page, c) => page.getByRole("row", { name: new RegExp(`^${esc(c.namespace)}/${esc(c.name)} `) });
@@ -20,6 +21,14 @@ test("every pod and Docker container is listed with its platform, state and imag
     await expect(row).toContainText(c.status.text);
     for (const image of c.images) await expect(row).toContainText(image);
   }
+});
+
+test("a container shows the CPU and memory it uses now, and a dash where that is unknown", async ({ page, world }) => {
+  const known = need(world.containers, (c) => c.cpuUsageMilli != null && c.memUsageBytes != null, "a pod with usage");
+  const unknown = need(world.containers, (c) => c.platform === "Docker", "a Docker container");
+  await expect(rowOf(page, known).getByRole("cell").nth(3)).toHaveText(fmtCores(known.cpuUsageMilli));
+  await expect(rowOf(page, known).getByRole("cell").nth(4)).toHaveText(fmtBytes(known.memUsageBytes));
+  for (const i of [3, 4]) await expect(rowOf(page, unknown).getByRole("cell").nth(i)).toHaveText("–");
 });
 
 test("the list can be narrowed by trouble, platform and text together", async ({ page, world }) => {

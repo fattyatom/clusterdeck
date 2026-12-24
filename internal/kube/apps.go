@@ -28,6 +28,7 @@ type PodInfo struct {
 	Node       string     `json:"node"`
 	Containers []string   `json:"containers"`
 	Started    *time.Time `json:"started,omitempty"`
+	Usage
 }
 
 type Workload struct {
@@ -116,6 +117,7 @@ func (c *Client) Apps(ctx context.Context) ([]App, error) {
 		podsByNS[p.Namespace] = append(podsByNS[p.Namespace], p)
 	}
 	argo := c.argoByNamespace(ctx)
+	usage := c.usage(ctx, podMetricsGVR)
 
 	apps := map[types.NamespacedName]*App{}
 	for _, src := range sources {
@@ -152,6 +154,7 @@ func (c *Client) Apps(ctx context.Context) ([]App, error) {
 			for _, p := range podsByNS[src.meta.Namespace] {
 				if sel.Matches(labels.Set(p.Labels)) {
 					info := podInfo(p)
+					info.Usage = usage[p.Namespace+"/"+p.Name]
 					app.Restarts += *info.Restarts
 					w.Pods = append(w.Pods, info)
 				}
@@ -191,9 +194,11 @@ func (c *Client) Pods(ctx context.Context) ([]Pod, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list pods: %w", err)
 	}
+	usage := c.usage(ctx, podMetricsGVR)
 	out := make([]Pod, 0, len(list.Items))
 	for _, p := range list.Items {
 		pod := Pod{PodInfo: podInfo(p), Namespace: p.Namespace}
+		pod.Usage = usage[p.Namespace+"/"+p.Name]
 		for _, ctr := range p.Spec.Containers {
 			pod.Images = append(pod.Images, ctr.Image)
 		}

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -99,6 +100,9 @@ func TestPanelsHaveQueriesForEveryProvider(t *testing.T) {
 		}
 		if _, ok := prometheusPanels[p.ID]; !ok {
 			t.Errorf("panel %s has no PromQL query", p.ID)
+		}
+		if !strings.HasPrefix(p.ID, p.By+"_") || p.Column == "" {
+			t.Errorf("panel %s = %+v, want what its lines are and the column to sort by", p.ID, p)
 		}
 	}
 }

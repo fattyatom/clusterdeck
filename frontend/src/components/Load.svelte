@@ -2,8 +2,7 @@
   import { api } from "../lib/api.js";
   import { poll } from "../lib/poll.svelte.js";
   import { address, filterBy } from "../lib/address.svelte.js";
-  import { fmtTime, fmtValue, seriesStats, zoomed, panelTarget, containersHref } from "../lib/format.js";
-  import { appPageHref } from "../lib/catalog.js";
+  import { fmtTime, fmtValue, seriesStats, zoomed, containersHref } from "../lib/format.js";
   import Chart from "./Chart.svelte";
   import Modal from "./Modal.svelte";
 
@@ -37,40 +36,27 @@
     if (failed) throw failed.reason;
   }, { every: 60000 });
 
-  // The detail modal: one panel, every series, with links to what each series names.
+  // The detail modal: one panel, every series, with a link to the containers behind each.
   let open = $state(false);
   let panel = $state(null);
   let picked = $state(null); // the series chosen in the modal
   let hovered = $state(null); // the series under the pointer in the modal's chart or table
-  let apps = $state(null);
-  let appsError = $state("");
 
-  const target = $derived(panel ? panelTarget(panel.id) : "");
   const series = $derived(panel ? (results[panel.id]?.series ?? []) : []);
   const rows = $derived(
     series
       .map((s, i) => ({ label: s.label, i, ...seriesStats(s.points) }))
       .sort((a, b) => (b.latest ?? -Infinity) - (a.latest ?? -Infinity)),
   );
-  const byNamespace = $derived.by(() => {
-    const m = new Map();
-    for (const a of apps ?? []) {
-      if (!m.has(a.namespace)) m.set(a.namespace, []);
-      m.get(a.namespace).push(a);
-    }
-    return m;
-  });
-
   function show(p, label = null) {
     panel = p;
     picked = label;
     hovered = null;
     open = true;
-    if (panelTarget(p.id) === "namespace" && !apps) {
-      appsError = "";
-      api("/api/apps").then((d) => (apps = d.environments.flatMap((e) => e.groups.flatMap((g) => g.apps)))).catch((e) => (appsError = e.message));
-    }
   }
+
+  // The heaviest containers of a line first. Text is matched against "namespace/name".
+  const behind = (label) => containersHref({ q: panel.by === "namespace" ? `${label}/` : label, platform: "Kubernetes", "sort-containers": `-${panel.column}` });
 
   const pick = (label) => (picked = picked === label ? null : label);
 </script>
@@ -102,14 +88,14 @@
   </div>
 {/if}
 
-<Modal bind:open title={panel?.title ?? ""} subtitle="{timeText} · {series.length} {target === 'node' ? 'nodes' : 'namespaces'}" size="lg">
+<Modal bind:open title={panel?.title ?? ""} subtitle="{timeText} · {series.length} {panel?.by}s" size="lg">
   {#if panel}
     <div class="chart">
       <Chart {series} unit={panel.unit} limit={0} height={260} highlight={hovered} only={picked} onzoom={filterBy} onpick={pick} onhover={(l) => (hovered = l)} />
     </div>
     <div class="table-wrap load-table">
       <table>
-        <thead><tr><th>{target === "node" ? "Node" : "Namespace"}</th><th>Latest</th><th>Average</th><th>Peak</th><th>{target === "node" ? "" : "Apps"}</th></tr></thead>
+        <thead><tr><th>{panel.by === "node" ? "Node" : "Namespace"}</th><th>Latest</th><th>Average</th><th>Peak</th><th></th></tr></thead>
         <tbody>
           {#each rows as r (r.label)}
             <tr
@@ -122,17 +108,7 @@
               <td>{fmtValue(r.latest, panel.unit)}</td>
               <td>{fmtValue(r.avg, panel.unit)}</td>
               <td>{fmtValue(r.peak, panel.unit)}</td>
-              <td class="app-links"><div>
-                {#if target === "node"}
-                  <a class="button" href={containersHref({ q: r.label })}>Containers →</a>
-                {:else if appsError}<span class="err small">{appsError}</span>
-                {:else if !apps}<span class="muted small">loading…</span>
-                {:else if byNamespace.get(r.label)?.length}
-                  {#each byNamespace.get(r.label) as a (a.name)}
-                    <a class="button" href={appPageHref(a)} title="Open {a.name} in {a.namespace}">{a.name} →</a>
-                  {/each}
-                {:else}<span class="muted small">no apps</span>{/if}
-              </div></td>
+              <td><a class="button" href={behind(r.label)}>Containers →</a></td>
             </tr>
           {/each}
         </tbody>

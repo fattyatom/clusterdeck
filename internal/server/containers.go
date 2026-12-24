@@ -22,8 +22,9 @@ type container struct {
 	Restarts   *int32          `json:"restarts"`
 	Started    *time.Time      `json:"started"`
 	Node       string          `json:"node"`
-	Owner      *kube.Owner     `json:"owner"`
-	CanAct     bool            `json:"canAct"`
+	kube.Usage
+	Owner  *kube.Owner `json:"owner"`
+	CanAct bool        `json:"canAct"`
 }
 
 // containerList still answers when only the pods could be read, and Notices says
@@ -50,7 +51,7 @@ func (s *Server) handleContainers(w http.ResponseWriter, r *http.Request) error 
 		owner := owners[p.Namespace+"/pod/"+p.Name]
 		out.Containers = append(out.Containers, container{
 			Platform: kube.Platform, Namespace: p.Namespace, Name: p.Name, Images: p.Images, Containers: p.Containers,
-			Phase: p.Phase, Status: p.Status, Restarts: p.Restarts, Started: p.Started, Node: p.Node,
+			Phase: p.Phase, Status: p.Status, Restarts: p.Restarts, Started: p.Started, Node: p.Node, Usage: p.Usage,
 			// A pod of no app may have nothing that would start it again.
 			Owner: owner, CanAct: owner != nil && may(p.Namespace),
 		})

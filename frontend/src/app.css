@@ -100,7 +100,6 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .load-table td { font-variant-numeric: tabular-nums; }
 .load-table button.link { border: 0; background: none; color: var(--ink); padding: 0; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
 .load-table .swatch { width: 10px; height: 10px; border-radius: 50%; background: currentColor; flex: none; }
-.load-table .app-links > div { display: flex; flex-wrap: wrap; gap: 4px; }
 .chart .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; margin-top: 6px; }
 .chart .legend-item::before { content: ""; display: inline-block; width: 10px; height: 3px; margin-right: 5px; vertical-align: middle; background: currentColor; }
 .c1 { color: var(--s1); } .c2 { color: var(--s2); } .c3 { color: var(--s3); } .c4 { color: var(--s4); } .c5 { color: var(--s5); } .c6 { color: var(--s6); }

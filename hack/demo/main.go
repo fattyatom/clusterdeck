@@ -232,6 +232,7 @@ func main() {
 
 	gvrs := map[schema.GroupVersionResource]string{
 		{Group: "metrics.k8s.io", Version: "v1beta1", Resource: "nodes"}:      "NodeMetricsList",
+		{Group: "metrics.k8s.io", Version: "v1beta1", Resource: "pods"}:       "PodMetricsList",
 		{Group: "argoproj.io", Version: "v1alpha1", Resource: "applications"}: "ApplicationList",
 	}
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), gvrs)
@@ -239,6 +240,14 @@ func main() {
 		dyn.Tracker().Create(schema.GroupVersionResource{Group: "metrics.k8s.io", Version: "v1beta1", Resource: "nodes"},
 			&unstructured.Unstructured{Object: map[string]any{"apiVersion": "metrics.k8s.io/v1beta1", "kind": "NodeMetrics",
 				"metadata": map[string]any{"name": name}, "usage": map[string]any{"cpu": use[0], "memory": use[1]}}}, "")
+	}
+	pods, _ := cs.CoreV1().Pods("").List(context.Background(), metav1.ListOptions{})
+	for i, p := range pods.Items {
+		dyn.Tracker().Create(schema.GroupVersionResource{Group: "metrics.k8s.io", Version: "v1beta1", Resource: "pods"},
+			&unstructured.Unstructured{Object: map[string]any{"apiVersion": "metrics.k8s.io/v1beta1", "kind": "PodMetrics",
+				"metadata": map[string]any{"name": p.Name, "namespace": p.Namespace},
+				"containers": []any{map[string]any{"name": "main", "usage": map[string]any{
+					"cpu": fmt.Sprintf("%dm", 20+i*37%400), "memory": fmt.Sprintf("%dMi", 60+i*91%900)}}}}}, p.Namespace)
 	}
 	revisions := map[string][2]string{"shop": {"8d0e4b2aa1c30b7e", "3f2a9c1e5b7d44aa"}, "shop-testing": {"8d0e4b2aa1c30b7e", "5c1d7e9f0a2b63cc"}, "photos": {"8d0e4b2aa1c30b7e", "3f2a9c1e5b7d44aa"},
 		"forum-testing": {"1b9e5d70c3a2f864", "a6f0c2d4e8b19375"}, "docs-testing": {"9c4d1e2f3a5b6c7d", demoDocsRollback}, "tasks-testing": {"", demoTasksCurrent}, "calendar-testing": {demoCalendarGood, demoCalendarBad}, "notes": {"8d0e4b2aa1c30b7e", "3f2a9c1e5b7d44aa"}}
