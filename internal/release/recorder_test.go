@@ -305,6 +305,9 @@ func TestActivityShowsWhatMovesOrJustDid(t *testing.T) {
 	if len(got.Queued) != 1 || got.Queued[0].PR != 101 || len(got.Merged) != 1 || got.Merged[0].PR != 90 {
 		t.Fatalf("queued = %+v, merged = %+v", got.Queued, got.Merged)
 	}
+	if want := []string{ID(EnvTesting, "shop", "failed"), "pr-90", "pr-101", ID(EnvTesting, "shop", "new"), ID(EnvTesting, "shop", "reverted")}; !slices.Equal(lineKeys(got), want) {
+		t.Fatalf("lines = %v, want %v", lineKeys(got), want)
+	}
 }
 
 func TestActivityNamesAppsArgoCDHasNotSettled(t *testing.T) {
@@ -361,7 +364,7 @@ func TestActivityNamesAppsArgoCDHasNotSettled(t *testing.T) {
 
 func TestActivityWithoutGitHub(t *testing.T) {
 	r, _ := recorder(&fakeArgo{err: errors.New("x")}, nil)
-	if got := r.Activity(ctx); got.Queued == nil || got.Merged == nil || got.Releases == nil || got.Refreshing {
+	if got := r.Activity(ctx); got.Queued == nil || got.Merged == nil || got.Releases == nil || got.Lines == nil || got.Refreshing {
 		t.Fatalf("activity = %+v, want empty lists, not null", got)
 	}
 }

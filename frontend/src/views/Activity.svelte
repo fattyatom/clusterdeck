@@ -7,13 +7,11 @@
   import { api } from "../lib/api.js";
   import { fmtAgo, releasesHref, shortTag } from "../lib/format.js";
   import { activityDelay, pullsText } from "../lib/activity.js";
-  import { activityItems } from "../lib/releases.js";
   import DataTable from "../components/DataTable.svelte";
 
   let { config } = $props();
   let data = $state(last);
   let error = $state("");
-  const items = $derived(data ? activityItems(data) : []);
 
   async function load() {
     try {
@@ -48,12 +46,12 @@
   {#if data}
     {#each data.notices as n}<div class="callout warn small">{n}</div>{/each}
     <p class="small muted" role="status">{pullsText(data)}</p>
-    {#if items.length}
+    {#if data.lines.length}
       <div class="activity">
         <DataTable head={["State", "App", "Change", "Detail", "When"]}>
-          {#each items as i (i.key)}
+          {#each data.lines as i (i.key)}
             <tr aria-label={i.key}>
-              <td class="nowrap release-state {i.tone}"><span aria-hidden="true">{i.icon}</span> {i.text}</td>
+              <td class="nowrap release-state {i.status.tone}"><span aria-hidden="true">{i.status.icon}</span> {i.status.text}</td>
               <td>
                 {#if i.application}<a href={releasesHref(i.application)}>{i.app}</a>{:else}{i.app}{/if}
                 <div class="small muted">{i.env}{#if i.revision}{" "}<span class="mono">{i.revision}</span>{/if}</div>
@@ -65,7 +63,7 @@
               <td class="small">
                 {i.detail}
                 {#each i.notes ?? [] as note}<div class="warn">{note}</div>{/each}
-                {#if i.gates?.length}<div class="chips">{#each i.gates as g}<span class="badge {g.tone}" title={g.title}>{g.text}</span>{/each}</div>{/if}
+                {#if i.gates}<div class="chips">{#each i.gates as g}<span class="badge {g.tone}" title={g.title}>{g.text}</span>{/each}</div>{/if}
               </td>
               <td class="nowrap muted">{i.at ? fmtAgo(i.at) : "–"}</td>
             </tr>

@@ -2,6 +2,7 @@ package release
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/fattyatom/clusterdeck/internal/platform"
 	"github.com/fattyatom/clusterdeck/internal/verify"
@@ -23,8 +24,10 @@ type Shown struct {
 	Status Mark `json:"status"`
 	// Current says that its application runs this release: the newest one whose
 	// manifests were applied, not one under way or blocked.
-	Current bool         `json:"current"`
-	Events  []ShownEvent `json:"events"`
+	Current bool `json:"current"`
+	// CheckText says what the check of an applied release still waits for, or why it did not pass.
+	CheckText string       `json:"checkText,omitempty"`
+	Events    []ShownEvent `json:"events"`
 }
 
 type ShownEvent struct {
@@ -95,13 +98,16 @@ func (e Event) text() string {
 }
 
 // shown prepares releases, newest first, for the pages.
-func shown(view []Release) []Shown {
+func shown(view []Release, now time.Time) []Shown {
 	out := make([]Shown, len(view))
 	running := map[string]bool{}
 	for i, r := range view {
 		s := Shown{Release: r, Status: r.status(), Events: make([]ShownEvent, len(r.Events))}
 		if (r.State == StateApplied || r.State == StateFailed) && !running[r.Application] {
 			s.Current, running[r.Application] = true, true
+		}
+		if r.State == StateApplied && r.Check != nil {
+			s.CheckText = r.Check.text(now)
 		}
 		for j, e := range r.Events {
 			s.Events[j] = ShownEvent{Event: e, Text: e.text()}
