@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/fattyatom/clusterdeck/internal/platform"
 )
 
 const (
@@ -44,28 +46,30 @@ var awaitedToComplete = regexp.MustCompile(`(?:^|,)([^:,]+):service_completed_su
 // that fails before it touches a container changes neither: see Run.FailedStacks.
 
 type App struct {
-	Stack      string     `json:"stack"`
-	Env        string     `json:"env,omitempty"`
-	App        string     `json:"app"`
-	Repository string     `json:"repository,omitempty"`
-	Ref        string     `json:"ref,omitempty"`
-	Revision   string     `json:"revision,omitempty"`
-	DeployedAt *time.Time `json:"deployedAt,omitempty"`
-	Health     string     `json:"health"`
-	Services   []Service  `json:"services"`
+	Stack      string          `json:"stack"`
+	Env        string          `json:"env,omitempty"`
+	App        string          `json:"app"`
+	Repository string          `json:"repository,omitempty"`
+	Ref        string          `json:"ref,omitempty"`
+	Revision   string          `json:"revision,omitempty"`
+	DeployedAt *time.Time      `json:"deployedAt,omitempty"`
+	Status     platform.Status `json:"status"`
+	Health     string          `json:"-"`
+	Services   []Service       `json:"services"`
 }
 
 // Service is one container of an App. Manual means doco-cd deploys it but leaves
 // starting it to someone else.
 type Service struct {
-	Name      string `json:"name"`
-	Container string `json:"container"`
-	Image     string `json:"image"`
-	Role      string `json:"role"`
-	Manual    bool   `json:"manual,omitempty"`
-	State     string `json:"state"`
-	Health    string `json:"health,omitempty"`
-	ExitCode  int    `json:"exitCode"`
+	Name      string          `json:"name"`
+	Container string          `json:"container"`
+	Image     string          `json:"image"`
+	Status    platform.Status `json:"status"`
+	Role      string          `json:"-"`
+	Manual    bool            `json:"-"`
+	State     string          `json:"-"`
+	Health    string          `json:"-"`
+	ExitCode  int             `json:"-"`
 }
 
 type container struct {
@@ -143,10 +147,12 @@ func describe(stack string, containers []container) *App {
 		} else if oneShots[ctr.Service] || isTrue(ctr.Labels[labelOneShot]) {
 			role = RoleOneShot
 		}
-		app.Services = append(app.Services, Service{
+		s := Service{
 			Name: ctr.Service, Container: ctr.Name, Image: ctr.Image,
 			Role: role, Manual: isFalse(ctr.Labels[labelAutostart]), State: ctr.State, Health: ctr.Health, ExitCode: ctr.ExitCode,
-		})
+		}
+		s.Status = serviceStatus(s)
+		app.Services = append(app.Services, s)
 	}
 	sort.Slice(app.Services, func(i, j int) bool {
 		a, b := app.Services[i], app.Services[j]
@@ -156,6 +162,7 @@ func describe(stack string, containers []container) *App {
 		return a.Container < b.Container
 	})
 	app.Health = appHealth(app.Services)
+	app.Status = toned(app.Health)
 
 	newest, at := newestDeployment(containers)
 	app.Repository, app.Ref, app.DeployedAt = name(newest[labelSource]), name(newest[labelRef]), at

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { newerData, versionAt, versionName, autoNote, BEFORE_UPDATE, STAY, defaultData, dataWarning, restores, rollbackBody, appRows, firstTarget, imagesText, jobText, mergeText, scheduleText, serviceText, stacksText, targetsOf, versionNote } from "./docker.js";
+import { newerData, versionAt, versionName, autoNote, BEFORE_UPDATE, STAY, defaultData, dataWarning, restores, rollbackBody, appRows, firstTarget, imagesText, mergeText, scheduleText, stacksText, targetsOf, versionNote } from "./docker.js";
 
 test("appRows puts the environments of an app together", () => {
   const apps = [
@@ -16,27 +16,6 @@ test("appRows puts the environments of an app together", () => {
 test("appRows has no rows for nothing or an unreadable list", () => {
   assert.deepEqual(appRows([]), []);
   assert.deepEqual(appRows(null), []);
-});
-
-test("serviceText prefers the health check over the state", () => {
-  assert.equal(serviceText({ role: "service", state: "running", health: "unhealthy" }), "unhealthy");
-  assert.equal(serviceText({ role: "service", state: "running" }), "running");
-  assert.equal(serviceText({ role: "service", state: "running", health: "none" }), "running");
-  assert.equal(serviceText({ role: "service", state: "restarting", health: "unhealthy" }), "restarting");
-});
-
-test("serviceText gives the exit code and the role", () => {
-  assert.equal(serviceText({ role: "one-shot", state: "exited", exitCode: 0 }), "exited 0 · one-shot");
-  assert.equal(serviceText({ role: "job", state: "exited", exitCode: 3 }), "exited 3 · job");
-  assert.equal(serviceText({ role: "service", state: "exited", exitCode: 0, manual: true }), "exited 0 · started by hand");
-});
-
-test("jobText names the exit code of a failed job", () => {
-  assert.equal(jobText({ result: "failed", exitCode: 3 }), "failed (exit 3)");
-  assert.equal(jobText({ result: "failed" }), "failed");
-  assert.equal(jobText({ result: "failed", exitCode: 0 }), "failed");
-  assert.equal(jobText({ result: "succeeded", exitCode: 0 }), "succeeded");
-  assert.equal(jobText({ result: "unknown" }), "not known");
 });
 
 test("scheduleText says when a job will not run", () => {

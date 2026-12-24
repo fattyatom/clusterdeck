@@ -46,12 +46,10 @@ export function pct(used, total) {
 
 const TONES = {
   ok: "good",
-  healthy: "good",
   succeeded: "good",
   complete: "good",
   done: "good",
   running: "info",
-  accepted: "info",
   progressing: "info",
   active: "info",
   pending: "muted",
@@ -61,7 +59,6 @@ const TONES = {
   stale: "warn",
   failed: "bad",
   never: "bad",
-  degraded: "bad",
 };
 
 export function tone(status) {

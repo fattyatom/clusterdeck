@@ -42,7 +42,7 @@ in `cmd/` or a handler body.
   `-testing` suffix or a folder anywhere else. One place still does: `unlistedColumns`
   in `lib/releases.js`.
 - **The server decides, the browser shows.** What state something is in, and how serious
-  that is, is a `platform.Status` made beside the code that reads it (`kube/status.go`).
+  that is, is a `platform.Status` made beside the code that reads it (`status.go` in `kube` and `doco`).
 - **Handlers only translate:** parse the request, call one method, write the answer.
 
 ## Writing the test first
