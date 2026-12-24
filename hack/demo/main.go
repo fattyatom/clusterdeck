@@ -27,12 +27,25 @@ import (
 
 	"github.com/fattyatom/clusterdeck/internal/kube"
 	"github.com/fattyatom/clusterdeck/internal/metrics"
+	"github.com/fattyatom/clusterdeck/internal/platform"
 	"github.com/fattyatom/clusterdeck/internal/server"
 	"github.com/fattyatom/clusterdeck/internal/stack"
 	"github.com/fattyatom/clusterdeck/web"
 )
 
 type wave struct{}
+
+func (wave) Machines(_ context.Context, now time.Time) ([]metrics.Machine, error) {
+	n := func(v int64) *int64 { return &v }
+	up := func(days int) *time.Time { t := now.AddDate(0, 0, -days); return &t }
+	running := platform.Status{Text: "running", Tone: platform.Good}
+	return []metrics.Machine{
+		{Name: "docker-1", Kind: "Docker host", Status: running, CPUUsageMilli: n(1100), CPUTotalMilli: n(2000), MemUsageBytes: n(5 << 30), MemTotalBytes: n(12 << 30), DiskUsageBytes: n(170 << 30), DiskTotalBytes: n(200 << 30)},
+		{Name: "hyper-1", Kind: "Hypervisor", Status: running, CPUUsageMilli: n(3100), CPUTotalMilli: n(16000), MemUsageBytes: n(40 << 30), MemTotalBytes: n(64 << 30), Started: up(64)},
+		{Name: "server-1", Kind: "VM", On: "hyper-1", Status: running, CPUUsageMilli: n(2300), CPUTotalMilli: n(4000), MemUsageBytes: n(6 << 30), MemTotalBytes: n(8 << 30), Started: up(15)},
+		{Name: "spare", Kind: "VM", On: "hyper-1", Status: platform.Status{Text: "stopped", Tone: platform.Muted}, CPUUsageMilli: n(0), CPUTotalMilli: n(2000), MemUsageBytes: n(0), MemTotalBytes: n(4 << 30)},
+	}, nil
+}
 
 func (wave) Name() string { return "demo" }
 func (wave) Query(_ context.Context, panel string, start, end time.Time, step time.Duration) ([]metrics.Series, error) {

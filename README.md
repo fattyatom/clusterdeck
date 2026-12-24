@@ -19,7 +19,7 @@ undo it. Where it would, the rollback is a pull request.
 | Activity | Releases under way or in trouble, Argo CD applications not synced or not healthy, promotion and rollback pull requests that have not reached the cluster with what each waits on, everything released in the last day, and doco-cd's newest deployment run and those that failed, for both environments | Release records (below), GitHub (optional), doco-cd (optional) |
 | Tasks | Every backup and restore-check CronJob, and every scheduled job of a Docker app, in one list to sort and filter: health, last run and success, next run. For a CronJob also its last 5 runs and **Run now** | CronJobs and Jobs you label, doco-cd (optional) |
 | Restore | Restore templates with typed parameters and a typed confirmation | ConfigMaps you label |
-| Infra | Each node with its readiness, version, pressure and CPU and memory now, and graphs of CPU, memory and restarts by node and namespace over 1h to 7d | Kubernetes API, metrics-server, SigNoz or Prometheus (optional) |
+| Infra | Each node with its readiness, version, pressure and CPU and memory now, the machines around the cluster (Docker hosts, hypervisors, VMs), and graphs of CPU, memory and restarts by node and namespace over 1h to 7d | Kubernetes API, metrics-server, SigNoz or Prometheus (optional) |
 
 Actions (Run now, Restore, Deploy, Restart pod, Rolling restart, Roll back) are **off by default**. When they
 are on, every action is logged as JSON with the user who asked.
@@ -644,6 +644,18 @@ says so. The copy from before an update is offered for 28 days. A rollback witho
 | `prometheus` | `url` | node-exporter, cAdvisor and kube-state-metrics series |
 
 Use a SigNoz key with the Viewer role; clusterdeck only queries.
+
+With SigNoz, Infra also lists the machines whose metrics it finds there, and leaves the list out
+when there are none. `filter` does not apply to it, since it picks the cluster:
+
+- **Hosts**, except the nodes of a cluster: the OpenTelemetry `hostmetrics` receiver
+  (`system.cpu.time`, `system.cpu.logical.count`, `system.memory.usage`, `system.filesystem.usage` of `/`).
+  A host with `container.cpu.utilization`, from the `docker_stats` receiver, is a Docker host.
+- **Hypervisors and VMs** of Proxmox VE, except templates: `prometheus-pve-exporter` (`pve_up`,
+  `pve_guest_info`, `pve_cpu_usage_ratio`, `pve_cpu_usage_limit`, `pve_memory_usage_bytes`,
+  `pve_memory_size_bytes`, `pve_uptime_seconds`).
+
+A machine that sent nothing for 5 minutes is "not reporting", and leaves the list after an hour.
 
 ## Configuration
 

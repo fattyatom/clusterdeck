@@ -346,6 +346,33 @@ func TestMetricsEndpoint(t *testing.T) {
 	}
 }
 
+type fakeMachines struct {
+	fakeMetrics
+	err error
+}
+
+func (f *fakeMachines) Machines(_ context.Context, now time.Time) ([]metrics.Machine, error) {
+	return []metrics.Machine{{Name: "vm-1", Started: &now}}, f.err
+}
+
+func TestMachinesEndpoint(t *testing.T) {
+	at := time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)
+	answer := func(provider metrics.Provider) (int, string) {
+		s := New(&fakeCluster{}, provider, Options{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return at }})
+		rec := do(s, "GET", "/api/machines", "", nil)
+		return rec.Code, strings.TrimSpace(rec.Body.String())
+	}
+	if code, body := answer(&fakeMachines{}); code != http.StatusOK || !strings.Contains(body, `"name":"vm-1"`) || !strings.Contains(body, `"started":"2026-11-26T10:00:00Z"`) {
+		t.Errorf("machines: %d %s", code, body)
+	}
+	if code, body := answer(&fakeMetrics{}); code != http.StatusOK || body != "[]" {
+		t.Errorf("a backend without machines: %d %s", code, body)
+	}
+	if code, body := answer(&fakeMachines{err: metrics.ErrNoAnswer}); code < 500 || !strings.Contains(body, "no answer") {
+		t.Errorf("a backend that fails: %d %s", code, body)
+	}
+}
+
 func TestMetricsNotConfigured(t *testing.T) {
 	s := New(&fakeCluster{}, nil, Options{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	if rec := do(s, "GET", "/api/metrics/node_cpu", "", nil); rec.Code != http.StatusNotImplemented {
