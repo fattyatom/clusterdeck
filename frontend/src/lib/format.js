@@ -48,31 +48,36 @@ export function shortRev(rev) {
   return rev ? rev.slice(0, 7) : "–";
 }
 
+// bounds fit the values of some series, with room around them, so that small
+// changes show. A flat line stands on zero.
 export function bounds(series) {
-  let tMin = Infinity;
-  let tMax = -Infinity;
-  let vMax = 0;
-  for (const s of series) {
-    for (const p of s.points) {
-      if (p.t < tMin) tMin = p.t;
-      if (p.t > tMax) tMax = p.t;
-      if (p.v > vMax) vMax = p.v;
-    }
+  const points = series.flatMap((s) => s.points);
+  if (!points.length) return null;
+  let [tMin, tMax, low, high] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (const p of points) {
+    tMin = Math.min(tMin, p.t);
+    tMax = Math.max(tMax, p.t);
+    low = Math.min(low, p.v);
+    high = Math.max(high, p.v);
   }
-  if (!Number.isFinite(tMin)) return null;
   if (tMax === tMin) tMax = tMin + 1;
-  return { tMin, tMax, vMax: vMax > 0 ? vMax * 1.1 : 1 };
+  const room = (high - low || high) / 10;
+  return { tMin, tMax, low, high, vMin: high > low ? Math.max(0, low - room) : 0, vMax: high + room || 1 };
 }
 
 export function linePath(points, b, width, height) {
-  if (!points.length) return "";
   return points
     .map((p, i) => {
       const x = ((p.t - b.tMin) / (b.tMax - b.tMin)) * width;
-      const y = height - (p.v / b.vMax) * height;
+      const y = height - ((p.v - b.vMin) / (b.vMax - b.vMin)) * height;
       return `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`;
     })
     .join(" ");
+}
+
+// zoomed is the part of the time that the address names, in milliseconds, or null.
+export function zoomed({ from, to }) {
+  return Number(from) < Number(to) ? { from: Number(from), to: Number(to) } : null;
 }
 
 export function parseRoute(hash) {

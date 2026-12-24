@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -360,17 +361,33 @@ func (s *Server) handleRestores(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) error {
-	window := defaultWindow
-	if q := r.URL.Query().Get("range"); q != "" {
-		d, ok := windows[q]
-		if !ok {
-			return errors.Join(kube.ErrInvalid, errors.New("range must be one of 1h, 6h, 24h, 7d"))
+// metricsWindow is the time a graph shows: a range until now, or the part of it
+// that someone zoomed in to, from and to in milliseconds.
+func metricsWindow(q url.Values, now time.Time) (start, end time.Time, err error) {
+	if q.Has("from") || q.Has("to") {
+		from, errFrom := strconv.ParseInt(q.Get("from"), 10, 64)
+		to, errTo := strconv.ParseInt(q.Get("to"), 10, 64)
+		if errFrom != nil || errTo != nil || from >= to || to-from > windows["7d"].Milliseconds() {
+			return start, end, errors.New("from and to must be milliseconds, in order and at most 7d apart")
 		}
-		window = d
+		return time.UnixMilli(from), time.UnixMilli(to), nil
 	}
-	end := s.opts.Now()
-	series, err := s.metrics.Query(r.Context(), r.PathValue("panel"), end.Add(-window), end, metrics.StepFor(window))
+	window := defaultWindow
+	if name := q.Get("range"); name != "" {
+		known := false
+		if window, known = windows[name]; !known {
+			return start, end, errors.New("range must be one of 1h, 6h, 24h, 7d")
+		}
+	}
+	return now.Add(-window), now, nil
+}
+
+func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) error {
+	start, end, err := metricsWindow(r.URL.Query(), s.opts.Now())
+	if err != nil {
+		return errors.Join(kube.ErrInvalid, err)
+	}
+	series, err := s.metrics.Query(r.Context(), r.PathValue("panel"), start, end, metrics.StepFor(end.Sub(start)))
 	if err != nil {
 		return err
 	}

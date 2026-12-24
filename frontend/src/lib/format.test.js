@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { containersHref, fmtBytes, fmtCores, fmtValue, fmtAgo, pct, bounds, linePath, parseRoute, rolloutsHref, releasesHref, appsHref, fmtAge, shortRev, autoRollbackText, linkify, matchesApp, parseQuery, withQuery, pointAt, seriesStats, panelTarget, shortTag } from "./format.js";
+import { containersHref, fmtBytes, fmtCores, fmtValue, fmtAgo, pct, bounds, linePath, parseRoute, rolloutsHref, releasesHref, appsHref, fmtAge, shortRev, autoRollbackText, linkify, matchesApp, parseQuery, withQuery, pointAt, seriesStats, zoomed, panelTarget, shortTag } from "./format.js";
 
 test("containersHref keeps only the filters that are set, safe for an address", () => {
   assert.equal(containersHref({ q: "node a&b", phase: "" }), "#containers?q=node+a%26b");
@@ -44,9 +44,24 @@ test("pct clamps and tolerates missing data", () => {
 test("bounds and linePath scale points into the box", () => {
   const series = [{ label: "a", points: [{ t: 0, v: 0 }, { t: 10, v: 10 }] }];
   const b = bounds(series);
-  assert.deepEqual(b, { tMin: 0, tMax: 10, vMax: 11 });
+  assert.deepEqual(b, { tMin: 0, tMax: 10, low: 0, high: 10, vMin: 0, vMax: 11 });
   assert.equal(linePath(series[0].points, b, 100, 110), "M0.0,110.0 L100.0,10.0");
   assert.equal(bounds([{ label: "x", points: [] }]), null);
+});
+
+test("bounds fit the values shown, with room around them", () => {
+  const at = (...values) => bounds([{ label: "a", points: values.map((v, t) => ({ t, v })) }]);
+  const { vMin, vMax } = at(100, 110);
+  assert.deepEqual([vMin, vMax], [99, 111]);
+  assert.equal(at(1, 11).vMin, 0, "never below zero");
+  assert.deepEqual([at(5, 5).vMin, at(5, 5).vMax], [0, 5.5], "a flat line stands on zero");
+  assert.deepEqual([at(0, 0).vMin, at(0, 0).vMax], [0, 1]);
+  assert.equal(linePath([{ t: 0, v: 99 }, { t: 1, v: 111 }], at(100, 110), 10, 10), "M0.0,10.0 L10.0,0.0");
+});
+
+test("zoomed is the part of the time that the address names, if it names one", () => {
+  assert.deepEqual(zoomed({ from: "10", to: "20" }), { from: 10, to: 20 });
+  for (const q of [{}, { from: "10" }, { from: "20", to: "10" }, { from: "x", to: "20" }]) assert.equal(zoomed(q), null);
 });
 
 test("parseRoute opens Activity and an application's releases", () => {

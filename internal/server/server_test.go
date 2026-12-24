@@ -124,14 +124,17 @@ func (f *fakeCluster) RollbackPR(_ context.Context, ns, app, rev, user string) (
 	return "opened pull request #1: https://example.com/1", nil
 }
 
-type fakeMetrics struct{ window time.Duration }
+type fakeMetrics struct {
+	window time.Duration
+	end    time.Time
+}
 
 func (f *fakeMetrics) Name() string { return "fake" }
 func (f *fakeMetrics) Query(_ context.Context, panel string, start, end time.Time, _ time.Duration) ([]metrics.Series, error) {
 	if panel != "node_cpu" {
 		return nil, metrics.ErrUnknownPanel
 	}
-	f.window = end.Sub(start)
+	f.window, f.end = end.Sub(start), end
 	return []metrics.Series{{Label: "n1", Points: []metrics.Point{{T: 1, V: 2}}}}, nil
 }
 
@@ -340,6 +343,14 @@ func TestMetricsEndpoint(t *testing.T) {
 	}
 	if rec := do(s, "GET", "/api/metrics/node_cpu?range=3y", "", nil); rec.Code != http.StatusBadRequest {
 		t.Fatalf("bad range: %d", rec.Code)
+	}
+	if rec := do(s, "GET", "/api/metrics/node_cpu?from=1000&to=61000", "", nil); rec.Code != http.StatusOK || fm.window != time.Minute || fm.end != time.UnixMilli(61000) {
+		t.Fatalf("part of the time: %d, %v until %v", rec.Code, fm.window, fm.end)
+	}
+	for _, bad := range []string{"from=1000", "to=1000", "from=2000&to=1000", "from=x&to=1000", "from=0&to=604800001"} {
+		if rec := do(s, "GET", "/api/metrics/node_cpu?"+bad, "", nil); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d", bad, rec.Code)
+		}
 	}
 	if rec := do(s, "GET", "/api/metrics/zzz", "", nil); rec.Code != http.StatusBadRequest {
 		t.Fatalf("unknown panel: %d", rec.Code)

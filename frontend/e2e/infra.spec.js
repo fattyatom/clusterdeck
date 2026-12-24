@@ -49,6 +49,7 @@ test("Details lists every series and links a namespace to its app", async ({ pag
   await row.getByRole("button", { name: s.label }).click();
   await expect(row.getByRole("button", { name: s.label })).toHaveAttribute("aria-pressed", "true");
   await expect(d).toContainText(`Showing ${s.label}`);
+  await expect(d.locator("svg path"), "alone, on a scale of its own").toHaveCount(1);
   await row.getByRole("link", { name: `${app.name} →` }).click();
   await expect(page).toHaveURL(new RegExp(`${esc(appPageHref(app))}$`));
 });
@@ -187,4 +188,46 @@ test("machines are sorted by how full their disk is, unknown last", async ({ pag
 test("the Docker host opens its containers", async ({ page }) => {
   await page.getByRole("link", { name: "Docker host" }).click();
   await expect(page).toHaveURL(/#containers\?platform=Docker$/);
+});
+
+test("dragging over a graph zooms every graph to that time, and back", async ({ page, world }) => {
+  const p = world.config.panels[0];
+  const plot = card(page, p.title).locator(".plot");
+  await expect(machines(page)).toBeVisible();
+  await plot.scrollIntoViewIfNeeded();
+  const asked = [];
+  page.on("request", (r) => r.url().includes("/api/metrics/") && asked.push(new URL(r.url())));
+  const box = await plot.boundingBox();
+  await page.mouse.move(box.x + box.width * 0.25, box.y + 50);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.75, box.y + 50, { steps: 4 });
+  await expect(plot.locator(".selection")).toBeVisible();
+  await page.mouse.up();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page).toHaveURL(/from=\d+&to=\d+/);
+  await expect.poll(() => asked.length).toBe(world.config.panels.length);
+  for (const url of asked) {
+    const hours = (url.searchParams.get("to") - url.searchParams.get("from")) / 3_600_000;
+    expect(hours, "half of six hours").toBeGreaterThan(2.9);
+    expect(hours).toBeLessThan(3.1);
+  }
+  await expect(page.getByRole("group", { name: "Time range" }).locator("[aria-pressed=true]")).toHaveCount(0);
+  await page.getByRole("button", { name: "Reset zoom" }).click();
+  await expect(page).toHaveURL(/#infra$/);
+  await expect(page.getByRole("button", { name: "Reset zoom" })).toHaveCount(0);
+});
+
+test("a range button ends the zoom", async ({ page }) => {
+  await page.goto("/#infra?from=1000&to=3601000");
+  await page.getByRole("button", { name: "24h" }).click();
+  await expect(page).toHaveURL(/#infra\?range=24h$/);
+});
+
+test("a graph's scale fits the lines it draws", async ({ page, world }) => {
+  const p = need(world.config.panels, (p) => p.unit === "count", "a graph of counts");
+  const line = (label, ...v) => ({ label, points: v.map((v, i) => ({ t: 1_000_000 + i * 60_000, v })) });
+  const small = Array.from({ length: 6 }, (_, i) => line(`small-${i}`, 100, 110));
+  await page.route(`**/api/metrics/${p.id}?**`, (route) => route.fulfill({ json: [...small, line("hidden", 9000, 9000)] }));
+  await page.reload();
+  await expect(card(page, p.title)).toContainText("100 to 110");
 });
