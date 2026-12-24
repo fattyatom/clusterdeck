@@ -688,11 +688,19 @@ func TestReleasesNotConfigured(t *testing.T) {
 
 type fakeDocker struct{ err error }
 
+func (f fakeDocker) Jobs(context.Context) ([]doco.Job, error) {
+	at := time.Date(2026, 1, 1, 4, 0, 0, 0, time.UTC)
+	return []doco.Job{
+		{Stack: "testing-web", Name: "cleanup", Schedule: "@daily", Enabled: true, Result: doco.JobSucceeded, LastRunAt: &at},
+		{Stack: "testing-web", Name: "index", ScheduleError: "bad", Result: doco.JobFailed, LastRunAt: &at},
+	}, f.err
+}
+
 func (f fakeDocker) Report(context.Context) (*doco.Report, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
-	return &doco.Report{Notices: []string{"Jobs: no"}, Apps: []doco.AppReport{{App: doco.App{Stack: "testing-web"}}}}, nil
+	return &doco.Report{Notices: []string{"Runs: no"}, Apps: []doco.AppReport{{App: doco.App{Stack: "testing-web"}}}}, nil
 }
 
 func TestDockerEndpoint(t *testing.T) {

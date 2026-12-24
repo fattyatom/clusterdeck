@@ -46,9 +46,9 @@ test("no release offers a rollback, although the server knows of one", async ({ 
   }
 });
 
-test("Backups offers neither Run now nor Restore", async ({ page, world }) => {
+test("Tasks offers neither Run now nor Restore", async ({ page, world }) => {
   const j = need(world.jobs, () => true, "a backup job");
-  await page.goto("/#backups");
+  await page.goto("/#tasks");
   await expect(page.getByRole("row", { name: new RegExp(`^${j.namespace}/${j.name}\\b`) })).toBeVisible();
   await expect(page.locator("main").getByRole("button", { name: ACTION_BUTTONS })).toHaveCount(0);
 });

@@ -54,7 +54,8 @@ test("parseRoute opens Activity and an application's releases", () => {
 
 test("parseRoute round-trips rollouts and apps links", () => {
   assert.deepEqual(parseRoute(""), { view: "overview" });
-  assert.deepEqual(parseRoute("#backups"), { view: "backups" });
+  assert.deepEqual(parseRoute("#tasks?q=shop"), { view: "tasks" });
+  assert.deepEqual(parseRoute("#backups"), { view: "tasks" }, "the address it had before");
   assert.deepEqual(parseRoute("#nonsense"), { view: "overview" });
   assert.deepEqual(parseRoute(rolloutsHref("shop-testing", "my app")), { view: "app", namespace: "shop-testing", app: "my app" });
   assert.deepEqual(parseRoute(appsHref()), { view: "apps", env: "", group: "" });

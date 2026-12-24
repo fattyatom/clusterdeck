@@ -16,8 +16,8 @@ undo it. Where it would, the rollback is a pull request.
 | Apps | A sidebar per environment (Testing, Production, Platform) listing each application by name. An application's page has its Argo CD sync and health with **Deploy**, every workload and pod with state, restarts, age, node and logs, **Restart** per pod, **Rolling restart** per workload and **Restart all**, and its namespace's backups with **Run now** and **Restore** | Kubernetes API, Argo CD `Application`s (optional), backup CronJobs |
 | App → Releases | Every release of the application in testing and production, side by side: what was merged, by whom, and a timeline of what Argo CD did with it. Below it, per Deployment: a Synced → Rolled out → Available → Healthy pipeline, the last 10 revisions with their images, Argo CD sync history, **Roll back** to any revision, and opt-in **auto-rollback** | Release records (below), Deployments, ReplicaSets, pods, Argo CD `Application`s |
 | Activity | Releases under way or in trouble, Argo CD applications not synced or not healthy, promotion and rollback pull requests that have not reached the cluster with what each waits on, and everything released in the last day, for both environments | Release records (below), GitHub (optional) |
-| Docker | Every Compose app [doco-cd](https://github.com/kimdre/doco-cd) deploys, with its health, commit and services, its scheduled jobs, and the runs that failed. **Roll back** to an earlier version, a backup of its data, or both, by pull request | doco-cd (optional) |
-| Backups | Every backup and restore-check CronJob: health, last success, next run, last 5 runs, **Run now** | CronJobs and Jobs you label |
+| Docker | Every Compose app [doco-cd](https://github.com/kimdre/doco-cd) deploys, with its health, commit and services, and the runs that failed. **Roll back** to an earlier version, a backup of its data, or both, by pull request | doco-cd (optional) |
+| Tasks | Every backup and restore-check CronJob, and every scheduled job of a Docker app, in one list to sort and filter: health, last run and success, next run. For a CronJob also its last 5 runs and **Run now** | CronJobs and Jobs you label, doco-cd (optional) |
 | Restore | Restore templates with typed parameters and a typed confirmation | ConfigMaps you label |
 | Load | CPU, memory and restarts by node and namespace over 1h to 7d | SigNoz or Prometheus (optional) |
 
@@ -149,7 +149,7 @@ On an application page, each button acts only where actions are allowed
 | Deploy | Asks Argo CD to sync the Application to the revision it tracks, like `argocd app sync` without prune; refused while an operation is queued or running, or when the Application's destination namespace is outside `actions.namespaces` | `patch` on `applications.argoproj.io` in `actions.argoSync.namespace` (default `argocd`), limited to `actions.argoSync.applications` when set |
 | Restart (pod) | Deletes the pod so its controller starts a new one; refused for a pod without a controller | `delete` on `pods` |
 | Rolling restart, Restart all | Sets `kubectl.kubernetes.io/restartedAt` on one or every workload | `patch` on Deployments, StatefulSets, DaemonSets |
-| Run now, Restore | As on the Backups tab, for this namespace's CronJobs and templates | `create` on Jobs |
+| Run now, Restore | As on the Tasks tab, for this namespace's CronJobs and templates | `create` on Jobs |
 
 ## Logs
 
@@ -546,7 +546,7 @@ and needs a key with exactly these permissions:
 |---|---|
 | `projects:inspect` | the apps; it lets the key read the command, labels and mounts of every Compose project on that host |
 | `runs:read` | failed deployments, and the newest run |
-| `jobs:read` | the scheduled jobs |
+| `jobs:read` | the scheduled jobs, on the Tasks tab |
 
 Without one of them its section is replaced by a notice. doco-cd's own error text
 can quote a secret, so clusterdeck shows a reason in its own words, or points to

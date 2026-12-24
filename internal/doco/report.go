@@ -19,7 +19,6 @@ type Report struct {
 	Notices []string    `json:"notices"`
 	Apps    []AppReport `json:"apps"`
 	Runs    []Run       `json:"runs"`
-	Jobs    []Job       `json:"jobs"`
 }
 
 // AppReport adds the run in which the app's deployment last failed, unless a later
@@ -29,26 +28,24 @@ type AppReport struct {
 	FailedRun *Run `json:"failedRun,omitempty"`
 }
 
-// Report reads apps, runs and jobs. Runs holds the newest run and the failed ones,
+// Report reads apps and runs. Runs holds the newest run and the failed ones,
 // because most of the others changed nothing.
 func (c *Client) Report(ctx context.Context) (*Report, error) {
 	if c.URL == "" || c.Key == "" {
 		return nil, ErrNotConfigured
 	}
 	var (
-		wg                        sync.WaitGroup
-		apps                      []App
-		runs                      []Run
-		jobs                      []Job
-		appsErr, runsErr, jobsErr error
+		wg               sync.WaitGroup
+		apps             []App
+		runs             []Run
+		appsErr, runsErr error
 	)
 	wg.Go(func() { apps, appsErr = c.Apps(ctx) })
 	wg.Go(func() { runs, runsErr = c.Runs(ctx) })
-	wg.Go(func() { jobs, jobsErr = c.Jobs(ctx) })
 	wg.Wait()
 
 	runs = slices.DeleteFunc(runs, func(r Run) bool { return r.Trigger == triggerJob })
-	out := &Report{Notices: notices(appsErr, runsErr, jobsErr), Jobs: jobs}
+	out := &Report{Notices: notices(appsErr, runsErr)}
 	if appsErr == nil {
 		out.Apps = make([]AppReport, 0, len(apps))
 		for _, a := range apps {
@@ -91,16 +88,15 @@ func notable(runs []Run) []Run {
 	return out
 }
 
-func notices(apps, runs, jobs error) []string {
-	if apps != nil && runs != nil && jobs != nil && !errors.Is(apps, ErrForbidden) &&
-		cause(apps) == cause(runs) && cause(runs) == cause(jobs) {
+func notices(apps, runs error) []string {
+	if apps != nil && runs != nil && !errors.Is(apps, ErrForbidden) && cause(apps) == cause(runs) {
 		return []string{cause(apps)}
 	}
 	out := []string{}
 	for _, s := range []struct {
 		name string
 		err  error
-	}{{"Apps", apps}, {"Runs", runs}, {"Jobs", jobs}} {
+	}{{"Apps", apps}, {"Runs", runs}} {
 		if s.err != nil {
 			out = append(out, s.name+": "+s.err.Error())
 		}

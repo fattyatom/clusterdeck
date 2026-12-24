@@ -2,7 +2,7 @@
   import { api } from "../lib/api.js";
   import { poll } from "../lib/poll.svelte.js";
   import { fmtAgo, shortRev } from "../lib/format.js";
-  import { appRows, autoNote, scheduleText, stacksText } from "../lib/docker.js";
+  import { appRows, autoNote, stacksText } from "../lib/docker.js";
   import { severity } from "../lib/sort.js";
   import Badge from "../components/Badge.svelte";
   import DataTable from "../components/DataTable.svelte";
@@ -21,13 +21,6 @@
     "Commit",
     { title: "Deployed", by: (a) => a.deployedAt },
     "Services",
-  ];
-  const jobHead = [
-    { title: "Job", by: (j) => `${j.stack}/${j.name}` },
-    "Schedule",
-    { title: "Last result", by: (j) => severity(j.status) },
-    { title: "Last run", by: (j) => j.lastRunAt },
-    { title: "Next run", by: (j) => j.nextRunAt },
   ];
   const runHead = [
     { title: "Status", by: (r) => severity(r.state) },
@@ -69,21 +62,6 @@
       </DataTable>
     {:else if report.apps}
       <p class="muted">doco-cd manages no apps.</p>
-    {/if}
-
-    {#if report.jobs?.length}
-      <h2>Scheduled jobs</h2>
-      <DataTable name="jobs" head={jobHead} rows={report.jobs}>
-        {#snippet children(rows)}{#each rows as j (j.stack + "/" + j.name)}
-          <tr aria-label="{j.stack}/{j.name}">
-            <td class="mono">{j.stack}/{j.name}</td>
-            <td><span class="mono">{scheduleText(j)}</span>{#if j.scheduleError}<div class="small err">{j.scheduleError}</div>{/if}</td>
-            <td><Badge status={j.status} /></td>
-            <td class="nowrap muted">{j.lastRunAt ? fmtAgo(j.lastRunAt) : "–"}</td>
-            <td class="nowrap muted">{j.nextRunAt ? fmtAgo(j.nextRunAt) : "–"}</td>
-          </tr>
-        {/each}{/snippet}
-      </DataTable>
     {/if}
 
     {#if report.runs?.length}

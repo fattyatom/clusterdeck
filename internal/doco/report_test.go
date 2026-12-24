@@ -133,22 +133,21 @@ func TestReportSaysWhatItCouldNotRead(t *testing.T) {
 	fill := func(s *fake.Server) {
 		s.SetProject("web", managed("web"))
 		s.AddRun(passOver(1, "poll", "succeeded", "", "web"))
-		s.SetJobs(fake.Job{Name: "job", Stack: "web"})
 	}
 	for _, tc := range []struct {
-		name             string
-		permissions      []string
-		apps, runs, jobs bool
-		notices          []string
+		name        string
+		permissions []string
+		apps, runs  bool
+		notices     []string
 	}{
-		{"everything", allPermissions, true, true, true, []string{}},
-		{"no projects", []string{fake.RunsRead, fake.JobsRead}, false, true, true, []string{"Apps: " + ErrForbidden.Error()}},
-		{"no runs", []string{fake.JobsRead, fake.ProjectsInspect}, true, false, true, []string{"Runs: " + ErrForbidden.Error()}},
-		{"no jobs", []string{fake.RunsRead, fake.ProjectsInspect}, true, true, false, []string{"Jobs: " + ErrForbidden.Error()}},
+		{"everything", allPermissions, true, true, []string{}},
+		{"no projects", []string{fake.RunsRead, fake.JobsRead}, false, true, []string{"Apps: " + ErrForbidden.Error()}},
+		{"no runs", []string{fake.JobsRead, fake.ProjectsInspect}, true, false, []string{"Runs: " + ErrForbidden.Error()}},
+		{"no jobs", []string{fake.RunsRead, fake.ProjectsInspect}, true, true, []string{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rep := reportOf(t, tc.permissions, fill)
-			if (rep.Apps != nil) != tc.apps || (rep.Runs != nil) != tc.runs || (rep.Jobs != nil) != tc.jobs {
+			if (rep.Apps != nil) != tc.apps || (rep.Runs != nil) != tc.runs {
 				t.Fatalf("report = %+v", rep)
 			}
 			if len(rep.Notices) != len(tc.notices) {
@@ -167,13 +166,13 @@ func TestReportSaysWhatItCouldNotRead(t *testing.T) {
 func TestReportTellsEmptyFromUnreadable(t *testing.T) {
 	rep := reportOf(t, allPermissions, func(*fake.Server) {})
 	raw, _ := json.Marshal(rep)
-	if want := `{"notices":[],"apps":[],"runs":[],"jobs":[]}`; string(raw) != want {
+	if want := `{"notices":[],"apps":[],"runs":[]}`; string(raw) != want {
 		t.Fatalf("empty doco-cd = %s, want %s", raw, want)
 	}
 	rep = reportOf(t, nil, func(*fake.Server) {})
 	raw, _ = json.Marshal(rep)
-	if !strings.Contains(string(raw), `"apps":null,"runs":null,"jobs":null`) || len(rep.Notices) != 3 {
-		t.Fatalf("unreadable doco-cd = %s, want nulls and three notices", raw)
+	if !strings.Contains(string(raw), `"apps":null,"runs":null`) || len(rep.Notices) != 2 {
+		t.Fatalf("unreadable doco-cd = %s, want nulls and two notices", raw)
 	}
 }
 

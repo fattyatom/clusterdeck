@@ -274,6 +274,8 @@ func ownedJob(cj *batchv1.CronJob, name string, created time.Time, cond batchv1.
 		OwnerReferences: []metav1.OwnerReference{{Kind: "CronJob", Name: cj.Name, UID: cj.UID}},
 	}}
 	if cond != "" {
+		start := metav1.NewTime(created)
+		j.Status.StartTime = &start
 		fin := metav1.NewTime(created.Add(time.Minute))
 		j.Status.Conditions = []batchv1.JobCondition{{Type: cond, Status: corev1.ConditionTrue, LastTransitionTime: fin}}
 		if cond == batchv1.JobComplete {
@@ -305,6 +307,9 @@ func TestScheduledJobs(t *testing.T) {
 	}
 	if len(b.Recent) != 2 || b.Recent[0].Name != "b-new" || b.LastSuccess == nil || !b.LastSuccess.Equal(now.Add(-39*time.Minute)) {
 		t.Fatalf("recent/lastSuccess wrong: %+v", b)
+	}
+	if b.Platform != "Kubernetes" || b.LastRun == nil || !b.LastRun.Equal(*b.Recent[0].Started) {
+		t.Fatalf("platform = %q, last run = %v", b.Platform, b.LastRun)
 	}
 	if b.NextRun == nil || !b.NextRun.Equal(time.Date(2026, 11, 24, 12, 17, 0, 0, time.UTC)) {
 		t.Fatalf("next run = %v", b.NextRun)

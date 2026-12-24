@@ -43,7 +43,7 @@ contract. It lists every behavior added or changed, with the test that pins it:
 
 | Behavior | Test |
 |---|---|
-| Run now asks before starting a job | `frontend/e2e/backups.spec.js` "Run now asks first…" |
+| Run now asks before starting a job | `frontend/e2e/tasks.spec.js` "Run now asks first…" |
 | Actions are refused when read-only | `internal/server/server_test.go` `TestActionsDisabledByDefault`; `frontend/e2e/readonly.spec.js` |
 
 Also fill in:

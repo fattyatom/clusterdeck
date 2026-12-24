@@ -85,8 +85,9 @@ export function parseRoute(hash) {
   const view = parts[0] || "overview";
   if (view === "rollouts" && parts.length === 3) return { view: "app", namespace: parts[1], app: parts[2] };
   if (view === "releases" && parts.length === 2) return { view, application: parts[1] };
+  if (view === "backups") return { view: "tasks" };
   if (view === "apps") return { view, env: parts[1] ?? "", group: parts[2] ?? "" };
-  if (["overview", "activity", "docker", "backups", "load"].includes(view)) return { view };
+  if (["overview", "activity", "docker", "tasks", "load"].includes(view)) return { view };
   return { view: "overview" };
 }
 

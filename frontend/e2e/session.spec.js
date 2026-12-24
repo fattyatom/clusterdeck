@@ -23,7 +23,7 @@ test("an action after the session expired goes to the login page and reports no 
   const j = need(world.jobs, (j) => world.allowed(j.namespace), "a backup job in the action namespaces");
   await loginPage(page);
   await page.route("**/api/cronjobs/**", expired);
-  await page.goto("/#backups");
+  await page.goto("/#tasks");
   await page.getByRole("row", { name: new RegExp(`^${j.namespace}/${j.name}\\b`) }).getByRole("button", { name: "Run now" }).click();
   await page.locator("dialog[open]").getByRole("button", { name: "Run now", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Login e2e" })).toBeVisible();

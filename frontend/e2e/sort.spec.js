@@ -54,20 +54,21 @@ test("a sorted list can be linked to, stays sorted when it refreshes, and back u
 });
 
 test("each list of a page is sorted on its own", async ({ page, world }) => {
-  const { apps, jobs } = await world.docker();
+  const { apps, runs } = await world.docker();
   need(apps, () => true, "a Docker app");
-  need(jobs, () => true, "a scheduled Docker job");
-  await page.goto("/#docker?sort-apps=-app&sort-jobs=job");
+  need(runs, () => true, "a doco-cd run");
+  await page.goto("/#docker?sort-apps=-app&sort-runs=trigger");
   await expect(column(table(page, "Services"), "App")).toHaveAttribute("aria-sort", "descending");
-  await expect(column(table(page, "Schedule"), "Job")).toHaveAttribute("aria-sort", "ascending");
-  await expect(table(page, "Trigger").locator("[aria-sort]")).toHaveCount(0);
+  await expect(column(table(page, "Trigger"), "Trigger")).toHaveAttribute("aria-sort", "ascending");
+  await expect(table(page, "Services").locator("[aria-sort]")).toHaveCount(1);
 });
 
 test("sorting by health puts trouble first", async ({ page, world }) => {
-  const bad = need(world.jobs, (j) => j.status.tone === "bad", "a failed backup job");
-  need(world.jobs, (j) => j.status.tone === "good", "a backup job that is fine");
-  await page.goto("/#backups?sort-jobs=health");
-  await expect.poll(async () => (await cells(table(page, "Health"), "Health"))[0]).toBe(bad.status.text);
+  const bad = world.tasks.filter((t) => t.status.tone === "bad").map((t) => t.status.text);
+  need(bad, () => true, "a failed task");
+  need(world.tasks, (t) => t.status.tone === "good", "a task that is fine");
+  await page.goto("/#tasks?sort-tasks=health");
+  await expect.poll(async () => (await cells(table(page, "Health"), "Health"))[0]).toBe(bad[0]);
 });
 
 for (const [name, address, title, sorted] of [
