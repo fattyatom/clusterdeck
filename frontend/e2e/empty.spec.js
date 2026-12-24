@@ -11,10 +11,10 @@ test("a cluster without workloads says so", async ({ page }) => {
   await expect(page.getByText("No workloads found.")).toBeVisible();
 });
 
-test("Backups without jobs or templates says how to add them", async ({ page }) => {
-  await reply(page, "/api/backups", []);
+test("Tasks without jobs or templates says how to add them", async ({ page }) => {
+  await reply(page, "/api/tasks", { tasks: [], notices: [] });
   await reply(page, "/api/restores", []);
-  await page.goto("/#backups");
+  await page.goto("/#tasks");
   await expect(page.getByText("No CronJobs carry the backup or restore-check label.")).toBeVisible();
   await expect(page.getByText("No restore templates found.")).toBeVisible();
 });

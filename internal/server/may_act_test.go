@@ -24,7 +24,7 @@ func TestEachItemSaysWhetherTheUserMayActOnIt(t *testing.T) {
 			tc.opts.AuthHeader = "X-User"
 			tc.opts.Releases = &fakeReleases{offers: map[string]release.Offer{"r": {Namespace: "shop"}}}
 			s, _, _, _ := newServer(tc.opts)
-			for path, items := range map[string]int{"/api/apps": 4, "/api/backups": 1, "/api/restores": 1, "/api/releases?application=shop": 1} {
+			for path, items := range map[string]int{"/api/apps": 4, "/api/tasks": 1, "/api/restores": 1, "/api/releases?application=shop": 1} {
 				body := do(s, "GET", path, "", map[string]string{"X-User": user}).Body.String()
 				if yes, no := strings.Count(body, `"canAct":true`), strings.Count(body, `"canAct":false`); (tc.want && (yes != items || no != 0)) || (!tc.want && (no != items || yes != 0)) {
 					t.Errorf("%s: %d yes and %d no of %d, want all %v: %s", path, yes, no, items, tc.want, body)
@@ -36,7 +36,7 @@ func TestEachItemSaysWhetherTheUserMayActOnIt(t *testing.T) {
 
 func TestNobodySignedInMayAct(t *testing.T) {
 	s, _, _, _ := newServer(Options{ActionsEnabled: true})
-	if body := do(s, "GET", "/api/backups", "", nil).Body.String(); !strings.Contains(body, `"canAct":false`) {
+	if body := do(s, "GET", "/api/tasks", "", nil).Body.String(); !strings.Contains(body, `"canAct":false`) {
 		t.Errorf("backups = %s", body)
 	}
 }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { newerData, versionAt, versionName, autoNote, BEFORE_UPDATE, STAY, defaultData, dataWarning, restores, rollbackBody, appRows, firstTarget, imagesText, mergeText, scheduleText, stacksText, targetsOf, versionNote } from "./docker.js";
+import { newerData, versionAt, versionName, autoNote, BEFORE_UPDATE, STAY, defaultData, dataWarning, restores, rollbackBody, appRows, firstTarget, imagesText, mergeText, stacksText, targetsOf, versionNote } from "./docker.js";
 
 test("appRows puts the environments of an app together", () => {
   const apps = [
@@ -16,13 +16,6 @@ test("appRows puts the environments of an app together", () => {
 test("appRows has no rows for nothing or an unreadable list", () => {
   assert.deepEqual(appRows([]), []);
   assert.deepEqual(appRows(null), []);
-});
-
-test("scheduleText says when a job will not run", () => {
-  assert.equal(scheduleText({ enabled: true, schedule: "@daily" }), "@daily");
-  assert.equal(scheduleText({ enabled: false, schedule: "@daily" }), "@daily (off)");
-  assert.equal(scheduleText({ enabled: true }), "–");
-  assert.equal(scheduleText({ enabled: false }), "off");
 });
 
 test("stacksText names the failed stacks, or else counts what the run covered", () => {

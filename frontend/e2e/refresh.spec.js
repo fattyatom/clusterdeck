@@ -24,7 +24,7 @@ for (const [name, hash, path, every] of [
   ["Apps", "#apps", "/api/apps", 10_000],
   ["Activity", "#activity", "/api/activity", 10_000],
   ["Docker", "#docker", "/api/docker", 30_000],
-  ["Backups", "#backups", "/api/backups", 30_000],
+  ["Tasks", "#tasks", "/api/tasks", 30_000],
 ]) {
   test(`${name} asks again by itself, once each time`, async ({ page, world }) => {
     await world.activity();
@@ -77,7 +77,7 @@ test("a page that was left asks for nothing more", async ({ page }) => {
   const asked = count(page, "/api/overview");
   await page.goto("/#overview");
   await expect(fresh(page)).toBeVisible();
-  await page.goto("/#backups");
+  await page.goto("/#tasks");
   await expect(page.getByRole("heading", { name: "Restore", exact: true })).toBeVisible();
   await page.clock.runFor(60_000);
   expect(asked()).toBe(1);

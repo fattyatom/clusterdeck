@@ -27,6 +27,7 @@ import (
 
 type Docker interface {
 	Report(ctx context.Context) (*doco.Report, error)
+	Jobs(ctx context.Context) ([]doco.Job, error)
 }
 
 // Stacks rolls Docker apps back in git.
@@ -115,7 +116,7 @@ func New(cluster Provider, provider metrics.Provider, opts Options) *Server {
 	s.mux.Handle("GET /api/config", s.read(s.handleConfig))
 	s.mux.Handle("GET /api/overview", s.read(s.handleOverview))
 	s.mux.Handle("GET /api/apps", s.read(s.handleApps))
-	s.mux.Handle("GET /api/backups", s.read(s.handleBackups))
+	s.mux.Handle("GET /api/tasks", s.read(s.handleTasks))
 	s.mux.Handle("GET /api/restores", s.read(s.handleRestores))
 	s.mux.Handle("GET /api/metrics/{panel}", s.read(s.handleMetrics))
 	s.mux.Handle("GET /api/pods/{ns}/{pod}/logs", s.read(s.handleLogs))
@@ -375,15 +376,6 @@ func (s *Server) handleApps(w http.ResponseWriter, r *http.Request) error {
 		out.BackupError = netfail.Text(err)
 	}
 	writeJSON(w, http.StatusOK, out)
-	return nil
-}
-
-func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) error {
-	jobs, err := s.jobs(r)
-	if err != nil {
-		return err
-	}
-	writeJSON(w, http.StatusOK, jobs)
 	return nil
 }
 

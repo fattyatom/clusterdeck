@@ -217,7 +217,7 @@ func TestDefaultsServeTheClusterReadOnly(t *testing.T) {
 		cfg["docker"] != false || cfg["releases"] != false || cfg["gitRollback"] != false {
 		t.Fatalf("config = %d %v, want everything optional off", code, cfg)
 	}
-	for _, path := range []string{"/api/overview", "/api/apps", "/api/backups", "/api/restores"} {
+	for _, path := range []string{"/api/overview", "/api/apps", "/api/tasks", "/api/restores"} {
 		if code, body := p.do(t, "GET", path, nil); code != 200 {
 			t.Errorf("GET %s = %d %v, want 200 from an empty cluster", path, code, body)
 		}

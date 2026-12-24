@@ -1,18 +1,23 @@
 <script>
   import { api } from "../lib/api.js";
+  import { address, filterBy } from "../lib/address.svelte.js";
   import { poll } from "../lib/poll.svelte.js";
+  import { filterTasks, inTrouble } from "../lib/tasks.js";
   import DataTable from "../components/DataTable.svelte";
-  import JobTable from "../components/JobTable.svelte";
   import RestoreDialog from "../components/RestoreDialog.svelte";
+  import TaskTable from "../components/TaskTable.svelte";
 
   let restoreOpen = $state(false);
   let current = $state(null);
 
   const page = poll(async () => {
-    const [jobs, templates] = await Promise.all([api("/api/backups"), api("/api/restores")]);
-    return { jobs, templates };
+    const [{ tasks, notices }, templates] = await Promise.all([api("/api/tasks"), api("/api/restores")]);
+    return { tasks, notices, templates };
   }, { every: 30000 });
-  const jobs = $derived(page.data?.jobs);
+  const tasks = $derived(page.data?.tasks);
+  const q = $derived(address.query.q ?? "");
+  const trouble = $derived(address.query.state === "trouble");
+  const shown = $derived(filterTasks(tasks ?? [], address.query));
   const templates = $derived(page.data?.templates);
   const error = $derived(page.error);
 
@@ -23,12 +28,18 @@
 </script>
 
 {#if error}<p class="err">{error}</p>{/if}
-{#if !jobs}
+{#if !tasks}
   {#if !error}<p class="muted">Loading…</p>{/if}
 {:else}
-  <h2>Backups & restore checks</h2>
-  {#if jobs.length}
-    <JobTable {jobs} reload={page.reload} />
+  <h2>Tasks</h2>
+  {#each page.data.notices as n}<div class="callout warn small">{n}</div>{/each}
+  {#if tasks.length}
+    <div class="filter">
+      <input type="search" placeholder="Filter tasks…" aria-label="Filter tasks" value={q} oninput={(e) => filterBy({ q: e.currentTarget.value }, { typing: true })} />
+      <span class="segmented"><button class:on={trouble} aria-pressed={trouble} onclick={() => filterBy({ state: trouble ? "" : "trouble" })}>In trouble ({tasks.filter(inTrouble).length})</button></span>
+    </div>
+    {#if shown.length}<TaskTable tasks={shown} reload={page.reload} />
+    {:else}<p class="muted">No task matches the filter.</p>{/if}
   {:else}
     <p class="muted">No CronJobs carry the backup or restore-check label. See the README for the labels.</p>
   {/if}

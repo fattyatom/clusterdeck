@@ -10,7 +10,7 @@
   import Apps from "./views/Apps.svelte";
   import AppReleases from "./views/AppReleases.svelte";
   import Activity from "./views/Activity.svelte";
-  import Backups from "./views/Backups.svelte";
+  import Tasks from "./views/Tasks.svelte";
   import Docker from "./views/Docker.svelte";
   import Load from "./views/Load.svelte";
 
@@ -31,7 +31,7 @@
     ["apps", "Apps"],
     ["activity", "Activity"],
     ...(config?.docker ? [["docker", "Docker"]] : []),
-    ["backups", "Backups"],
+    ["tasks", "Tasks"],
     ["load", "Load"],
   ]);
   const activeTab = $derived(["app", "releases"].includes(route.view) ? "apps" : route.view);
@@ -65,7 +65,7 @@
     {:else if route.view === "app" || route.view === "releases"}{#key JSON.stringify(route)}<AppReleases {config} target={route} />{/key}
     {:else if route.view === "activity"}<Activity {config} />
     {:else if route.view === "docker"}<Docker {config} />
-    {:else if route.view === "backups"}<Backups />
+    {:else if route.view === "tasks"}<Tasks />
     {:else if route.view === "load"}<Load {config} />
     {/if}
   {/if}

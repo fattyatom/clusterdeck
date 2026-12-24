@@ -26,17 +26,6 @@ test("an app that runs fine but failed to deploy says so", async ({ page, world 
   await expect(row(page, fine.stack)).not.toContainText("Last deployment failed");
 });
 
-test("scheduled jobs show their result and what stops them", async ({ page, world }) => {
-  const { jobs } = await world.docker();
-  const failed = need(jobs, (j) => j.status.text === "failed (exit 3)", "a Docker job that failed with exit code 3");
-  const off = need(jobs, (j) => !j.enabled, "a Docker job that is off");
-  const bad = need(jobs, (j) => j.scheduleError, "a Docker job with a rejected schedule");
-  await page.goto("/#docker");
-  await expect(row(page, `${failed.stack}/${failed.name}`)).toContainText("failed (exit 3)");
-  await expect(row(page, `${off.stack}/${off.name}`)).toContainText("(off)");
-  await expect(row(page, `${bad.stack}/${bad.name}`)).toContainText(bad.scheduleError);
-});
-
 test("runs show the newest pass and why one failed", async ({ page, world }) => {
   const { runs } = await world.docker();
   const failed = need(runs, (r) => r.failedStacks.length, "a failed doco-cd run");
@@ -66,7 +55,7 @@ test("a section doco-cd refuses is a notice, not an empty list", async ({ page, 
 });
 
 test("a doco-cd without apps says so", async ({ page }) => {
-  await page.route("**/api/docker", (route) => route.fulfill({ json: { apps: [], runs: [], jobs: [], notices: [] } }));
+  await page.route("**/api/docker", (route) => route.fulfill({ json: { apps: [], runs: [], notices: [] } }));
   await page.goto("/#docker");
   await expect(page.getByText("doco-cd manages no apps")).toBeVisible();
 });
@@ -80,7 +69,7 @@ test("without doco-cd there is no Docker tab, and its address explains why", asy
   });
   await page.goto("/#docker");
   await expect(page.getByText("DOCO_CD_URL and DOCO_CD_API_KEY")).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Backups" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Tasks" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Docker" })).toHaveCount(0);
   expect(asked).toBe(false);
 });

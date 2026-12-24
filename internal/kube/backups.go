@@ -43,20 +43,24 @@ type JobRun struct {
 	Finished *time.Time      `json:"finished"`
 }
 
+// ScheduledJob is a CronJob, or a job of a Docker app: then Namespace is its stack.
 type ScheduledJob struct {
-	Namespace   string          `json:"namespace"`
-	Name        string          `json:"name"`
-	App         string          `json:"app"`
-	Role        string          `json:"role"`
-	Description string          `json:"description"`
-	Schedule    string          `json:"schedule"`
-	TimeZone    string          `json:"timeZone"`
-	Suspended   bool            `json:"suspended"`
-	LastSuccess *time.Time      `json:"lastSuccess"`
-	NextRun     *time.Time      `json:"nextRun"`
-	Status      platform.Status `json:"status"`
-	Health      string          `json:"-"`
-	Recent      []JobRun        `json:"recent"`
+	Platform      string          `json:"platform"`
+	Namespace     string          `json:"namespace"`
+	Name          string          `json:"name"`
+	App           string          `json:"app"`
+	Role          string          `json:"role"`
+	Description   string          `json:"description"`
+	Schedule      string          `json:"schedule"`
+	ScheduleError string          `json:"scheduleError,omitempty"`
+	TimeZone      string          `json:"timeZone"`
+	Suspended     bool            `json:"suspended"`
+	LastRun       *time.Time      `json:"lastRun"`
+	LastSuccess   *time.Time      `json:"lastSuccess"`
+	NextRun       *time.Time      `json:"nextRun"`
+	Status        platform.Status `json:"status"`
+	Health        string          `json:"-"`
+	Recent        []JobRun        `json:"recent"`
 	// CanAct says that the user asking may act on it. The server sets it for each request.
 	CanAct bool `json:"canAct"`
 }
@@ -111,6 +115,7 @@ func describeCronJob(cj batchv1.CronJob, role string, jobs []batchv1.Job, now ti
 		app = cj.Labels[AppLabel]
 	}
 	sj := ScheduledJob{
+		Platform:    "Kubernetes",
 		Namespace:   cj.Namespace,
 		Name:        cj.Name,
 		App:         app,
@@ -145,6 +150,9 @@ func describeCronJob(cj batchv1.CronJob, role string, jobs []batchv1.Job, now ti
 		run := jobRun(j)
 		run.Status = toned(run.State)
 		sj.Recent = append(sj.Recent, run)
+	}
+	if len(sj.Recent) > 0 {
+		sj.LastRun = sj.Recent[0].Started
 	}
 	if sj.LastSuccess == nil {
 		for _, r := range sj.Recent {

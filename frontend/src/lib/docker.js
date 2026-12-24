@@ -5,11 +5,6 @@ export function appRows(apps) {
   return [...(apps ?? [])].sort((a, b) => a.app.localeCompare(b.app) || (a.env ?? "").localeCompare(b.env ?? ""));
 }
 
-export function scheduleText(j) {
-  if (j.enabled) return j.schedule || "–";
-  return j.schedule ? `${j.schedule} (off)` : "off";
-}
-
 export function stacksText(run) {
   if (run.failedStacks.length) return `failed: ${run.failedStacks.join(", ")}`;
   if (run.stacks.length > 1) return `${run.stacks.length} stacks`;

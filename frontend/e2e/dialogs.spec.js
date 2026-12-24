@@ -23,7 +23,7 @@ async function hold(page, path) {
 async function askRunNow(page, world) {
   const j = backupJob(world);
   const held = await hold(page, `/api/cronjobs/${j.namespace}/${j.name}/run`);
-  await page.goto("/#backups");
+  await page.goto("/#tasks");
   const opener = rowOf(page, j).getByRole("button", { name: "Run now" });
   await opener.click();
   return { held, d: dialog(page, "Run now"), go: "Run now", working: "Working…", opener };
@@ -33,7 +33,7 @@ async function askRestore(page, world) {
   const t = restoreTemplate(world);
   const target = `${t.namespace}/${t.name}`;
   const held = await hold(page, `/api/restores/${target}/run`);
-  await page.goto("/#backups");
+  await page.goto("/#tasks");
   const opener = rowOf(page, t).getByRole("button", { name: "Restore…" });
   await opener.click();
   const d = dialog(page, "Restore");
@@ -147,7 +147,7 @@ test("a release rollback with long image names fits its dialog", async ({ page, 
 test("a restore with a long description and parameter fits its dialog", async ({ page, world }) => {
   const t = restoreTemplate(world);
   await page.route("**/api/restores", (route) => route.fulfill({ json: [{ ...t, description: LONG, params: [{ name: LONG, default: LONG }] }] }));
-  await page.goto("/#backups");
+  await page.goto("/#tasks");
   await rowOf(page, t).getByRole("button", { name: "Restore…" }).click();
   const d = dialog(page, "Restore");
   await expect(d.getByLabel(LONG)).toBeVisible();
@@ -156,9 +156,9 @@ test("a restore with a long description and parameter fits its dialog", async ({
 
 test("a confirmation and its answer with long values fit their dialog", async ({ page, world }) => {
   const j = backupJob(world);
-  await page.route("**/api/backups", (route) => route.fulfill({ json: [{ ...j, name: LONG }] }));
+  await page.route("**/api/tasks", (route) => route.fulfill({ json: { tasks: [{ ...j, name: LONG }], notices: [] } }));
   await page.route("**/api/cronjobs/**", (route) => route.fulfill({ json: { result: LONG } }));
-  await page.goto("/#backups");
+  await page.goto("/#tasks");
   await page.getByRole("button", { name: "Run now" }).click();
   const d = dialog(page, "Run now");
   await expect(d).toContainText(LONG);

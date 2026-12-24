@@ -13,8 +13,8 @@ for (const [name, hash, api, blank] of [
   ["Apps", "#apps", "/api/apps", "No workloads found."],
   ["Activity", "#activity", "/api/activity", "Nothing has moved in the last day"],
   ["Docker", "#docker", "/api/docker", "doco-cd manages no apps."],
-  ["Backups, when jobs fail,", "#backups", "/api/backups", "No CronJobs carry"],
-  ["Backups, when templates fail,", "#backups", "/api/restores", "No restore templates found."],
+  ["Tasks, when jobs fail,", "#tasks", "/api/tasks", "No CronJobs carry"],
+  ["Tasks, when templates fail,", "#tasks", "/api/restores", "No restore templates found."],
 ]) {
   test(`${name} says why it could not load`, async ({ page }) => {
     await page.route(`**${api}`, refuse);
@@ -118,13 +118,13 @@ test("backups that fail to reload after a run come back with the next one", asyn
     await page.locator("dialog[open]").getByRole("button", { name: "Run now", exact: true }).click();
     await page.locator("dialog[open] footer").getByRole("button", { name: "Close" }).click();
   };
-  await page.goto("/#backups");
+  await page.goto("/#tasks");
   await expect(row).toBeVisible();
-  await page.route("**/api/backups", refuse);
+  await page.route("**/api/tasks", refuse);
   await run();
   await expect(page.locator("main").getByText(REASON)).toBeVisible();
   await expect(row, "the jobs already on screen stay").toBeVisible();
-  await page.unroute("**/api/backups");
+  await page.unroute("**/api/tasks");
   await run();
   await expect(page.getByText(REASON)).toHaveCount(0);
 });

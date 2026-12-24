@@ -6,7 +6,7 @@
   import { severity } from "../lib/sort.js";
   import Badge from "../components/Badge.svelte";
   import DataTable from "../components/DataTable.svelte";
-  import JobTable from "../components/JobTable.svelte";
+  import TaskTable from "../components/TaskTable.svelte";
   import LogViewer from "../components/LogViewer.svelte";
   import RestoreDialog from "../components/RestoreDialog.svelte";
 
@@ -192,7 +192,7 @@
 <section class="panel">
   <h3>Backups</h3>
   {#if group.jobs?.length}
-    <JobTable jobs={group.jobs} {reload} />
+    <TaskTable tasks={group.jobs} {reload} />
   {:else if group.jobs}
     <p class="small muted">No backup or restore-check CronJob in {group.namespaces.join(", ")}. Label one <span class="mono">clusterdeck.io/role=backup</span> to see it here.</p>
   {/if}

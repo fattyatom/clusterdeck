@@ -17,7 +17,7 @@ test("no view scrolls sideways", async ({ page, world }) => {
     [`#rollouts/${app.namespace}/${app.name}`, "section.rollout"],
     ["#activity", ".activity"],
     ["#docker", "main table"],
-    ["#backups", "main table"],
+    ["#tasks", "main table"],
     ["#load", ".card.chart svg"],
   ];
   for (const [hash, ready] of views) {
