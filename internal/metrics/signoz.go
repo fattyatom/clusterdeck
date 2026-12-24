@@ -106,6 +106,7 @@ type signozResponse struct {
 	Data   struct {
 		Data struct {
 			Results []struct {
+				QueryName    string `json:"queryName"`
 				Aggregations []struct {
 					Series []struct {
 						Labels []struct {

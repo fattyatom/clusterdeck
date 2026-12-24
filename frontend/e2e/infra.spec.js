@@ -158,3 +158,33 @@ test("the old address of the graphs still opens them, with its range", async ({ 
   await expect(page.getByRole("link", { name: "Infra", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("group", { name: "Time range" }).getByRole("button", { name: "24h" })).toHaveAttribute("aria-pressed", "true");
 });
+
+const machines = (page) => page.getByRole("table").filter({ has: page.getByRole("button", { name: "Runs on" }) });
+
+test("every machine shows what it is, where it runs, its state and its usage", async ({ page, world }) => {
+  const list = await world.get("/api/machines");
+  need(list, (m) => m.kind === "VM" && m.started, "a running VM");
+  need(list, (m) => m.status.text === "stopped", "a stopped VM");
+  await expect(machines(page).locator("tbody tr")).toHaveCount(list.length);
+  for (const m of list) {
+    const row = machines(page).getByRole("row", { name: new RegExp(`^${esc(m.name)} `) });
+    await expect(row).toContainText(m.kind);
+    await expect(row).toContainText(m.on ?? "–");
+    await expect(row).toContainText(m.status.text);
+    await expect(row.getByRole("meter")).toHaveCount([m.cpuTotalMilli, m.memTotalBytes, m.diskTotalBytes].filter((n) => n != null).length);
+  }
+});
+
+test("machines are sorted by how full their disk is, unknown last", async ({ page, world }) => {
+  const list = await world.get("/api/machines");
+  const m = need(list, (m) => m.diskTotalBytes, "a machine that reports its disk");
+  need(list, (m) => !m.diskTotalBytes, "a machine that does not");
+  await machines(page).getByRole("button", { name: "Disk" }).click();
+  await expect(machines(page).locator("tbody tr").first()).toContainText(m.name);
+  await expect(page).toHaveURL(/sort-machines=disk/);
+});
+
+test("the Docker host opens its containers", async ({ page }) => {
+  await page.getByRole("link", { name: "Docker host" }).click();
+  await expect(page).toHaveURL(/#containers\?platform=Docker$/);
+});

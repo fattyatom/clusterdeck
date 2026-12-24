@@ -11,6 +11,7 @@ test.beforeEach(({ allowApiErrors }) => allowApiErrors());
 for (const [name, hash, api, blank] of [
   ["Overview", "#overview", "/api/overview", "No warning events."],
   ["Infra", "#infra", "/api/overview", "metrics-server is not answering"],
+  ["Infra, when machines fail,", "#infra", "/api/machines", "Runs on"],
   ["Apps", "#apps", "/api/apps", "No workloads found."],
   ["Containers", "#containers", "/api/containers", "No containers found."],
   ["Activity", "#activity", "/api/activity", "Nothing has moved in the last day"],

@@ -3,6 +3,7 @@
   import { poll } from "../lib/poll.svelte.js";
   import { fmtBytes, fmtCores, containersHref } from "../lib/format.js";
   import Badge from "../components/Badge.svelte";
+  import Machines from "../components/Machines.svelte";
   import Load from "../components/Load.svelte";
   import UsageBar from "../components/UsageBar.svelte";
 
@@ -28,4 +29,5 @@
     {/each}
   </div>
 {:else if !page.error}<p class="muted">Loading…</p>{/if}
+<Machines />
 <Load {config} />

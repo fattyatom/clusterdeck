@@ -45,8 +45,15 @@ test("without metrics-server Infra says live usage is missing and keeps its node
   await reply(page, "/api/overview", { ...world.overview, liveUsage: false, nodes });
   await page.goto("/#infra");
   await expect(page.getByText("metrics-server is not answering")).toBeVisible();
-  await expect(page.getByRole("meter")).toHaveCount(nodes.length * 2);
-  for (const m of await page.getByRole("meter").all()) await expect(m).not.toHaveAttribute("aria-valuenow");
+  await expect(page.locator(".card").getByRole("meter")).toHaveCount(nodes.length * 2);
+  for (const m of await page.locator(".card").getByRole("meter").all()) await expect(m).not.toHaveAttribute("aria-valuenow");
+});
+
+test("without metrics of machines Infra leaves them out", async ({ page }) => {
+  await reply(page, "/api/machines", []);
+  await page.goto("/#infra");
+  await expect(page.locator(".card.chart").first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Machines" })).toHaveCount(0);
 });
 
 test("an overview without warnings says so", async ({ page, world }) => {
@@ -60,7 +67,7 @@ test("without a metrics backend Infra keeps its nodes and names the setting and 
   await page.goto("/#infra");
   await expect(page.getByText("Set METRICS_PROVIDER to signoz or prometheus")).toBeVisible();
   await expect(page.locator(".card.chart")).toHaveCount(0);
-  await expect(page.getByRole("meter")).toHaveCount(world.overview.nodes.length * 2);
+  await expect(page.locator(".card").getByRole("meter")).toHaveCount(world.overview.nodes.length * 2);
 });
 
 test("a panel without data says so and offers no details", async ({ page, world }) => {

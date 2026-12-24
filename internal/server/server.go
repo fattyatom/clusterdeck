@@ -118,6 +118,7 @@ func New(cluster Provider, provider metrics.Provider, opts Options) *Server {
 	s.mux.Handle("GET /api/tasks", s.read(s.handleTasks))
 	s.mux.Handle("GET /api/restores", s.read(s.handleRestores))
 	s.mux.Handle("GET /api/metrics/{panel}", s.read(s.handleMetrics))
+	s.mux.Handle("GET /api/machines", s.read(s.handleMachines))
 	s.mux.Handle("GET /api/pods/{ns}/{pod}/logs", s.read(s.handleLogs))
 	s.mux.Handle("GET /api/rollouts/{ns}/{app}", s.read(s.handleRollouts))
 	s.mux.Handle("GET /api/docker/{stack}/rollback", s.read(s.handleStackPlan))
@@ -374,6 +375,18 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	writeJSON(w, http.StatusOK, series)
+	return nil
+}
+
+func (s *Server) handleMachines(w http.ResponseWriter, r *http.Request) error {
+	list := []metrics.Machine{}
+	if backend, ok := s.metrics.(metrics.Machines); ok {
+		var err error
+		if list, err = backend.Machines(r.Context(), s.opts.Now()); err != nil {
+			return err
+		}
+	}
+	writeJSON(w, http.StatusOK, list)
 	return nil
 }
 
