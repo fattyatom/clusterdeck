@@ -50,7 +50,7 @@
     open = true;
     if (panelTarget(p.id) === "namespace" && !apps) {
       appsError = "";
-      api("/api/apps").then((d) => (apps = d)).catch((e) => (appsError = e.message));
+      api("/api/apps").then((d) => (apps = d.environments.flatMap((e) => e.groups.flatMap((g) => g.apps)))).catch((e) => (appsError = e.message));
     }
   }
 

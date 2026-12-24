@@ -41,18 +41,28 @@ type fakeCluster struct {
 	rollbackPR string
 	logQuery   kube.LogQuery
 	readErr    error
+	jobsErr    error
+	restoreErr error
 	forbidNS   string // actions in this namespace fail as the scoped kube client would
 }
 
 func (f *fakeCluster) Overview(context.Context) (*kube.Overview, error) {
 	return &kube.Overview{Namespaces: 3}, f.readErr
 }
-func (f *fakeCluster) Apps(context.Context) ([]kube.App, error) { return []kube.App{{Name: "a"}}, nil }
+func (f *fakeCluster) Apps(context.Context) ([]kube.App, error) {
+	return []kube.App{{Name: "a", Namespace: "shop", Env: "production", Group: "shop", Healthy: true}}, nil
+}
 func (f *fakeCluster) ScheduledJobs(context.Context) ([]kube.ScheduledJob, error) {
-	return []kube.ScheduledJob{}, nil
+	if f.jobsErr != nil {
+		return nil, f.jobsErr
+	}
+	return []kube.ScheduledJob{{Namespace: "shop", Name: "db-backup"}}, nil
 }
 func (f *fakeCluster) RestoreTemplates(context.Context) ([]kube.RestoreTemplate, error) {
-	return []kube.RestoreTemplate{}, nil
+	if f.restoreErr != nil {
+		return nil, f.restoreErr
+	}
+	return []kube.RestoreTemplate{{Namespace: "shop", Name: "restore-db"}}, nil
 }
 func (f *fakeCluster) PodLogs(_ context.Context, ns, pod string, q kube.LogQuery) (*kube.Logs, error) {
 	f.logQuery = q

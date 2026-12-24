@@ -2,86 +2,8 @@ import { appsHref, matchesApp } from "./format.js";
 
 export const PLATFORM = "platform";
 
-const ORDER = ["testing", "staging", "dev", "qa", "uat", "preview", "canary", "sandbox", "production"];
-
 export function envLabel(id) {
   return id ? id[0].toUpperCase() + id.slice(1) : "";
-}
-
-function envRank(id) {
-  if (id === PLATFORM) return ORDER.length + 1;
-  const i = ORDER.indexOf(id);
-  return i === -1 ? ORDER.length : i;
-}
-
-const BACKUP_RANK = { failed: 6, never: 6, stale: 5, unknown: 4, suspended: 3, pending: 2, running: 1, ok: 0 };
-
-// backupHealth rolls a set of backup and restore-check jobs up into their worst
-// status, or null when there are none.
-export function backupHealth(jobs) {
-  let worst = null;
-  for (const { status } of jobs) {
-    if (!worst || (BACKUP_RANK[status.text] ?? 4) > (BACKUP_RANK[worst.text] ?? 4)) worst = status;
-  }
-  return worst;
-}
-
-export const backupProblem = (g) => !!g.backup && !["ok", "running"].includes(g.backup.text);
-
-function summarize(key, apps, jobs, templates) {
-  const namespaces = [...new Set(apps.map((a) => a.namespace))].sort();
-  const inNs = (x) => namespaces.includes(x.namespace);
-  const workloads = apps.flatMap((a) => a.workloads ?? []);
-  const groupJobs = jobs.filter(inNs);
-  return {
-    key,
-    apps,
-    namespaces,
-    unhealthy: apps.filter((a) => !a.healthy).length,
-    restarts: apps.reduce((n, a) => n + (a.restarts || 0), 0),
-    ready: workloads.reduce((n, w) => n + w.ready, 0),
-    desired: workloads.reduce((n, w) => n + w.desired, 0),
-    pods: workloads.reduce((n, w) => n + w.pods.length, 0),
-    argo: dedupeArgo(apps),
-    jobs: groupJobs,
-    templates: templates.filter(inNs),
-    backup: backupHealth(groupJobs),
-  };
-}
-
-function dedupeArgo(apps) {
-  const seen = new Map();
-  for (const a of apps) for (const s of a.argo ?? []) seen.set(`${s.namespace}/${s.application}`, s);
-  return [...seen.values()].sort((x, y) => x.application.localeCompare(y.application));
-}
-
-// buildCatalog arranges app cards into environments, then applications by name. The
-// server says which environment and application each card belongs to.
-// Environments come in a fixed order (testing first, platform last), and every
-// application in one is summarised with its pods, Argo CD apps and backups.
-export function buildCatalog(apps, jobs = [], templates = []) {
-  const envs = new Map();
-  for (const a of apps) {
-    if (!envs.has(a.env)) envs.set(a.env, new Map());
-    const groups = envs.get(a.env);
-    const key = a.group;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(a);
-  }
-  return [...envs.entries()]
-    .sort(([a], [b]) => envRank(a) - envRank(b) || a.localeCompare(b))
-    .map(([id, groups]) => {
-      const list = [...groups.entries()]
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([key, list]) => summarize(key, list.slice().sort((x, y) => x.namespace.localeCompare(y.namespace) || x.name.localeCompare(y.name)), jobs, templates));
-      return {
-        id,
-        label: envLabel(id),
-        groups: list,
-        unhealthy: list.filter((g) => g.unhealthy).length,
-        backupProblems: list.filter(backupProblem).length,
-      };
-    });
 }
 
 export function pickEnv(envs, wanted) {
@@ -101,12 +23,6 @@ export function canAct(config, namespace) {
   return !scope.length || scope.includes(namespace);
 }
 
-export function groupTone(g) {
-  if (g.unhealthy) return "bad";
-  if (g.restarts) return "warn";
-  return "good";
-}
-
 export function plural(n, word) {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
@@ -122,7 +38,7 @@ export function twinLinks(envs, currentId, key) {
   if (!key) return [];
   return envs
     .filter((e) => e.id !== currentId && e.groups.some((g) => g.key === key))
-    .map((e) => ({ label: e.label, href: appsHref(e.id, key) }));
+    .map((e) => ({ label: envLabel(e.id), href: appsHref(e.id, key) }));
 }
 
 export function envSwitchHref(env, selectedKey) {

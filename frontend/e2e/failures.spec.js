@@ -54,10 +54,16 @@ test("an app list that stops refreshing keeps the last one, says so, and recover
 
 test("apps still show when their backups cannot be read", async ({ page, world }) => {
   const group = need(world.defaultEnv.groups, () => true, "an app");
-  await page.route("**/api/backups", refuse);
+  const unread = { text: "unknown", tone: "warn" };
+  const json = { ...world.appsWith((g) => ({ ...g, backup: unread, backupProblem: false, jobs: null, templates: null })), backupError: REASON };
+  await page.route("**/api/apps", (route) => route.fulfill({ json }));
   await page.goto("/#apps");
   await expect(page.getByText(`Backups unavailable: ${REASON}`)).toBeVisible();
-  await expect(page.getByRole("link", { name: new RegExp(`^${esc(group.key)} (healthy|unhealthy)`) })).toBeVisible();
+  const tile = page.getByRole("link", { name: new RegExp(`^${esc(group.key)} (healthy|unhealthy)`) });
+  await expect(tile).toContainText("backups unknown");
+  await tile.click();
+  await expect(page.getByRole("heading", { name: "Backups", exact: true })).toBeVisible();
+  await expect(page.getByText("No backup or restore-check CronJob"), "unread is not none").toHaveCount(0);
 });
 
 test("a panel that fails says why while the others draw", async ({ page, world }) => {

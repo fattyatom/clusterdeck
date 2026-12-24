@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { activityItems, autoText, gates, waitText, changeText, checkText, currentId, eventText, findGroup, releaseColumns, releasesPath, revisionLabel, signalIcon, stateOf, unlistedColumns, offerText, planText, rollbackRequest } from "./releases.js";
-import { buildCatalog } from "./catalog.js";
 
 const at = (min) => new Date(Date.UTC(2026, 11, 21, 12, 0) - min * 60000).toISOString();
 const release = (id, state, min, extra = {}) => ({ id, state, app: id, env: "testing", application: `${id}-testing`, revision: "0123456789abcdef", startedAt: at(min), updatedAt: at(min), ...extra });
@@ -95,8 +94,12 @@ test("activityItems says when a merge has not reached Argo CD", () => {
   assert.equal(detail([], { ...m, argo: null, watch_remaining_s: null }), "");
 });
 
-const card = (namespace, name, application, env, group = namespace) => ({ namespace, name, env, group, healthy: true, workloads: [], argo: application ? [{ namespace: "argocd", application }] : [] });
-const catalog = buildCatalog([card("shop", "web", "shop", "production"), card("shop-testing", "web", "shop-testing", "testing", "shop"), card("argocd", "argocd", "", "platform")]);
+const group = (key, namespace, name, application) => ({ key, apps: [{ namespace, name }], argo: application ? [{ namespace: "argocd", application }] : [] });
+const catalog = [
+  { id: "testing", groups: [group("shop", "shop-testing", "web", "shop-testing")] },
+  { id: "production", groups: [group("shop", "shop", "web", "shop")] },
+  { id: "platform", groups: [group("argocd", "argocd", "argocd", "")] },
+];
 
 test("findGroup resolves an Argo CD application or a namespaced app", () => {
   assert.equal(findGroup(catalog, { application: "shop-testing" }).env.id, "testing");
@@ -107,7 +110,7 @@ test("findGroup resolves an Argo CD application or a namespaced app", () => {
 
 test("releaseColumns has one column per environment with an Argo CD application", () => {
   const columns = releaseColumns(catalog, "shop");
-  assert.deepEqual(columns.map((c) => [c.id, c.applications]), [["testing", ["shop-testing"]], ["production", ["shop"]]]);
+  assert.deepEqual(columns.map((c) => [c.label, c.applications]), [["Testing", ["shop-testing"]], ["Production", ["shop"]]]);
   assert.equal(releasesPath(columns), "/api/releases?application=shop-testing&application=shop");
   assert.deepEqual(releaseColumns(catalog, "argocd"), []);
 });

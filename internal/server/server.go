@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -314,12 +315,25 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// appList still answers when backups cannot be read, and says why they are missing.
+type appList struct {
+	Environments []kube.Environment `json:"environments"`
+	BackupError  string             `json:"backupError,omitempty"`
+}
+
 func (s *Server) handleApps(w http.ResponseWriter, r *http.Request) error {
 	apps, err := s.cluster.Apps(r.Context())
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, apps)
+	jobs, jobsErr := s.cluster.ScheduledJobs(r.Context())
+	templates, templatesErr := s.cluster.RestoreTemplates(r.Context())
+	out := appList{Environments: kube.Catalog(apps, jobs, templates)}
+	if err := cmp.Or(jobsErr, templatesErr); err != nil {
+		s.opts.Logger.Error("backups unavailable", "path", r.URL.Path, "error", err.Error())
+		out.BackupError = netfail.Text(err)
+	}
+	writeJSON(w, http.StatusOK, out)
 	return nil
 }
 
