@@ -73,7 +73,7 @@ type Recorder struct {
 
 type List struct {
 	Env         string    `json:"env"`
-	Releases    []Release `json:"releases"`
+	Releases    []Shown   `json:"releases"`
 	Notices     []string  `json:"notices"`
 	GeneratedAt time.Time `json:"generatedAt"`
 	// Offers names, by release, the rollback a person may ask for here.
@@ -302,9 +302,9 @@ func (r *Recorder) keep(notice string) {
 func (r *Recorder) list(want func(Release) bool) List {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	out := List{Env: r.Env, Releases: []Release{}, Notices: append([]string{}, r.notices...), GeneratedAt: r.at}
-	for _, rel := range r.view {
-		if want(rel) {
+	out := List{Env: r.Env, Releases: []Shown{}, Notices: append([]string{}, r.notices...), GeneratedAt: r.at}
+	for _, rel := range shown(r.view) {
+		if want(rel.Release) {
 			out.Releases = append(out.Releases, rel)
 		}
 	}

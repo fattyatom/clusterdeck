@@ -222,8 +222,8 @@ func TestARestoreIsRecordedOnTheReleaseItUndid(t *testing.T) {
 	if r := list[1].Restored; r == nil || r.Snapshot != "/backups/testing/shop/a.gz" || !r.At.Equal(now.Add(-100*time.Second)) {
 		t.Fatalf("restored = %+v", r)
 	}
-	if list[0].Restored != nil || !strings.Contains(states(list[0]), EventBackedUp+" "+EventRestored) {
-		t.Fatalf("the restoring release: %+v, %s", list[0].Restored, states(list[0]))
+	if list[0].Restored != nil || !strings.Contains(states(list[0].Release), EventBackedUp+" "+EventRestored) {
+		t.Fatalf("the restoring release: %+v, %s", list[0].Restored, states(list[0].Release))
 	}
 }
 

@@ -1,49 +1,12 @@
 import { envLabel } from "./catalog.js";
 import { fmtDuration, shortRev } from "./format.js";
 
-const STATES = {
-  "backing-up": { icon: "●", text: "backing up", tone: "info" },
-  "rolling-out": { icon: "●", text: "rolling out", tone: "info" },
-  retrying: { icon: "!", text: "retrying", tone: "warn" },
-  blocked: { icon: "✕", text: "blocked", tone: "bad" },
-  failed: { icon: "✕", text: "failed", tone: "bad" },
-  applied: { icon: "✓", text: "applied", tone: "good" },
-  superseded: { icon: "–", text: "superseded", tone: "muted" },
-  reverted: { icon: "↺", text: "reverted", tone: "warn" },
-  merged: { icon: "·", text: "merged", tone: "info" },
-  queued: { icon: "·", text: "queued", tone: "muted" },
-};
-
-const CHECKS = {
-  "rolling-out": { icon: "●", text: "checking", tone: "info" },
-  verifying: { icon: "●", text: "checking", tone: "info" },
-  good: { icon: "✓", text: "checks passed", tone: "good" },
-  failed: { icon: "✕", text: "checks failed", tone: "bad" },
-  unverifiable: { icon: "?", text: "can't be verified", tone: "warn" },
-};
+const MERGED = { icon: "·", text: "merged", tone: "info" };
+const QUEUED = { icon: "·", text: "queued", tone: "muted" };
 const CHECKING = new Set(["rolling-out", "verifying"]);
-
-// checkOf is the health check that says how a release runs: only one that is
-// applied, and was not replaced before a verdict.
-const checkOf = (release) => (release.state === "applied" ? CHECKS[release.check?.state] : undefined);
-
-export function stateOf(release) {
-  const check = checkOf(release);
-  if (check) return { ...check, text: `applied · ${check.text}` };
-  const s = STATES[release.state] ?? { icon: "?", text: release.state || "unknown", tone: "muted" };
-  if (release.state !== "retrying" || !release.retry) return s;
-  const { count, limit } = release.retry;
-  return { ...s, text: `${s.text} ${limit ? `${count}/${limit}` : count}` };
-}
 
 export function revisionLabel(revision) {
   return /^[0-9a-f]{12,}$/.test(revision ?? "") ? shortRev(revision) : revision || "–";
-}
-
-// currentId names the release an environment runs: the newest whose manifests
-// were applied. A newer one still under way, or blocked, does not run yet.
-export function currentId(releases) {
-  return releases.find((r) => r.state === "applied" || r.state === "failed")?.id ?? "";
 }
 
 // replacedIds are the releases, newest first, that a newer one of the same application took over from.
@@ -75,22 +38,6 @@ export function checkText(check, now = Date.now()) {
 const SIGNALS = { ok: "✓", bad: "✕", waiting: "●", unknown: "?" };
 
 export const signalIcon = (signal) => SIGNALS[signal.state] ?? "?";
-
-const EVENTS = {
-  merged: "merged",
-  "synced-again": "synced again",
-  "backed-up": "data saved",
-  "data-restored": "data restored",
-  "rollback-asked": "rollback asked for",
-  "rollback-held": "not rolled back automatically",
-  "check-good": CHECKS.good.text,
-  "check-failed": CHECKS.failed.text,
-  "check-unverifiable": CHECKS.unverifiable.text,
-};
-
-export function eventText(event) {
-  return EVENTS[event.state] ?? stateOf(event).text;
-}
 
 // autoText says which of a page's applications are rolled back without a person, or "".
 export function autoText(columns, autoApps) {
@@ -162,7 +109,7 @@ function queuedText(row) {
 }
 
 function queuedState(row) {
-  return checksOf(row).some(([, state]) => state === "failure") ? { ...STATES.queued, icon: "✕", tone: "bad" } : STATES.queued;
+  return checksOf(row).some(([, state]) => state === "failure") ? { ...QUEUED, icon: "✕", tone: "bad" } : QUEUED;
 }
 
 function unsettledState({ waiting_on, argo }) {
@@ -173,7 +120,7 @@ function unsettledState({ waiting_on, argo }) {
 
 const byTime = (a, b) => Date.parse(b.at || 0) - Date.parse(a.at || 0);
 const SETTLED = new Set(["applied", "reverted", "superseded"]);
-const isSettled = (r) => SETTLED.has(r.state) && !["info", "bad"].includes(checkOf(r)?.tone);
+const isSettled = (r) => SETTLED.has(r.state) && !["info", "bad"].includes(r.status.tone);
 
 // activityItems lines up what the Activity page shows: releases under way or in
 // trouble and apps Argo CD has not settled, then pull requests that have not reached the cluster, then the rest.
@@ -184,7 +131,7 @@ export function activityItems(data) {
 
   const releases = data.releases.map((r) => ({
     key: r.id,
-    ...stateOf(r),
+    ...r.status,
     settled: gone.has(r.id) || isSettled(r),
     app: r.app,
     env: r.env,
@@ -194,7 +141,7 @@ export function activityItems(data) {
     pr: r.merged?.pr ?? 0,
     url: r.merged?.url ?? "",
     by: r.merged?.by ?? "",
-    detail: r.message || (checkOf(r) && checkText(r.check)) || watching.get(r.merged?.pr) || "",
+    detail: r.message || (r.state === "applied" && r.check?.state !== "replaced" && checkText(r.check)) || watching.get(r.merged?.pr) || "",
     at: r.updatedAt,
   }));
   const row = (state, r, detail) => ({
@@ -230,7 +177,7 @@ export function activityItems(data) {
   const reached = (m) => data.releases.some((r) => r.application === m.argo?.application && Date.parse(r.startedAt) > Date.parse(m.since));
   const merged = data.merged
     .filter((m) => !released.has(m.pr))
-    .map((m) => row(STATES.merged, m, m.argo && !reached(m) ? "waiting for Argo CD" : watching.get(m.pr) ?? ""));
+    .map((m) => row(MERGED, m, m.argo && !reached(m) ? "waiting for Argo CD" : watching.get(m.pr) ?? ""));
   const queued = data.queued.map((r) => row(queuedState(r), r, queuedText(r)));
 
   return [

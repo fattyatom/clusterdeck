@@ -83,7 +83,7 @@ func (c *checked) latest(t *testing.T) Release {
 	if len(list) == 0 {
 		t.Fatal("no releases")
 	}
-	return list[0]
+	return list[0].Release
 }
 
 func TestAnAppliedReleaseIsCheckedUntilAVerdict(t *testing.T) {

@@ -2,7 +2,7 @@
   import { api } from "../lib/api.js";
   import { canAct } from "../lib/catalog.js";
   import { fmtAgo } from "../lib/format.js";
-  import { autoText, changeText, checkText, currentId, eventText, offerText, releasesPath, revisionLabel, signalIcon, stateOf } from "../lib/releases.js";
+  import { autoText, changeText, checkText, offerText, releasesPath, revisionLabel, signalIcon } from "../lib/releases.js";
   import RollbackDialog from "./RollbackDialog.svelte";
 
   let { config, columns } = $props();
@@ -40,27 +40,26 @@
     <div class="release-columns">
       {#each columns as c (c.id)}
         {@const releases = list.releases.filter((r) => c.applications.includes(r.application))}
-        {@const current = currentId(releases)}
+        {@const current = releases.find((r) => r.current)}
         <div>
           <h4>{c.label}</h4>
           {#if releases.length}
             <ul class="releases" aria-label="{c.label} releases">
               {#each releases as r (r.id)}
-                {@const s = stateOf(r)}
                 {@const offer = list.offers?.[r.id]}
                 <li aria-label={r.id}>
                   <details>
                     <summary>
-                      <span class="release-state {s.tone}"><span aria-hidden="true">{s.icon}</span> {s.text}</span>
+                      <span class="release-state {r.status.tone}"><span aria-hidden="true">{r.status.icon}</span> {r.status.text}</span>
                       <span class="mono">{revisionLabel(r.revision)}</span>
-                      {#if r.id === current}<span class="badge good">current</span>{/if}
+                      {#if r === current}<span class="badge good">current</span>{/if}
                       <span class="spacer"></span>
                       <span class="small muted nowrap">{fmtAgo(r.startedAt)}</span>
                       <span class="release-change small">{changeText(r.merged) || "merge not known"}</span>
                     </summary>
                     <ol class="timeline" aria-label="Timeline">
                       {#each r.events as e}
-                        <li><span class="muted nowrap" title={e.at}>{fmtAgo(e.at)}</span> <strong>{eventText(e)}</strong> <span class="muted">by {e.actor}</span>{#if e.detail}<div class="small">{e.detail}</div>{/if}</li>
+                        <li><span class="muted nowrap" title={e.at}>{fmtAgo(e.at)}</span> <strong>{e.text}</strong> <span class="muted">by {e.actor}</span>{#if e.detail}<div class="small">{e.detail}</div>{/if}</li>
                       {/each}
                     </ol>
                     {#if r.check?.signals?.length}
@@ -74,8 +73,8 @@
                     {#if r.merged?.pr}<a href={r.merged.url} target="_blank" rel="noopener noreferrer">#{r.merged.pr}</a>{/if}
                     {#if r.merged?.by}merged by {r.merged.by}{/if}
                   </div>
-                  {#if r.state === "applied" && checkText(r.check)}<div class="small {s.tone}">{checkText(r.check)}</div>{/if}
-                  {#if r.message}<div class="small {s.tone}">{r.message}</div>{/if}
+                  {#if r.state === "applied" && checkText(r.check)}<div class="small {r.status.tone}">{checkText(r.check)}</div>{/if}
+                  {#if r.message}<div class="small {r.status.tone}">{r.message}</div>{/if}
                   {#if offer && canAct(config, offer.namespace)}
                     <button class="danger" onclick={() => (asking = { open: true, id: r.id })}>{offerText(offer)}</button>
                   {/if}
