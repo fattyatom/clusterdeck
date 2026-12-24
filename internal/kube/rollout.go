@@ -17,6 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/fattyatom/clusterdeck/internal/gitops"
+	"github.com/fattyatom/clusterdeck/internal/platform"
 )
 
 const (
@@ -100,7 +101,8 @@ type Rollout struct {
 	Updated      int32               `json:"updated"`
 	Ready        int32               `json:"ready"`
 	Available    int32               `json:"available"`
-	Phase        string              `json:"phase"`
+	Status       platform.Status     `json:"status"`
+	Phase        string              `json:"-"`
 	Message      string              `json:"message"`
 	Problems     []string            `json:"problems"`
 	Stages       []Stage             `json:"stages"`
@@ -214,6 +216,7 @@ func (c *Client) describeRollout(d *appsv1.Deployment, allRS []appsv1.ReplicaSet
 	default:
 		r.Phase = "complete"
 	}
+	r.Status = toned(r.Phase)
 	for _, cond := range d.Status.Conditions {
 		if cond.Type == appsv1.DeploymentProgressing {
 			r.Message = cond.Message

@@ -17,14 +17,16 @@ function envRank(id) {
 const BACKUP_RANK = { failed: 6, never: 6, stale: 5, unknown: 4, suspended: 3, pending: 2, running: 1, ok: 0 };
 
 // backupHealth rolls a set of backup and restore-check jobs up into their worst
-// health, or "" when there are none.
+// status, or null when there are none.
 export function backupHealth(jobs) {
-  let worst = "";
-  for (const j of jobs) {
-    if (!worst || (BACKUP_RANK[j.health] ?? 4) > (BACKUP_RANK[worst] ?? 4)) worst = j.health;
+  let worst = null;
+  for (const { status } of jobs) {
+    if (!worst || (BACKUP_RANK[status.text] ?? 4) > (BACKUP_RANK[worst.text] ?? 4)) worst = status;
   }
   return worst;
 }
+
+export const backupProblem = (g) => !!g.backup && !["ok", "running"].includes(g.backup.text);
 
 function summarize(key, apps, jobs, templates) {
   const namespaces = [...new Set(apps.map((a) => a.namespace))].sort();
@@ -77,7 +79,7 @@ export function buildCatalog(apps, jobs = [], templates = []) {
         label: envLabel(id),
         groups: list,
         unhealthy: list.filter((g) => g.unhealthy).length,
-        backupProblems: list.filter((g) => g.backup && g.backup !== "ok" && g.backup !== "running").length,
+        backupProblems: list.filter(backupProblem).length,
       };
     });
 }

@@ -120,7 +120,7 @@ func TestRolloutsFailedStage(t *testing.T) {
 	d.Status.AvailableReplicas = 1
 	c, _ := newClient(t, nil, d, rs(2, "web:2", 48*time.Hour), rs(3, "web:3", time.Minute), crashingPod(3))
 	r, _ := c.Rollouts(context.Background(), "shop", "shop")
-	if r[0].Phase != "failed" || r[0].Stages[3].State != StageFailed || !strings.Contains(r[0].Stages[3].Detail, "CrashLoopBackOff") {
+	if r[0].Phase != "failed" || r[0].Status.Tone != "bad" || r[0].Stages[3].State != StageFailed || !strings.Contains(r[0].Stages[3].Detail, "CrashLoopBackOff") {
 		t.Fatalf("rollout = %+v", r[0])
 	}
 }

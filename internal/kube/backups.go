@@ -12,6 +12,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
+
+	"github.com/fattyatom/clusterdeck/internal/platform"
 )
 
 var (
@@ -33,26 +35,28 @@ const (
 )
 
 type JobRun struct {
-	Name     string     `json:"name"`
-	State    string     `json:"state"`
-	Manual   bool       `json:"manual"`
-	Started  *time.Time `json:"started"`
-	Finished *time.Time `json:"finished"`
+	Name     string          `json:"name"`
+	Status   platform.Status `json:"status"`
+	State    string          `json:"-"`
+	Manual   bool            `json:"manual"`
+	Started  *time.Time      `json:"started"`
+	Finished *time.Time      `json:"finished"`
 }
 
 type ScheduledJob struct {
-	Namespace   string     `json:"namespace"`
-	Name        string     `json:"name"`
-	App         string     `json:"app"`
-	Role        string     `json:"role"`
-	Description string     `json:"description"`
-	Schedule    string     `json:"schedule"`
-	TimeZone    string     `json:"timeZone"`
-	Suspended   bool       `json:"suspended"`
-	LastSuccess *time.Time `json:"lastSuccess"`
-	NextRun     *time.Time `json:"nextRun"`
-	Health      string     `json:"health"`
-	Recent      []JobRun   `json:"recent"`
+	Namespace   string          `json:"namespace"`
+	Name        string          `json:"name"`
+	App         string          `json:"app"`
+	Role        string          `json:"role"`
+	Description string          `json:"description"`
+	Schedule    string          `json:"schedule"`
+	TimeZone    string          `json:"timeZone"`
+	Suspended   bool            `json:"suspended"`
+	LastSuccess *time.Time      `json:"lastSuccess"`
+	NextRun     *time.Time      `json:"nextRun"`
+	Status      platform.Status `json:"status"`
+	Health      string          `json:"-"`
+	Recent      []JobRun        `json:"recent"`
 }
 
 func (c *Client) ScheduledJobs(ctx context.Context) ([]ScheduledJob, error) {
@@ -77,7 +81,9 @@ func (c *Client) ScheduledJobs(ctx context.Context) ([]ScheduledJob, error) {
 			jobs = list.Items
 			jobsByNS[cj.Namespace] = jobs
 		}
-		out = append(out, describeCronJob(cj, role, jobs, now))
+		sj := describeCronJob(cj, role, jobs, now)
+		sj.Status = toned(sj.Health)
+		out = append(out, sj)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Namespace != out[j].Namespace {
@@ -134,7 +140,9 @@ func describeCronJob(cj batchv1.CronJob, role string, jobs []batchv1.Job, now ti
 		if i == recentJobs {
 			break
 		}
-		sj.Recent = append(sj.Recent, jobRun(j))
+		run := jobRun(j)
+		run.Status = toned(run.State)
+		sj.Recent = append(sj.Recent, run)
 	}
 	if sj.LastSuccess == nil {
 		for _, r := range sj.Recent {

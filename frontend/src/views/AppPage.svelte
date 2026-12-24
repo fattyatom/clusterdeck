@@ -1,6 +1,6 @@
 <script>
   import { post } from "../lib/api.js";
-  import { fmtAgo, fmtAge, releasesHref, rolloutsHref, shortRev, tone } from "../lib/format.js";
+  import { fmtAgo, fmtAge, releasesHref, rolloutsHref, shortRev } from "../lib/format.js";
   import { argoNamespace, canAct, envLabel, plural, restartReport, restartTargets } from "../lib/catalog.js";
   import { confirmAction } from "../lib/notify.svelte.js";
   import Badge from "../components/Badge.svelte";
@@ -92,8 +92,8 @@
   <div class="app-title">
     <h2>{group.key}</h2>
     <span class="tag env-{env}">{envLabel(env)}</span>
-    <Badge status={group.unhealthy ? "failed" : "ok"} label={group.unhealthy ? `${group.unhealthy} unhealthy` : "healthy"} />
-    {#if group.backup}<Badge status={group.backup} label="backups {group.backup}" />{/if}
+    <Badge status={{ text: group.unhealthy ? `${group.unhealthy} unhealthy` : "healthy", tone: group.unhealthy ? "bad" : "good" }} />
+    {#if group.backup}<Badge status={{ ...group.backup, text: `backups ${group.backup.text}` }} />{/if}
   </div>
   <div class="small muted">
     namespace{group.namespaces.length > 1 ? "s" : ""} <span class="mono">{group.namespaces.join(", ")}</span>
@@ -198,10 +198,10 @@
           <td><div class="mono">{j.name}</div>{#if j.description}<div class="small muted">{j.description}</div>{/if}</td>
           <td>{j.role === "backup" ? "backup" : "restore check"}</td>
           <td class="mono">{j.schedule}{j.timeZone ? ` (${j.timeZone})` : ""}</td>
-          <td><Badge status={j.health} /></td>
+          <td><Badge status={j.status} /></td>
           <td>{fmtAgo(j.lastSuccess)}</td>
           <td>{j.nextRun ? fmtAgo(j.nextRun) : "–"}</td>
-          <td><span class="dots" title="newest first">{#each j.recent as r (r.name)}<span class="dot {tone(r.state)}" title="{r.name}: {r.state}{r.manual ? ' (manual)' : ''}"></span>{/each}</span></td>
+          <td><span class="dots" title="newest first">{#each j.recent as r (r.name)}<span class="dot {r.status.tone}" title="{r.name}: {r.status.text}{r.manual ? ' (manual)' : ''}"></span>{/each}</span></td>
           <td>{#if canAct(config, j.namespace)}<button onclick={() => runNow(j)}>Run now</button>{/if}</td>
         </tr>
       {/each}

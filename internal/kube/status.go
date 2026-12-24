@@ -43,18 +43,22 @@ func nodeStatus(ready, unschedulable bool) platform.Status {
 	return platform.Status{Text: "Ready", Tone: platform.Good}
 }
 
-var argoTones = map[string]platform.Tone{
+var tones = map[string]platform.Tone{
+	// Scheduled jobs and their runs, then rollouts, then Argo CD.
+	HealthOK: platform.Good, HealthRunning: platform.Info, HealthStale: platform.Warn, HealthFailed: platform.Bad, HealthNever: platform.Bad,
+	"succeeded": platform.Good,
+	"complete":  platform.Good, "progressing": platform.Info,
 	"Synced": platform.Good, "OutOfSync": platform.Warn,
 	"Healthy": platform.Good, "Progressing": platform.Info, "Degraded": platform.Bad, "Missing": platform.Bad,
 	"Succeeded": platform.Good, "Running": platform.Info, "Terminating": platform.Info, "Failed": platform.Bad, "Error": platform.Bad,
 }
 
-// argoStatus reads what Argo CD calls a sync state, a health or the phase of an operation.
-func argoStatus(text string) platform.Status {
+// toned judges a state that has one tone wherever it appears.
+func toned(text string) platform.Status {
 	if text == "" {
 		return platform.Status{Text: "unknown", Tone: platform.Muted}
 	}
-	if tone, ok := argoTones[text]; ok {
+	if tone, ok := tones[text]; ok {
 		return platform.Status{Text: text, Tone: tone}
 	}
 	return platform.Status{Text: text, Tone: platform.Muted}

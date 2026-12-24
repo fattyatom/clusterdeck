@@ -226,9 +226,9 @@ func (c *Client) argoByNamespace(ctx context.Context) map[string][]ArgoStatus {
 		health, _, _ := unstructured.NestedString(item.Object, "status", "health", "status")
 		rev, _, _ := unstructured.NestedString(item.Object, "status", "sync", "revision")
 		phase, _, _ := unstructured.NestedString(item.Object, "status", "operationState", "phase")
-		a := ArgoStatus{Application: item.GetName(), Namespace: item.GetNamespace(), Sync: argoStatus(sync), Health: argoStatus(health), Revision: rev, Syncing: phase == "Running"}
+		a := ArgoStatus{Application: item.GetName(), Namespace: item.GetNamespace(), Sync: toned(sync), Health: toned(health), Revision: rev, Syncing: phase == "Running"}
 		if phase != "" {
-			op := argoStatus(phase)
+			op := toned(phase)
 			a.Operation = &op
 		}
 		out[ns] = append(out[ns], a)

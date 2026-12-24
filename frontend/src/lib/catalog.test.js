@@ -35,9 +35,9 @@ test("buildCatalog orders environments testing, production, platform and groups 
     app("photos-testing", "photos"),
   ];
   const jobs = [
-    { namespace: "shop", name: "db-backup", health: "ok" },
-    { namespace: "shop", name: "restore-check", health: "stale" },
-    { namespace: "shop-testing", name: "db-backup", health: "ok" },
+    { namespace: "shop", name: "db-backup", status: { text: "ok" } },
+    { namespace: "shop", name: "restore-check", status: { text: "stale" } },
+    { namespace: "shop-testing", name: "db-backup", status: { text: "ok" } },
   ];
   const templates = [{ namespace: "shop-testing", name: "shop-restore-db" }];
   const envs = buildCatalog(apps, jobs, templates);
@@ -54,14 +54,14 @@ test("buildCatalog orders environments testing, production, platform and groups 
   assert.equal(shop.restarts, 3);
   assert.equal(shop.pods, 2);
   assert.equal(shop.jobs.length, 2);
-  assert.equal(shop.backup, "stale");
+  assert.equal(shop.backup.text, "stale");
   assert.equal(production.unhealthy, 1);
   assert.equal(production.backupProblems, 1);
 
   const shopTesting = testing.groups[2];
-  assert.equal(shopTesting.backup, "ok");
+  assert.equal(shopTesting.backup.text, "ok");
   assert.equal(shopTesting.templates.length, 1);
-  assert.equal(testing.groups[0].backup, "");
+  assert.equal(testing.groups[0].backup, null);
   assert.equal(testing.backupProblems, 0);
 });
 
@@ -72,10 +72,10 @@ test("buildCatalog keeps one Argo CD app per group even when several cards share
 });
 
 test("backupHealth picks the worst state", () => {
-  assert.equal(backupHealth([]), "");
-  assert.equal(backupHealth([{ health: "ok" }, { health: "running" }]), "running");
-  assert.equal(backupHealth([{ health: "ok" }, { health: "failed" }, { health: "stale" }]), "failed");
-  assert.equal(backupHealth([{ health: "never" }]), "never");
+  assert.equal(backupHealth([]), null);
+  assert.equal(backupHealth([{ status: { text: "ok" } }, { status: { text: "running" } }]).text, "running");
+  assert.equal(backupHealth([{ status: { text: "ok" } }, { status: { text: "failed" } }, { status: { text: "stale" } }]).text, "failed");
+  assert.equal(backupHealth([{ status: { text: "never" } }]).text, "never");
 });
 
 test("pickEnv falls back to the first environment", () => {
