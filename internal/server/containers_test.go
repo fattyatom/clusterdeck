@@ -21,7 +21,7 @@ func readContainers(t *testing.T, s http.Handler) containerList {
 func TestContainersHoldsThoseOfBothPlatforms(t *testing.T) {
 	s, _, _, _ := newServer(Options{Docker: fakeDocker{}, ActionsEnabled: true, AuthHeader: "X-Forwarded-Email"})
 	got := readContainers(t, s)
-	if len(got.Containers) != 4 || got.Notices == nil || len(got.Notices) != 0 {
+	if len(got.Containers) != 7 || len(got.Notices) != 1 {
 		t.Fatalf("containers = %+v", got)
 	}
 	web, backup, docker, migrate := got.Containers[0], got.Containers[1], got.Containers[2], got.Containers[3]
@@ -31,7 +31,7 @@ func TestContainersHoldsThoseOfBothPlatforms(t *testing.T) {
 	if backup.Owner != nil || backup.CanAct {
 		t.Errorf("pod of no app = %+v, want no action: nothing may start it again", backup)
 	}
-	if docker.Platform != "Docker" || docker.Namespace != "testing-web" || docker.Name != "testing-web-web-1" || docker.Phase != "Running" || docker.Restarts != nil || docker.CanAct || docker.Images[0] != "example/web:2" {
+	if docker.Platform != "Docker" || docker.Namespace != "testing-web" || docker.Name != "testing-web-web-1" || docker.Phase != "Running" || docker.Restarts != nil || docker.CanAct || docker.Owner == nil || docker.Owner.Env != "testing" || docker.Owner.Group != "web" || docker.Images[0] != "example/web:2" {
 		t.Errorf("Docker container = %+v", docker)
 	}
 	if migrate.Phase != "" {

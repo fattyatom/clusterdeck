@@ -24,6 +24,7 @@ import (
 	"github.com/fattyatom/clusterdeck/internal/gitops"
 	"github.com/fattyatom/clusterdeck/internal/kube"
 	"github.com/fattyatom/clusterdeck/internal/metrics"
+	"github.com/fattyatom/clusterdeck/internal/platform"
 	"github.com/fattyatom/clusterdeck/internal/release"
 	"github.com/fattyatom/clusterdeck/internal/stack"
 )
@@ -54,7 +55,7 @@ func (f *fakeCluster) Overview(context.Context) (*kube.Overview, error) {
 }
 func (f *fakeCluster) Pods(context.Context) ([]kube.Pod, error) {
 	return []kube.Pod{
-		{Namespace: "shop", Images: []string{"example/a:1"}, PodInfo: kube.PodInfo{Name: "a-1", Phase: "Running", Restarts: 2, Node: "n1", Containers: []string{"a"}}},
+		{Namespace: "shop", Images: []string{"example/a:1"}, PodInfo: kube.PodInfo{Name: "a-1", Phase: "Running", Restarts: new(int32(2)), Node: "n1", Containers: []string{"a"}}},
 		{Namespace: "shop", PodInfo: kube.PodInfo{Name: "db-backup-1", Phase: "Succeeded"}},
 	}, f.podsErr
 }
@@ -695,12 +696,6 @@ func TestReleasesNotConfigured(t *testing.T) {
 
 type fakeDocker struct{ err error }
 
-func (f fakeDocker) Apps(context.Context) ([]doco.App, error) {
-	return []doco.App{{Stack: "testing-web", Services: []doco.Service{
-		{Name: "web", Container: "testing-web-web-1", Image: "example/web:2", State: "running"}, {Name: "migrate", Container: "testing-web-migrate-1", State: "exited"},
-	}}}, f.err
-}
-
 func (f fakeDocker) Jobs(context.Context) ([]doco.Job, error) {
 	at := time.Date(2026, 1, 1, 4, 0, 0, 0, time.UTC)
 	return []doco.Job{
@@ -713,7 +708,19 @@ func (f fakeDocker) Report(context.Context) (*doco.Report, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
-	return &doco.Report{Notices: []string{"Runs: no"}, Apps: []doco.AppReport{{App: doco.App{Stack: "testing-web"}}}}, nil
+	good, bad := platform.Status{Text: "healthy", Tone: platform.Good}, platform.Status{Text: "exited (1)", Tone: platform.Bad}
+	at := time.Date(2026, 1, 1, 4, 0, 0, 0, time.UTC)
+	return &doco.Report{Notices: []string{"Runs: no"}, Runs: []doco.Run{{ID: "run-1"}}, Apps: []doco.AppReport{
+		{App: doco.App{Stack: "testing-web", App: "web", Env: platform.Testing, Revision: "abc1234", DeployedAt: &at, Status: good, Services: []doco.Service{
+			{Name: "web", Container: "testing-web-web-1", Image: "example/web:2", State: "running", Role: doco.RoleService, Status: good},
+			{Name: "migrate", Container: "testing-web-migrate-1", Image: "example/web:2", State: "exited", Role: doco.RoleOneShot, Status: good},
+			{Name: "debug", Container: "testing-web-debug-1", Image: "example/web:2", State: "exited", Role: doco.RoleService, Manual: true, Status: good},
+		}}},
+		{App: doco.App{Stack: "testing-shop", App: "shop", Env: platform.Testing, Status: bad, Services: []doco.Service{
+			{Name: "web", Container: "shop-web-1", Image: "example/shop:2", State: "running", Role: doco.RoleService, Status: good},
+			{Name: "web", Container: "shop-web-2", Image: "example/shop:2", State: "exited", Role: doco.RoleService, Status: bad},
+		}}, FailedRun: &doco.Run{CreatedAt: at, Reason: "no image"}},
+	}}, nil
 }
 
 func TestDockerEndpoint(t *testing.T) {
@@ -726,7 +733,7 @@ func TestDockerEndpoint(t *testing.T) {
 	}
 	rec := do(s, "GET", "/api/docker", "", authed)
 	var rep doco.Report
-	if err := json.Unmarshal(rec.Body.Bytes(), &rep); err != nil || rec.Code != http.StatusOK || len(rep.Apps) != 1 || rep.Apps[0].Stack != "testing-web" || len(rep.Notices) != 1 {
+	if err := json.Unmarshal(rec.Body.Bytes(), &rep); err != nil || rec.Code != http.StatusOK || len(rep.Runs) != 1 || rep.Runs[0].ID != "run-1" || len(rep.Notices) != 1 {
 		t.Fatalf("report: %d %s (%v)", rec.Code, rec.Body, err)
 	}
 	if rec := do(s, "GET", "/api/config", "", authed); !strings.Contains(rec.Body.String(), `"docker":true`) {
@@ -756,36 +763,6 @@ func (f *fakeStacks) RollBack(ctx context.Context, name string, req stack.Reques
 	}
 	f.rolled = fmt.Sprintf("%s %+v by %s", name, req, user)
 	return "Merged pull request #9", nil
-}
-
-func TestDockerSaysWhatCanBeRolledBack(t *testing.T) {
-	get := func(opts Options) string {
-		opts.Docker = fakeDocker{}
-		s, _, _, _ := newServer(opts)
-		rec := do(s, "GET", "/api/docker", "", nil)
-		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "testing-web") {
-			t.Fatalf("report: %d %s", rec.Code, rec.Body)
-		}
-		return rec.Body.String()
-	}
-	if got := get(Options{Stacks: &fakeStacks{}}); !strings.Contains(got, `"rollbacks":["testing-web"]`) {
-		t.Errorf("got %s", got)
-	}
-	notes := func() map[string]*stack.Note {
-		return map[string]*stack.Note{"testing-web": {Text: "Merged #9"}, "testing-blog": nil}
-	}
-	if got := get(Options{AutoStacks: notes}); !strings.Contains(got, `"testing-web":{"at":"0001-01-01T00:00:00Z","text":"Merged #9"}`) || !strings.Contains(got, `"testing-blog":null`) {
-		t.Errorf("rolled back by itself: %s", got)
-	}
-	if got := get(Options{}); !strings.Contains(got, `"auto":{}`) {
-		t.Errorf("nothing by itself: %s", got)
-	}
-	if got := get(Options{}); !strings.Contains(got, `"rollbacks":[]`) || strings.Contains(got, "Rollbacks:") {
-		t.Errorf("not configured: %s", got)
-	}
-	if got := get(Options{Stacks: &fakeStacks{err: errors.New("github: secret detail")}}); !strings.Contains(got, `"rollbacks":[]`) || !strings.Contains(got, "Rollbacks: ") || strings.Contains(got, "secret detail") {
-		t.Errorf("git unreadable: %s", got)
-	}
 }
 
 func TestStackRollback(t *testing.T) {

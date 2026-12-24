@@ -54,13 +54,11 @@ test("a sorted list can be linked to, stays sorted when it refreshes, and back u
 });
 
 test("each list of a page is sorted on its own", async ({ page, world }) => {
-  const { apps, runs } = await world.docker();
-  need(apps, () => true, "a Docker app");
-  need(runs, () => true, "a doco-cd run");
-  await page.goto("/#docker?sort-apps=-app&sort-runs=trigger");
-  await expect(column(table(page, "Services"), "App")).toHaveAttribute("aria-sort", "descending");
-  await expect(column(table(page, "Trigger"), "Trigger")).toHaveAttribute("aria-sort", "ascending");
-  await expect(table(page, "Services").locator("[aria-sort]")).toHaveCount(1);
+  const { env, group } = need(world.groups, ({ group: g }) => g.jobs?.length && g.pods, "an app with a pod and a job");
+  await page.goto(`/${appsHref(env.id, group.key)}?sort-containers=-container&sort-tasks=health`);
+  await expect(column(table(page, "Node").first(), "Container")).toHaveAttribute("aria-sort", "descending");
+  await expect(column(table(page, "Health").last(), "Health")).toHaveAttribute("aria-sort", "ascending");
+  await expect(table(page, "Node").first().locator("[aria-sort]")).toHaveCount(1);
 });
 
 test("sorting by health puts trouble first", async ({ page, world }) => {
@@ -85,9 +83,9 @@ for (const [name, address, title, sorted] of [
 test("the pods of an app are sorted in every workload, and its jobs apart from them", async ({ page, world }) => {
   const { env, group } = need(world.groups, ({ group: g }) => g.jobs?.length && g.apps.some((a) => a.workloads.some((w) => w.pods.length > 1)), "an app with several pods and a backup job");
   const w = group.apps.flatMap((a) => a.workloads).find((w) => w.pods.length > 1);
-  await page.goto(`/${appsHref(env.id, group.key)}?sort-containers=-pod`);
+  await page.goto(`/${appsHref(env.id, group.key)}?sort-containers=-container`);
   const list = table(page, "Node").filter({ hasText: w.pods[0].name });
-  await expect.poll(() => cells(list, "Pod")).toEqual(w.pods.map((p) => p.name).sort().reverse());
-  for (const t of await table(page, "Node").all()) await expect(column(t, "Pod")).toHaveAttribute("aria-sort", "descending");
+  await expect.poll(() => cells(list, "Container")).toEqual(w.pods.map((p) => p.name).sort().reverse());
+  for (const t of await table(page, "Node").all()) await expect(column(t, "Container")).toHaveAttribute("aria-sort", "descending");
   await expect(table(page, "Health").locator("[aria-sort]")).toHaveCount(0);
 });

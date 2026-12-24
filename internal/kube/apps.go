@@ -18,15 +18,16 @@ import (
 )
 
 type PodInfo struct {
-	Name       string          `json:"name"`
-	Status     platform.Status `json:"status"`
-	Phase      string          `json:"-"`
-	Ready      bool            `json:"-"`
-	Reason     string          `json:"-"`
-	Restarts   int32           `json:"restarts"`
-	Node       string          `json:"node"`
-	Containers []string        `json:"containers"`
-	Started    *time.Time      `json:"started,omitempty"`
+	Name   string          `json:"name"`
+	Status platform.Status `json:"status"`
+	Phase  string          `json:"-"`
+	Ready  bool            `json:"-"`
+	Reason string          `json:"-"`
+	// Restarts is nil where the platform does not count them.
+	Restarts   *int32     `json:"restarts"`
+	Node       string     `json:"node"`
+	Containers []string   `json:"containers"`
+	Started    *time.Time `json:"started,omitempty"`
 }
 
 type Workload struct {
@@ -60,6 +61,7 @@ type App struct {
 	Restarts  int32        `json:"restarts"`
 	Workloads []Workload   `json:"workloads"`
 	Argo      []ArgoStatus `json:"argo"`
+	Stack     *Stack       `json:"stack,omitempty"`
 	// CanAct says that the user asking may act on it. The server sets it for each request.
 	CanAct bool `json:"canAct"`
 }
@@ -150,7 +152,7 @@ func (c *Client) Apps(ctx context.Context) ([]App, error) {
 			for _, p := range podsByNS[src.meta.Namespace] {
 				if sel.Matches(labels.Set(p.Labels)) {
 					info := podInfo(p)
-					app.Restarts += info.Restarts
+					app.Restarts += *info.Restarts
 					w.Pods = append(w.Pods, info)
 				}
 			}
@@ -203,7 +205,7 @@ func (c *Client) Pods(ctx context.Context) ([]Pod, error) {
 const terminating = "Terminating"
 
 func podInfo(p corev1.Pod) PodInfo {
-	info := PodInfo{Name: p.Name, Phase: string(p.Status.Phase), Node: p.Spec.NodeName, Containers: []string{}}
+	info := PodInfo{Name: p.Name, Phase: string(p.Status.Phase), Node: p.Spec.NodeName, Containers: []string{}, Restarts: new(int32)}
 	for _, ctr := range p.Spec.Containers {
 		info.Containers = append(info.Containers, ctr.Name)
 	}
@@ -215,7 +217,7 @@ func podInfo(p corev1.Pod) PodInfo {
 		info.Reason = terminating
 	}
 	for _, cs := range p.Status.ContainerStatuses {
-		info.Restarts += cs.RestartCount
+		*info.Restarts += cs.RestartCount
 		if info.Reason != "" {
 			continue
 		}

@@ -11,7 +11,7 @@
   let { containers, reload, everywhere = false } = $props();
   const name = (c) => (everywhere ? `${c.namespace}/${c.name}` : c.name);
   const head = $derived([
-    { title: everywhere ? "Container" : "Pod", by: name },
+    { title: "Container", by: name },
     ...(everywhere ? [{ title: "Platform", by: (c) => c.platform }] : []),
     { title: "State", by: (c) => severity(c.status) },
     { title: "Restarts", by: (c) => c.restarts },

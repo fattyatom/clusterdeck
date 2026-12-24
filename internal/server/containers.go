@@ -4,14 +4,10 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/fattyatom/clusterdeck/internal/doco"
 	"github.com/fattyatom/clusterdeck/internal/kube"
 	"github.com/fattyatom/clusterdeck/internal/netfail"
 	"github.com/fattyatom/clusterdeck/internal/platform"
 )
-
-// dockerPlatform is what the pages call where the apps of doco-cd run.
-const dockerPlatform = "Docker"
 
 // container is a pod, or a container of a Docker app: then Namespace is its
 // stack, and what doco-cd does not tell is null or empty.
@@ -43,43 +39,35 @@ func (s *Server) handleContainers(w http.ResponseWriter, r *http.Request) error 
 		return err
 	}
 	out := containerList{Containers: []container{}, Notices: []string{}}
-	missing := func(what string, err error) {
-		s.opts.Logger.Error("containers incomplete", "missing", what, "error", err.Error())
-		out.Notices = append(out.Notices, what+": "+netfail.Text(err))
-	}
-	apps, err := s.cluster.Apps(r.Context())
+	apps, notices, err := s.apps(r)
 	if err != nil {
-		missing("Apps", err)
+		s.opts.Logger.Error("containers without their apps", "error", err.Error())
+		out.Notices = append(out.Notices, "Apps: "+netfail.Text(err))
 	}
+	out.Notices = append(out.Notices, notices...)
 	owners, may := kube.Owners(apps), s.mayAct(r)
 	for _, p := range pods {
 		owner := owners[p.Namespace+"/pod/"+p.Name]
 		out.Containers = append(out.Containers, container{
 			Platform: kube.Platform, Namespace: p.Namespace, Name: p.Name, Images: p.Images, Containers: p.Containers,
-			Phase: p.Phase, Status: p.Status, Restarts: &p.Restarts, Started: p.Started, Node: p.Node,
+			Phase: p.Phase, Status: p.Status, Restarts: p.Restarts, Started: p.Started, Node: p.Node,
 			// A pod of no app may have nothing that would start it again.
 			Owner: owner, CanAct: owner != nil && may(p.Namespace),
 		})
 	}
-	if s.opts.Docker != nil {
-		stacks, err := s.opts.Docker.Apps(r.Context())
-		if err != nil {
-			missing(dockerPlatform, err)
+	for _, a := range apps {
+		if a.Stack == nil {
+			continue
 		}
-		for _, app := range stacks {
-			for _, c := range app.Services {
-				out.Containers = append(out.Containers, dockerContainer(app.Stack, c))
+		for _, w := range a.Workloads {
+			for _, p := range w.Pods {
+				out.Containers = append(out.Containers, container{
+					Platform: dockerPlatform, Namespace: a.Namespace, Name: p.Name, Images: w.Images, Containers: p.Containers,
+					Phase: p.Phase, Status: p.Status, Owner: owners[a.Namespace+"/pod/"+p.Name],
+				})
 			}
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
 	return nil
-}
-
-func dockerContainer(stack string, s doco.Service) container {
-	c := container{Platform: dockerPlatform, Namespace: stack, Name: s.Container, Images: []string{s.Image}, Containers: []string{}, Status: s.Status}
-	if s.State == "running" {
-		c.Phase = "Running"
-	}
-	return c
 }

@@ -4,6 +4,8 @@ import (
 	"context"
 	"reflect"
 	"testing"
+
+	"github.com/fattyatom/clusterdeck/internal/platform"
 )
 
 func TestAppsSayWhereTheyBelong(t *testing.T) {
@@ -44,5 +46,20 @@ func TestPlace(t *testing.T) {
 	place(got)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got  %+v\nwant %+v", got, want)
+	}
+}
+
+func TestSettle(t *testing.T) {
+	apps := []App{
+		{Group: "shop", Env: platform.Shared},
+		{Group: "shop", Env: platform.Testing, Stack: &Stack{}}, // the twin that runs on the other platform
+		{Group: "blog", Stack: &Stack{}},
+		{Group: "wiki", Env: platform.Production},
+	}
+	for range 2 {
+		Settle(apps)
+		if apps[0].Env != platform.Production || apps[1].Env != platform.Testing || apps[2].Env != platform.Shared || apps[3].Env != platform.Production {
+			t.Fatalf("got %+v", apps)
+		}
 	}
 }

@@ -1,9 +1,4 @@
-import { fmtAgo, shortRev } from "./format.js";
-
-// appRows sorts by app and then environment, so an app's environments sit together.
-export function appRows(apps) {
-  return [...(apps ?? [])].sort((a, b) => a.app.localeCompare(b.app) || (a.env ?? "").localeCompare(b.env ?? ""));
-}
+import { shortRev } from "./format.js";
 
 export function stacksText(run) {
   if (run.failedStacks.length) return `failed: ${run.failedStacks.join(", ")}`;
@@ -84,12 +79,4 @@ export function newerData(versions, to, backups, backup) {
   const from = taken && versionAt(versions, taken.at);
   const target = (versions ?? []).findIndex((v) => v.revision === to);
   return from && target > versions.indexOf(from) ? versionName(versions, from) : "";
-}
-
-// autoNote says what is known of an app that is rolled back without a person:
-// undefined is an app that is not, null one that nothing was done about yet.
-export function autoNote(note, now = Date.now()) {
-  if (note === undefined) return "";
-  if (!note) return "Rolled back automatically when a new version stops running well.";
-  return `${fmtAgo(note.at, now)}: ${note.text}`;
 }

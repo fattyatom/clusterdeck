@@ -3,7 +3,7 @@ import { test, expect, dialog, need } from "./fixtures.js";
 import { appPageHref } from "../src/lib/catalog.js";
 
 test("Live asks again every five seconds, and stops when the viewer closes", async ({ page, world }) => {
-  const app = need(world.apps, (a) => a.workloads.some((w) => w.pods.length), "an app with a pod");
+  const app = need(world.apps, (a) => !a.stack && a.workloads.some((w) => w.pods.length), "an app with a pod");
   let asked = 0;
   page.on("request", (r) => r.url().includes("/logs?") && asked++);
   await page.clock.install();
@@ -32,7 +32,7 @@ test("Live asks again every five seconds, and stops when the viewer closes", asy
 });
 
 test("a custom range that ends before it starts is refused and sends nothing", async ({ page, world }) => {
-  const app = need(world.apps, (a) => a.workloads.some((w) => w.pods.length), "an app with a pod");
+  const app = need(world.apps, (a) => !a.stack && a.workloads.some((w) => w.pods.length), "an app with a pod");
   await page.clock.install();
   await page.goto(`/${appPageHref(app)}`);
   await page.getByRole("button", { name: /^Logs/ }).first().click();
@@ -56,7 +56,7 @@ test("a custom range that ends before it starts is refused and sends nothing", a
 });
 
 test("a pod with two containers offers the logs of each", async ({ page, world }) => {
-  const app = need(world.apps, (a) => a.workloads.some((w) => w.pods.length), "an app with a pod");
+  const app = need(world.apps, (a) => !a.stack && a.workloads.some((w) => w.pods.length), "an app with a pod");
   const w = app.workloads.find((w) => w.pods.length);
   const pod = { ...w.pods[0], containers: ["main-e2e", "sidecar-e2e"] };
   const changed = (a) => (a === app ? { ...a, workloads: a.workloads.map((x) => (x === w ? { ...x, pods: [pod] } : x)) } : a);

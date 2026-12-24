@@ -33,7 +33,7 @@ test("an app without backups names the label that adds one", async ({ page, worl
 });
 
 test("a workload scaled to nothing says it has no pods", async ({ page, world }) => {
-  const app = need(world.apps, (a) => a.workloads.some((w) => w.pods.length), "an app with a pod");
+  const app = need(world.apps, (a) => !a.stack && a.workloads.some((w) => w.pods.length), "an app with a pod");
   await reply(page, "/api/apps", world.appsWith((g) => ({ ...g, apps: g.apps.map((a) => ({ ...a, workloads: a.workloads.map((w) => ({ ...w, ready: 0, desired: 0, pods: [] })) })) })));
   await page.goto(`/${appPageHref(app)}`);
   await expect(page.getByText("No pods.").first()).toBeVisible();

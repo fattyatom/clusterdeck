@@ -1,6 +1,6 @@
 <script>
   import { post } from "../lib/api.js";
-  import { releasesHref, rolloutsHref, shortRev } from "../lib/format.js";
+  import { fmtAgo, releasesHref, rolloutsHref, shortRev } from "../lib/format.js";
   import { argoNamespace, envLabel, plural, restartReport, restartTargets } from "../lib/catalog.js";
   import { confirmAction } from "../lib/notify.svelte.js";
   import Badge from "../components/Badge.svelte";
@@ -8,10 +8,15 @@
   import DataTable from "../components/DataTable.svelte";
   import TaskTable from "../components/TaskTable.svelte";
   import RestoreDialog from "../components/RestoreDialog.svelte";
+  import StackRollbackDialog from "../components/StackRollbackDialog.svelte";
 
   let { config, env, group, twins = [], reload } = $props();
 
   const restartable = $derived(restartTargets(group));
+  const stacks = $derived(group.apps.filter((a) => a.stack));
+  const onlyDocker = $derived(stacks.length === group.apps.length);
+  let rolling = $state("");
+  let rollbackOpen = $state(false);
 
   async function confirm(spec) {
     if ((await confirmAction(spec)) !== null) reload();
@@ -69,8 +74,8 @@
     {#if group.backup}<Badge status={{ ...group.backup, text: `backups ${group.backup.text}` }} />{/if}
   </div>
   <div class="small muted">
-    namespace{group.namespaces.length > 1 ? "s" : ""} <span class="mono">{group.namespaces.join(", ")}</span>
-    · {group.ready}/{group.desired} ready · {plural(group.pods, "pod")} {#if group.restarts} · <span class="warn">{group.restarts} restarts</span>{/if}
+    {onlyDocker ? "stack" : "namespace"}{group.namespaces.length > 1 ? "s" : ""} <span class="mono">{group.namespaces.join(", ")}</span>
+    · {group.ready}/{group.desired} ready · {plural(group.pods, "container")} {#if group.restarts} · <span class="warn">{group.restarts} restarts</span>{/if}
     {#each twins as t}
       · <a href={t.href}>{t.label} →</a>
     {/each}
@@ -86,6 +91,8 @@
   </div>
   {#if !config.actionsEnabled}
     <p class="small muted">Actions are off for this clusterdeck install or user, so this page is read-only.</p>
+  {:else if onlyDocker}
+    <p class="small muted">doco-cd deploys this app from git. Its containers can't be restarted here.</p>
   {:else if !group.canAct}
     <p class="small muted">Actions are not enabled in {group.namespaces.join(", ")}, so this page is read-only here.</p>
   {/if}
@@ -106,7 +113,25 @@
       {/each}
     </DataTable>
     {#if group.canAct}<p class="small muted">Deploy asks Argo CD to sync to the revision its application tracks. It never prunes; with auto-sync on it mostly picks up a new commit sooner.</p>{/if}
-  {:else}
+  {/if}
+  {#if stacks.length}
+    <DataTable head={["Stack", "Health", "Commit", "Deployed", ""]}>
+      {#each stacks as a (a.namespace)}
+        {@const { status, revision, deployedAt, failed, auto, canRollBack } = a.stack}
+        <tr aria-label={a.namespace}>
+          <td class="mono">{a.namespace}</td>
+          <td>
+            <Badge {status} />
+            {#if failed}<div class="small err">Last deployment failed {fmtAgo(failed.at)}: {failed.text}</div>{/if}
+            {#if auto}<div class="small muted">{auto.at ? `${fmtAgo(auto.at)}: ` : ""}{auto.text}</div>{/if}
+          </td>
+          <td class="mono">{shortRev(revision)}</td>
+          <td class="nowrap">{deployedAt ? fmtAgo(deployedAt) : "–"}</td>
+          <td>{#if canRollBack}<button onclick={() => { rolling = a.namespace; rollbackOpen = true; }}>Roll back…</button>{/if}</td>
+        </tr>
+      {/each}
+    </DataTable>
+  {:else if !group.argo.length}
     <p class="small muted">Not managed by Argo CD. Restart rolls the pods onto the current spec.</p>
   {/if}
   <div class="actions">
@@ -122,7 +147,7 @@
 
 <section class="panel">
   <h3>Containers</h3>
-  {#each group.apps as a (a.namespace + "/" + a.name)}
+  {#each group.apps as a (`${a.namespace}/${a.name} ${!!a.stack}`)}
     {#each a.workloads as w (w.kind + w.name)}
       <div class="wl">
         <div class="wl-head">
@@ -137,7 +162,7 @@
         {#if w.pods.length}
           <ContainerTable containers={w.pods.map((p) => ({ ...p, namespace: a.namespace, canAct: a.canAct }))} {reload} />
         {:else}
-          <p class="small muted">No pods.</p>
+          <p class="small muted">No {a.stack ? "containers" : "pods"}.</p>
         {/if}
       </div>
     {/each}
@@ -145,9 +170,11 @@
 </section>
 
 <section class="panel">
-  <h3>Backups</h3>
+  <h3>Tasks</h3>
   {#if group.jobs?.length}
     <TaskTable tasks={group.jobs} {reload} />
+  {:else if group.jobs && onlyDocker}
+    <p class="small muted">No scheduled job in {group.namespaces.join(", ")}.</p>
   {:else if group.jobs}
     <p class="small muted">No backup or restore-check CronJob in {group.namespaces.join(", ")}. Label one <span class="mono">clusterdeck.io/role=backup</span> to see it here.</p>
   {/if}
@@ -166,3 +193,4 @@
 </section>
 
 <RestoreDialog bind:open={restoreOpen} template={restoreTemplate} />
+{#if rolling}<StackRollbackDialog bind:open={rollbackOpen} stack={rolling} done={reload} />{/if}
