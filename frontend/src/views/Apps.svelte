@@ -131,7 +131,7 @@
               <div class="small muted mono clamp2">{g.namespaces.join(", ")}</div>
               <div class="row"><span>{g.ready}/{g.desired} ready · {plural(g.pods, "pod")}</span>{#if g.restarts}<span class="warn">↻{g.restarts}</span>{/if}</div>
               <div class="tile-badges">
-                {#each g.argo as s (s.namespace + s.application)}<Badge status={s.sync || "unknown"} />{/each}
+                {#each g.argo as s (s.namespace + s.application)}<Badge status={s.sync} />{/each}
                 {#if g.backup}<Badge status={g.backup} label="backups {g.backup}" />{:else}<span class="small muted">no backups</span>{/if}
               </div>
             </a>

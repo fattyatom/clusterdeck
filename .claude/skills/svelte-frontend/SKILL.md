@@ -32,8 +32,8 @@ skill) and unit tests for the logic behind it (here).
     the server gives each app, and decides
     `canAct(config, namespace)`. Gate every action button on it, not on
     `config.actionsEnabled` alone.
-  - `format.js`: units, times, the router and its `*Href` helpers, and `tone(status)`,
-    the colour of a state.
+  - `format.js`: units, times, the router and its `*Href` helpers, and `tone(status)`
+    for older states.
   - `releases.js`, `activity.js`, `logs.js`, `docker.js`: the decisions of one area each.
   - `action.js`: turns an action's result or error into what the dialog shows.
 
@@ -43,8 +43,11 @@ skill) and unit tests for the logic behind it (here).
   helper. Extend what is there with a prop or a case, rather than writing a second one.
 - **The second use makes it shared.** A table, row or button handler that a second view
   needs moves to `components/`, or to `lib/` when it is logic. Never copy it between views.
-- **One place decides what a state looks like.** Show a state with `Badge` and `tone()`.
-  Give a new state a tone there, not a colour in the view.
+- **No business logic in the browser.** The server decides which environment an app is in,
+  what state something is in, how serious that is, and what a user may do. The browser
+  shows, sorts, filters and formats. Older rules in `lib/` are moving to the server: don't add one.
+- **A state comes as `{ text, tone }`.** Show it with `Badge`. The tone is a CSS class.
+  `tone()` only covers the states that the server does not send that way yet.
 - **Views don't build addresses.** A link to another page uses an `*Href` helper in `lib/`,
   tested against `parseRoute`, so both directions stay in step.
 - **`format.js` is for formatting.** Logic about one area goes in that area's file.
@@ -53,7 +56,7 @@ skill) and unit tests for the logic behind it (here).
 
 If an expression in a template has a branch, arithmetic, string building or a
 lookup table, move it to a function in `lib/` and unit-test it there first.
-Components wire state to markup; `lib/` decides. This keeps most behavior in
+Components wire state to markup; `lib/` prepares what they show. This keeps most behavior in
 fast unit tests and leaves the e2e suite for flows.
 
 ## Unit tests (`node:test`)

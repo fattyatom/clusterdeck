@@ -82,6 +82,16 @@ test.describe("app page", () => {
     await expect(page.getByRole("heading", { level: 3, name: "Backups" })).toBeVisible();
   });
 
+  test("a crashing pod, its workload and its Argo CD application say what is wrong", async ({ page, world }) => {
+    const crashing = (x) => x.w.pods.some((p) => p.status.text === "CrashLoopBackOff");
+    const { env, group: g } = need(world.groups, ({ group: g }) => workloads(g).some(crashing) && g.argo.some((s) => s.health.text === "Degraded"), "a degraded app with a crashing pod");
+    const { w, label } = workloads(g).find(crashing);
+    await page.goto(`/${appsHref(env.id, g.key)}`);
+    await expect(wl(page, label)).toContainText(`${w.ready}/${w.desired} ready`);
+    await expect(wl(page, label).getByRole("cell", { name: "CrashLoopBackOff", exact: true })).toBeVisible();
+    await expect(page.getByRole("cell", { name: "Degraded", exact: true })).toBeVisible();
+  });
+
   test("the twin link jumps to the same app in another environment", async ({ page, world }) => {
     const { env, group: g } = need(world.groups, ({ env, group }) => world.catalog.some((e) => e !== env && e.groups.some((o) => o.key === group.key)), "an app in two environments");
     const other = world.catalog.find((e) => e !== env && e.groups.some((o) => o.key === g.key));
@@ -205,7 +215,7 @@ test.describe("app actions", () => {
   test("a deploy that is still running cannot be asked for again", async ({ page, world }) => {
     const { group: g } = actionable(world);
     const [s] = g.argo;
-    const running = world.apps.map((a) => ({ ...a, argo: a.argo?.map((x) => (x.application === s.application ? { ...x, operationPhase: "Running" } : x)) }));
+    const running = world.apps.map((a) => ({ ...a, argo: a.argo?.map((x) => (x.application === s.application ? { ...x, syncing: true } : x)) }));
     await page.route("**/api/apps", (route) => route.fulfill({ json: running }));
     await page.getByRole("button", { name: "Refresh" }).click();
     await expect(page.getByRole("button", { name: "Deploying…" }).first()).toBeDisabled();

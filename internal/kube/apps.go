@@ -14,35 +14,40 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/fattyatom/clusterdeck/internal/gitops"
+	"github.com/fattyatom/clusterdeck/internal/platform"
 )
 
 type PodInfo struct {
-	Name       string     `json:"name"`
-	Phase      string     `json:"phase"`
-	Ready      bool       `json:"ready"`
-	Restarts   int32      `json:"restarts"`
-	Node       string     `json:"node"`
-	Containers []string   `json:"containers"`
-	Started    *time.Time `json:"started,omitempty"`
-	Reason     string     `json:"reason,omitempty"`
+	Name       string          `json:"name"`
+	Status     platform.Status `json:"status"`
+	Phase      string          `json:"-"`
+	Ready      bool            `json:"-"`
+	Reason     string          `json:"-"`
+	Restarts   int32           `json:"restarts"`
+	Node       string          `json:"node"`
+	Containers []string        `json:"containers"`
+	Started    *time.Time      `json:"started,omitempty"`
 }
 
 type Workload struct {
-	Kind    string    `json:"kind"`
-	Name    string    `json:"name"`
-	Ready   int32     `json:"ready"`
-	Desired int32     `json:"desired"`
-	Images  []string  `json:"images"`
-	Pods    []PodInfo `json:"pods"`
+	Kind    string          `json:"kind"`
+	Name    string          `json:"name"`
+	Status  platform.Status `json:"status"`
+	Ready   int32           `json:"ready"`
+	Desired int32           `json:"desired"`
+	Images  []string        `json:"images"`
+	Pods    []PodInfo       `json:"pods"`
 }
 
 type ArgoStatus struct {
-	Application    string `json:"application"`
-	Namespace      string `json:"namespace"`
-	Sync           string `json:"sync"`
-	Health         string `json:"health"`
-	Revision       string `json:"revision"`
-	OperationPhase string `json:"operationPhase,omitempty"`
+	Application string          `json:"application"`
+	Namespace   string          `json:"namespace"`
+	Sync        platform.Status `json:"sync"`
+	Health      platform.Status `json:"health"`
+	Revision    string          `json:"revision"`
+	// Operation is the last one, or none.
+	Operation *platform.Status `json:"operation,omitempty"`
+	Syncing   bool             `json:"syncing"`
 }
 
 type App struct {
@@ -135,7 +140,7 @@ func (c *Client) Apps(ctx context.Context) ([]App, error) {
 				app.PartOf = src.meta.Labels[PartOfLabel]
 			}
 		}
-		w := Workload{Kind: src.kind, Name: src.meta.Name, Ready: src.ready, Desired: src.desired, Images: []string{}, Pods: []PodInfo{}}
+		w := Workload{Kind: src.kind, Name: src.meta.Name, Status: workloadStatus(src.ready, src.desired), Ready: src.ready, Desired: src.desired, Images: []string{}, Pods: []PodInfo{}}
 		for _, ctr := range src.template.Spec.Containers {
 			w.Images = append(w.Images, ctr.Image)
 		}
@@ -169,6 +174,8 @@ func (c *Client) Apps(ctx context.Context) ([]App, error) {
 	return out, nil
 }
 
+const terminating = "Terminating"
+
 func podInfo(p corev1.Pod) PodInfo {
 	info := PodInfo{Name: p.Name, Phase: string(p.Status.Phase), Node: p.Spec.NodeName, Containers: []string{}}
 	for _, ctr := range p.Spec.Containers {
@@ -179,7 +186,7 @@ func podInfo(p corev1.Pod) PodInfo {
 		info.Started = &t
 	}
 	if p.DeletionTimestamp != nil {
-		info.Reason = "Terminating"
+		info.Reason = terminating
 	}
 	for _, cs := range p.Status.ContainerStatuses {
 		info.Restarts += cs.RestartCount
@@ -197,6 +204,7 @@ func podInfo(p corev1.Pod) PodInfo {
 			info.Ready = cond.Status == corev1.ConditionTrue
 		}
 	}
+	info.Status = podStatus(info)
 	return info
 }
 
@@ -218,7 +226,12 @@ func (c *Client) argoByNamespace(ctx context.Context) map[string][]ArgoStatus {
 		health, _, _ := unstructured.NestedString(item.Object, "status", "health", "status")
 		rev, _, _ := unstructured.NestedString(item.Object, "status", "sync", "revision")
 		phase, _, _ := unstructured.NestedString(item.Object, "status", "operationState", "phase")
-		out[ns] = append(out[ns], ArgoStatus{Application: item.GetName(), Namespace: item.GetNamespace(), Sync: sync, Health: health, Revision: rev, OperationPhase: phase})
+		a := ArgoStatus{Application: item.GetName(), Namespace: item.GetNamespace(), Sync: argoStatus(sync), Health: argoStatus(health), Revision: rev, Syncing: phase == "Running"}
+		if phase != "" {
+			op := argoStatus(phase)
+			a.Operation = &op
+		}
+		out[ns] = append(out[ns], a)
 	}
 	return out
 }

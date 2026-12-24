@@ -37,11 +37,10 @@ test("pct clamps and tolerates missing data", () => {
   assert.equal(pct(1, 0), null);
 });
 
-test("tone maps backup, node, Argo and rollout states", () => {
+test("tone maps backup, Docker and rollout states", () => {
   assert.equal(tone("ok"), "good");
   assert.equal(tone("stale"), "warn");
   assert.equal(tone("failed"), "bad");
-  assert.equal(tone("NotReady"), "bad");
   assert.equal(tone("progressing"), "info");
   assert.equal(tone("healthy"), "good");
   assert.equal(tone("degraded"), "bad");

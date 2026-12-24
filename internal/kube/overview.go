@@ -11,20 +11,22 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	"github.com/fattyatom/clusterdeck/internal/platform"
 )
 
 type NodeInfo struct {
-	Name          string   `json:"name"`
-	Ready         bool     `json:"ready"`
-	Unschedulable bool     `json:"unschedulable"`
-	Roles         []string `json:"roles"`
-	Version       string   `json:"version"`
-	Pressure      []string `json:"pressure"`
-	CPUAllocMilli int64    `json:"cpuAllocatableMilli"`
-	MemAllocBytes int64    `json:"memAllocatableBytes"`
-	CPUUsageMilli *int64   `json:"cpuUsageMilli"`
-	MemUsageBytes *int64   `json:"memUsageBytes"`
-	PodCount      int      `json:"podCount"`
+	Name          string          `json:"name"`
+	Status        platform.Status `json:"status"`
+	Ready         bool            `json:"ready"`
+	Roles         []string        `json:"roles"`
+	Version       string          `json:"version"`
+	Pressure      []string        `json:"pressure"`
+	CPUAllocMilli int64           `json:"cpuAllocatableMilli"`
+	MemAllocBytes int64           `json:"memAllocatableBytes"`
+	CPUUsageMilli *int64          `json:"cpuUsageMilli"`
+	MemUsageBytes *int64          `json:"memUsageBytes"`
+	PodCount      int             `json:"podCount"`
 }
 
 type EventInfo struct {
@@ -88,7 +90,6 @@ func (c *Client) Overview(ctx context.Context) (*Overview, error) {
 	for _, n := range nodes.Items {
 		info := NodeInfo{
 			Name:          n.Name,
-			Unschedulable: n.Spec.Unschedulable,
 			Version:       n.Status.NodeInfo.KubeletVersion,
 			CPUAllocMilli: n.Status.Allocatable.Cpu().MilliValue(),
 			MemAllocBytes: n.Status.Allocatable.Memory().Value(),
@@ -109,6 +110,7 @@ func (c *Client) Overview(ctx context.Context) (*Overview, error) {
 				info.Pressure = append(info.Pressure, string(cond.Type))
 			}
 		}
+		info.Status = nodeStatus(info.Ready, n.Spec.Unschedulable)
 		if u, ok := usage[n.Name]; ok {
 			cpu, mem := u[0], u[1]
 			info.CPUUsageMilli, info.MemUsageBytes = &cpu, &mem

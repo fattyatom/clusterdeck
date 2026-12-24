@@ -1,7 +1,7 @@
 <script>
   import { post } from "../lib/api.js";
   import { fmtAgo, fmtAge, releasesHref, rolloutsHref, shortRev, tone } from "../lib/format.js";
-  import { argoNamespace, canAct, envLabel, operationStatus, plural, podState, podTone, restartReport, restartTargets } from "../lib/catalog.js";
+  import { argoNamespace, canAct, envLabel, plural, restartReport, restartTargets } from "../lib/catalog.js";
   import { confirmAction } from "../lib/notify.svelte.js";
   import Badge from "../components/Badge.svelte";
   import DataTable from "../components/DataTable.svelte";
@@ -105,7 +105,7 @@
   <div class="toolbar">
     {#if actionable}
       {#each group.argo as s (s.namespace + s.application)}
-        <button class="primary" disabled={s.operationPhase === "Running"} onclick={() => sync(s, argoNamespace(group, s))} title="Argo CD sync of {s.application}">{s.operationPhase === "Running" ? "Deploying…" : group.argo.length > 1 ? `Deploy ${s.application}` : "Deploy (sync)"}</button>
+        <button class="primary" disabled={s.syncing} onclick={() => sync(s, argoNamespace(group, s))} title="Argo CD sync of {s.application}">{s.syncing ? "Deploying…" : group.argo.length > 1 ? `Deploy ${s.application}` : "Deploy (sync)"}</button>
       {/each}
       {#if restartable.length}<button onclick={restartAll}>Restart all</button>{/if}
     {/if}
@@ -125,10 +125,10 @@
       {#each group.argo as s (s.namespace + s.application)}
         <tr>
           <td class="mono">{s.application}</td>
-          <td><Badge status={s.sync || "unknown"} /></td>
-          <td><Badge status={s.health || "unknown"} /></td>
+          <td><Badge status={s.sync} /></td>
+          <td><Badge status={s.health} /></td>
           <td class="mono">{shortRev(s.revision)}</td>
-          <td>{#if s.operationPhase}<Badge status={operationStatus(s.operationPhase)} label={s.operationPhase} />{:else}–{/if}</td>
+          <td>{#if s.operation}<Badge status={s.operation} />{:else}–{/if}</td>
         </tr>
       {/each}
     </DataTable>
@@ -153,10 +153,10 @@
     {#each a.workloads as w (w.kind + w.name)}
       <div class="wl">
         <div class="wl-head">
-          <span class="dot {w.ready < w.desired ? 'bad' : 'good'}" aria-hidden="true"></span>
+          <span class="dot {w.status.tone}" aria-hidden="true"></span>
           <span class="mono wl-name" title="{a.namespace}/{w.kind.toLowerCase()}/{w.name}">{w.kind.toLowerCase()}/{w.name}</span>
           {#if group.namespaces.length > 1}<span class="small muted mono">{a.namespace}</span>{/if}
-          <span class={w.ready < w.desired ? "bad small" : "muted small"}>{w.ready}/{w.desired} ready</span>
+          <span class="small {w.status.tone === "good" ? "muted" : w.status.tone}">{w.status.text}</span>
           <span class="spacer"></span>
           {#if canAct(config, a.namespace)}<button onclick={() => restartWorkload(a.namespace, w)}>Rolling restart</button>{/if}
         </div>
@@ -166,7 +166,7 @@
             {#each w.pods as p (p.name)}
               <tr>
                 <td class="mono pod-name" title={p.name}>{p.name}</td>
-                <td><span class="state {podTone(p)}"><span class="dot" aria-hidden="true"></span>{podState(p)}</span></td>
+                <td><span class="state {p.status.tone}"><span class="dot" aria-hidden="true"></span>{p.status.text}</span></td>
                 <td class={p.restarts ? "warn" : "muted"}>{p.restarts}</td>
                 <td class="nowrap">{fmtAge(p.started)}</td>
                 <td class="mono small">{p.node || "–"}</td>
