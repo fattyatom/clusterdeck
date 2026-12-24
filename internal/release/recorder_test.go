@@ -112,7 +112,7 @@ func TestPassSurvivesARestart(t *testing.T) {
 	again := &Recorder{Argo: argo, Store: ConfigMaps{cs}, Env: EnvTesting, Namespace: "deck-testing", Now: r.Now}
 	again.Pass(ctx)
 	got := again.Releases([]string{"shop-testing"}).Releases
-	if len(got) != 1 || states(got[0]) != "rolling-out applied" {
+	if len(got) != 1 || states(got[0].Release) != "rolling-out applied" {
 		t.Fatalf("releases = %+v, want the timeline to continue", got)
 	}
 }
@@ -135,7 +135,7 @@ func TestPassKeepsWhatItCannotSave(t *testing.T) {
 	refuse = false
 	r.Pass(ctx)
 	got = r.Releases([]string{"shop-testing"})
-	if len(got.Releases) != 1 || states(got.Releases[0]) != "rolling-out applied" || len(got.Notices) != 0 || len(records(t, cs, "deck-testing")) != 1 {
+	if len(got.Releases) != 1 || states(got.Releases[0].Release) != "rolling-out applied" || len(got.Notices) != 0 || len(records(t, cs, "deck-testing")) != 1 {
 		t.Fatalf("list = %+v, want the unsaved timeline continued and saved", got)
 	}
 }
@@ -208,7 +208,7 @@ func TestPassFoldsASyncThatChangedNothing(t *testing.T) {
 	r.Pass(ctx)
 	r.Pass(ctx)
 	got := r.Releases([]string{"shop-testing"}).Releases
-	if len(got) != 1 || got[0].Revision != rev1 || states(got[0]) != "merged rolling-out applied synced-again" {
+	if len(got) != 1 || got[0].Revision != rev1 || states(got[0].Release) != "merged rolling-out applied synced-again" {
 		t.Fatalf("releases = %+v, want one that notes the second sync", got)
 	}
 	if n := len(records(t, cs, "deck-testing")); n != 1 {

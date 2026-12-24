@@ -569,7 +569,7 @@ func (f *fakeReleases) Rollback(ctx context.Context, id string, req release.Roll
 
 func (f *fakeReleases) Releases(applications []string) release.List {
 	f.asked = applications
-	return release.List{Env: "testing", Releases: []release.Release{{ID: "testing-shop-abc1234"}}, Notices: []string{}}
+	return release.List{Env: "testing", Releases: []release.Shown{{Release: release.Release{ID: "testing-shop-abc1234"}}}, Notices: []string{}}
 }
 func (f *fakeReleases) Activity(context.Context) release.Activity {
 	return release.Activity{List: release.List{Env: "testing", Notices: []string{"careful"}}, Queued: []release.Row{{PR: 7}}}

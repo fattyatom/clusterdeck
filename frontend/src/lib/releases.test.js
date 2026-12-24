@@ -1,21 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { activityItems, autoText, gates, waitText, changeText, checkText, currentId, eventText, findGroup, releaseColumns, releasesPath, revisionLabel, signalIcon, stateOf, unlistedColumns, offerText, planText, rollbackRequest } from "./releases.js";
+import { activityItems, autoText, gates, waitText, changeText, checkText, findGroup, releaseColumns, releasesPath, revisionLabel, signalIcon, unlistedColumns, offerText, planText, rollbackRequest } from "./releases.js";
 
 const at = (min) => new Date(Date.UTC(2026, 11, 21, 12, 0) - min * 60000).toISOString();
-const release = (id, state, min, extra = {}) => ({ id, state, app: id, env: "testing", application: `${id}-testing`, revision: "0123456789abcdef", startedAt: at(min), updatedAt: at(min), ...extra });
-
-test("stateOf counts the attempts of a retrying release", () => {
-  assert.equal(stateOf({ state: "retrying", retry: { count: 3, limit: 10 } }).text, "retrying 3/10");
-  assert.equal(stateOf({ state: "retrying", retry: { count: 3 } }).text, "retrying 3");
-  assert.equal(stateOf({ state: "retrying" }).text, "retrying");
-  assert.equal(stateOf({ state: "backing-up", retry: { count: 1, limit: 2 } }).text, "backing up");
-});
-
-test("stateOf shows a state it does not know as it is", () => {
-  assert.deepEqual(stateOf({ state: "verifying" }), { icon: "?", text: "verifying", tone: "muted" });
-  assert.equal(stateOf({}).text, "unknown");
-});
+// The tone the server gives a release, by its state and, once applied, its check.
+const TONES = { applied: "good", reverted: "warn", blocked: "bad", failed: "bad", "rolling-out": "info" };
+const CHECK_TONES = { good: "good", failed: "bad", verifying: "info" };
+const status = (state, check) => ({ icon: "·", text: check ? `${state} · ${check.state}` : state, tone: (state === "applied" && CHECK_TONES[check?.state]) || TONES[state] });
+const release = (id, state, min, extra = {}) => ({ id, state, status: status(state, extra.check), app: id, env: "testing", application: `${id}-testing`, revision: "0123456789abcdef", startedAt: at(min), updatedAt: at(min), ...extra });
 
 test("revisionLabel shortens commits and leaves versions whole", () => {
   assert.equal(revisionLabel("0123456789abcdef"), "0123456");
@@ -23,24 +15,11 @@ test("revisionLabel shortens commits and leaves versions whole", () => {
   assert.equal(revisionLabel(undefined), "–");
 });
 
-test("currentId is the newest release that was applied", () => {
-  const list = [release("d", "rolling-out", 1), release("c", "blocked", 2), release("b", "failed", 3), release("a", "applied", 4)];
-  assert.equal(currentId(list), "b");
-  assert.equal(currentId([release("x", "reverted", 1)]), "");
-  assert.equal(currentId([]), "");
-});
-
 test("changeText prefers versions over the title", () => {
   assert.equal(changeText({ from: "1", to: "2", title: "bump" }), "1 → 2");
   assert.equal(changeText({ to: "2", title: "bump" }), "bump");
   assert.equal(changeText({}), "");
   assert.equal(changeText(undefined), "");
-});
-
-test("eventText names events that are not states too", () => {
-  assert.equal(eventText({ state: "merged" }), "merged");
-  assert.equal(eventText({ state: "synced-again" }), "synced again");
-  assert.equal(eventText({ state: "rolling-out" }), "rolling out");
 });
 
 test("activityItems puts what moves first, then what waits, then what is done", () => {
@@ -124,20 +103,6 @@ test("an application without workloads still has a column per environment", () =
   assert.deepEqual(unlistedColumns(undefined), []);
 });
 
-test("stateOf says how the checks of an applied release stand", () => {
-  const of = (state, check) => stateOf({ state, check }).text;
-  assert.equal(of("applied", { state: "verifying" }), "applied · checking");
-  assert.equal(of("applied", { state: "rolling-out" }), "applied · checking");
-  assert.equal(of("applied", { state: "good" }), "applied · checks passed");
-  assert.equal(of("applied", { state: "failed" }), "applied · checks failed");
-  assert.equal(of("applied", { state: "unverifiable" }), "applied · can't be verified");
-  assert.equal(of("applied", { state: "replaced" }), "applied");
-  assert.equal(of("applied"), "applied");
-  assert.equal(of("reverted", { state: "failed" }), "reverted", "only a running release is judged by its checks");
-  assert.equal(stateOf({ state: "applied", check: { state: "failed" } }).tone, "bad");
-  assert.equal(stateOf({ state: "applied", check: { state: "unverifiable" } }).tone, "warn");
-});
-
 test("checkText says how long, what for, or why", () => {
   const now = Date.parse(at(0));
   const signals = [{ name: "errors", state: "ok", detail: "no errors" }, { name: "run", state: "waiting", detail: "no run yet" }, { name: "monitor", state: "unknown", detail: "no answer" }];
@@ -149,12 +114,6 @@ test("checkText says how long, what for, or why", () => {
   assert.equal(checkText({ state: "unverifiable" }, now), "");
   assert.equal(checkText({ state: "good", signals }, now), "");
   assert.equal(checkText(undefined, now), "");
-});
-
-test("eventText names the verdicts", () => {
-  assert.equal(eventText({ state: "check-good" }), "checks passed");
-  assert.equal(eventText({ state: "check-failed" }), "checks failed");
-  assert.equal(eventText({ state: "check-unverifiable" }), "can't be verified");
 });
 
 test("activityItems keeps a release on top while it is checked, or when its checks failed", () => {
@@ -211,12 +170,6 @@ test("rollbackRequest repeats what was shown", () => {
   assert.deepEqual(rollbackRequest(plan({ snapshot }), true, "testing/a"), { to: "testing-a-1", data: true, snapshot: "/backups/x.gz", confirm: "testing/a" });
   assert.deepEqual(rollbackRequest(plan({ snapshot }), false, "x"), { to: "testing-a-1", data: false, snapshot: "", confirm: "x" });
   assert.deepEqual(rollbackRequest(plan({}), true, "x"), { to: "testing-a-1", data: false, snapshot: "", confirm: "x" });
-});
-
-test("eventText names what happened to the data and who asked", () => {
-  assert.equal(eventText({ state: "backed-up" }), "data saved");
-  assert.equal(eventText({ state: "data-restored" }), "data restored");
-  assert.equal(eventText({ state: "rollback-asked" }), "rollback asked for");
 });
 
 test("waitText names the remaining window", () => {
@@ -290,8 +243,4 @@ test("autoText names the applications that are rolled back without a person", ()
   assert.equal(autoText(columns, ["blog-testing", "docker/shop-testing"]), "");
   assert.match(autoText(columns, ["shop-testing"]), /^A release of shop-testing that fails is rolled back without asking/);
   assert.match(autoText(columns, ["shop-jobs-testing", "shop-testing"]), /^A release of shop-testing, shop-jobs-testing that fails/);
-});
-
-test("eventText names a rollback that was left to a person", () => {
-  assert.equal(eventText({ state: "rollback-held" }), "not rolled back automatically");
 });
