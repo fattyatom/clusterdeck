@@ -3,7 +3,7 @@ import { appPageHref } from "../src/lib/catalog.js";
 
 // The subject: any pod, plus what its log actually contains, read from the API.
 async function subject(world) {
-  const app = need(world.apps, (a) => a.workloads.some((w) => w.pods.length), "an app with a running pod");
+  const app = need(world.apps, (a) => !a.stack && a.workloads.some((w) => w.pods.length), "an app with a running pod");
   const pod = app.workloads.find((w) => w.pods.length).pods[0];
   const container = pod.containers[0];
   const { lines } = await world.get(`/api/pods/${app.namespace}/${pod.name}/logs?container=${encodeURIComponent(container)}`);

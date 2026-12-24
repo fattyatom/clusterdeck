@@ -67,7 +67,7 @@ func TestPodInfoReportsStartAndReason(t *testing.T) {
 		{Name: "app", RestartCount: 4, State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}}},
 	}
 	info := podInfo(*p)
-	if info.Started == nil || !info.Started.Equal(now) || info.Reason != "CrashLoopBackOff" || info.Restarts != 4 {
+	if info.Started == nil || !info.Started.Equal(now) || info.Reason != "CrashLoopBackOff" || *info.Restarts != 4 {
 		t.Fatalf("info = %+v", info)
 	}
 	p.DeletionTimestamp = &metav1.Time{Time: now}

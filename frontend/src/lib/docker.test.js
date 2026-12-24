@@ -1,22 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { newerData, versionAt, versionName, autoNote, BEFORE_UPDATE, STAY, defaultData, dataWarning, restores, rollbackBody, appRows, firstTarget, imagesText, mergeText, stacksText, targetsOf, versionNote } from "./docker.js";
-
-test("appRows puts the environments of an app together", () => {
-  const apps = [
-    { stack: "production-a", app: "a", env: "production" },
-    { stack: "production-b", app: "b", env: "production" },
-    { stack: "testing-a", app: "a", env: "testing" },
-    { stack: "c", app: "c" },
-  ];
-  assert.deepEqual(appRows(apps).map((a) => a.stack), ["production-a", "testing-a", "production-b", "c"]);
-  assert.equal(apps[1].stack, "production-b", "the input keeps its order");
-});
-
-test("appRows has no rows for nothing or an unreadable list", () => {
-  assert.deepEqual(appRows([]), []);
-  assert.deepEqual(appRows(null), []);
-});
+import { newerData, versionAt, versionName, BEFORE_UPDATE, STAY, defaultData, dataWarning, restores, rollbackBody, firstTarget, imagesText, mergeText, stacksText, targetsOf, versionNote } from "./docker.js";
 
 test("stacksText names the failed stacks, or else counts what the run covered", () => {
   assert.equal(stacksText({ stacks: ["a", "b"], failedStacks: ["b"] }), "failed: b");
@@ -47,13 +31,6 @@ test("mergeText says who merges", () => {
 test("imagesText leaves out the digests", () => {
   assert.equal(imagesText(["example/shop:2.1@sha256:0123abcd", "redis:8"]), "example/shop:2.1, redis:8");
   assert.equal(imagesText(undefined), "");
-});
-
-test("autoNote says that an app is rolled back by itself, and what was last done", () => {
-  const now = Date.parse("2026-12-21T12:00:00Z");
-  assert.equal(autoNote(undefined, now), "");
-  assert.equal(autoNote(null, now), "Rolled back automatically when a new version stops running well.");
-  assert.equal(autoNote({ at: "2026-12-21T11:40:00Z", text: "Merged #9." }, now), "20m ago: Merged #9.");
 });
 
 const restorable = [{ revision: "ccc", restores: true }, { revision: "bbb", restores: true }, { revision: "aaa" }];

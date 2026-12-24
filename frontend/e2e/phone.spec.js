@@ -44,7 +44,7 @@ test("the app list opens from its button and closes once an app is chosen", asyn
 });
 
 test("the log viewer fits the screen", async ({ page, world }) => {
-  const app = need(world.apps, (a) => a.workloads.some((w) => w.pods.length), "an app with a pod");
+  const app = need(world.apps, (a) => !a.stack && a.workloads.some((w) => w.pods.length), "an app with a pod");
   await page.goto(`/${appPageHref(app)}`);
   await page.getByRole("button", { name: /^Logs/ }).first().click();
   const d = dialog(page, "Logs");

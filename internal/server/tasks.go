@@ -1,36 +1,47 @@
 package server
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/fattyatom/clusterdeck/internal/doco"
 	"github.com/fattyatom/clusterdeck/internal/kube"
+	"github.com/fattyatom/clusterdeck/internal/netfail"
 )
 
-// taskList still answers when doco-cd does not, and Notices says why.
 type taskList struct {
 	Tasks   []kube.ScheduledJob `json:"tasks"`
 	Notices []string            `json:"notices"`
 }
 
 func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) error {
-	tasks, err := s.jobs(r)
+	tasks, notices, err := s.tasks(r)
 	if err != nil {
 		return err
 	}
-	out := taskList{Tasks: tasks, Notices: []string{}}
-	if s.opts.Docker != nil {
-		jobs, err := s.opts.Docker.Jobs(r.Context())
-		if err != nil {
-			s.opts.Logger.Error("docker tasks unavailable", "path", r.URL.Path, "error", err.Error())
-			out.Notices = append(out.Notices, dockerPlatform+": "+err.Error())
-		}
-		for _, j := range jobs {
-			out.Tasks = append(out.Tasks, dockerTask(j))
-		}
-	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, taskList{Tasks: tasks, Notices: notices})
 	return nil
+}
+
+// tasks lists those of both platforms. The error is about the cluster's; the
+// notices are about doco-cd.
+func (s *Server) tasks(r *http.Request) ([]kube.ScheduledJob, []string, error) {
+	notices := []string{}
+	tasks, err := s.jobs(r)
+	if err != nil || s.opts.Docker == nil {
+		return tasks, notices, err
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), dockerWait)
+	defer cancel()
+	jobs, err := s.opts.Docker.Jobs(ctx)
+	if err != nil {
+		s.opts.Logger.Error("docker tasks unavailable", "path", r.URL.Path, "error", err.Error())
+		notices = append(notices, dockerPlatform+": "+netfail.Text(err))
+	}
+	for _, j := range jobs {
+		tasks = append(tasks, dockerTask(j))
+	}
+	return tasks, notices, nil
 }
 
 // dockerTask has no action: running one needs write access to doco-cd.

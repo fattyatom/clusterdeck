@@ -19,11 +19,12 @@ test("the header says read-only", async ({ page, world }) => {
 
 test("no app page offers an action, and logs stay available", async ({ page, world }) => {
   need(world.groups, () => true, "an app");
+  need(world.stacks, () => true, "a Docker app");
   for (const { env, group } of world.groups) {
     await page.goto(`/${appsHref(env.id, group.key)}`);
     await expect(page.getByText("Actions are off for this clusterdeck install or user, so this page is read-only.")).toBeVisible();
     await expect(page.locator("main").getByRole("button", { name: ACTION_BUTTONS })).toHaveCount(0);
-    if (group.pods) await expect(page.getByRole("button", { name: /^Logs/ }).first()).toBeVisible();
+    if (group.apps.some((a) => a.workloads.some((w) => w.pods.some((p) => p.containers.length)))) await expect(page.getByRole("button", { name: /^Logs/ }).first()).toBeVisible();
   }
 });
 
@@ -59,25 +60,24 @@ test("Containers offers logs and no restart", async ({ page }) => {
   await expect(page.locator("main").getByRole("button", { name: ACTION_BUTTONS })).toHaveCount(0);
 });
 
-test("Docker shows its apps and offers no action", async ({ page, world }) => {
-  const { apps, rollbacks } = await world.docker();
-  const a = need(apps, (a) => rollbacks.includes(a.stack), "a Docker app that could be rolled back");
+test("Docker's runs offer no action", async ({ page, world }) => {
+  const [run] = await world.runs();
   await page.goto("/#docker");
-  await expect(page.getByRole("row", { name: a.stack, exact: true })).toBeVisible();
+  await expect(page.getByRole("row", { name: run.id, exact: true })).toBeVisible();
   await expect(page.locator("main button:not(th button)"), "only the columns that sort are buttons").toHaveCount(0);
 });
 
 test("the API refuses every kind of action", async ({ request, world }) => {
-  const app = need(world.apps, (a) => a.workloads.some((w) => w.pods.length), "an app with a pod");
+  const app = need(world.apps, (a) => !a.stack && a.workloads.some((w) => w.pods.length), "an app with a pod");
   const w = app.workloads.find((w) => w.pods.length);
   const argo = need(world.apps.flatMap((a) => a.argo), () => true, "an Argo CD application");
   const deployment = need(world.apps.flatMap((a) => a.workloads.filter((w) => w.kind === "Deployment").map((w) => [a.namespace, w.name])), () => true, "a Deployment");
   const job = need(world.jobs, () => true, "a backup job");
   const tmpl = need(world.templates, () => true, "a restore template");
   const r = need((await world.activity()).releases, (r) => r.env === "testing" && r.state === "applied", "an applied release");
-  const docker = await world.docker();
+  const { namespace: stack } = need(world.stacks, () => true, "a Docker app");
   const posts = [
-    [`/api/docker/${docker.rollbacks[0]}/rollback`, { from: "3f2a9c1", to: "8d0e4b2", confirm: docker.rollbacks[0] }],
+    [`/api/docker/${stack}/rollback`, { from: "3f2a9c1", to: "8d0e4b2", confirm: stack }],
     [`/api/releases/${r.id}/rollback`, { to: r.id, confirm: `${r.env}/${r.app}` }],
     [`/api/cronjobs/${job.namespace}/${job.name}/run`, {}],
     [`/api/restores/${tmpl.namespace}/${tmpl.name}/run`, { confirm: `${tmpl.namespace}/${tmpl.name}` }],

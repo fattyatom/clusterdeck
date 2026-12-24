@@ -13,7 +13,7 @@ const tabs = (world) => [
   ["Apps", "#apps", new RegExp(`^${world.defaultEnv.label}`)],
   ["Containers", "#containers", /^Containers/],
   ["Activity", "#activity", "Activity"],
-  ["Docker", "#docker", "Docker apps"],
+  ["Docker", "#docker", "Deployment runs"],
   ["Tasks", "#tasks", "Tasks"],
   ["Load", "#load", `Load · ${world.config.metricsProvider}`],
 ];

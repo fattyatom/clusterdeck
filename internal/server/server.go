@@ -1,7 +1,6 @@
 package server
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -27,7 +26,6 @@ import (
 
 type Docker interface {
 	Report(ctx context.Context) (*doco.Report, error)
-	Apps(ctx context.Context) ([]doco.App, error)
 	Jobs(ctx context.Context) ([]doco.Job, error)
 }
 
@@ -346,38 +344,12 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if apps, err := s.cluster.Apps(r.Context()); err == nil {
+	if apps, _, err := s.apps(r); err == nil {
 		ov.SetOwners(apps)
 	} else {
 		s.opts.Logger.Error("overview without the apps of its warnings", "path", r.URL.Path, "error", err.Error())
 	}
 	writeJSON(w, http.StatusOK, ov)
-	return nil
-}
-
-// appList still answers when backups cannot be read, and says why they are missing.
-type appList struct {
-	Environments []kube.Environment `json:"environments"`
-	BackupError  string             `json:"backupError,omitempty"`
-}
-
-func (s *Server) handleApps(w http.ResponseWriter, r *http.Request) error {
-	apps, err := s.cluster.Apps(r.Context())
-	if err != nil {
-		return err
-	}
-	may := s.mayAct(r)
-	for i := range apps {
-		apps[i].CanAct = may(apps[i].Namespace)
-	}
-	jobs, jobsErr := s.jobs(r)
-	templates, templatesErr := s.templates(r)
-	out := appList{Environments: kube.Catalog(apps, jobs, templates)}
-	if err := cmp.Or(jobsErr, templatesErr); err != nil {
-		s.opts.Logger.Error("backups unavailable", "path", r.URL.Path, "error", err.Error())
-		out.BackupError = netfail.Text(err)
-	}
-	writeJSON(w, http.StatusOK, out)
 	return nil
 }
 
@@ -549,23 +521,7 @@ func (s *Server) handleDocker(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	out := struct {
-		*doco.Report
-		Rollbacks []string               `json:"rollbacks"`
-		Auto      map[string]*stack.Note `json:"auto"`
-	}{rep, []string{}, map[string]*stack.Note{}}
-	if s.opts.AutoStacks != nil {
-		out.Auto = s.opts.AutoStacks()
-	}
-	if s.opts.Stacks != nil {
-		if names, err := s.opts.Stacks.Names(r.Context()); err != nil {
-			s.opts.Logger.Error("stacks not read from git", "error", err.Error())
-			rep.Notices = append(rep.Notices, "Rollbacks: which apps can be rolled back could not be read from git")
-		} else {
-			out.Rollbacks = names
-		}
-	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, map[string]any{"runs": rep.Runs, "notices": rep.Notices})
 	return nil
 }
 

@@ -33,7 +33,8 @@ test.describe("environment overview", () => {
     for (const g of env.groups) {
       await expect(tile(page, g)).toHaveAccessibleName(new RegExp(`^${esc(g.key)} ${unhealthy(g) ? "unhealthy" : "healthy"}`));
       const jobs = world.jobs.filter((j) => g.namespaces.includes(j.namespace));
-      await expect(tile(page, g)).toContainText(jobs.length ? "backups" : "no backups");
+      if (g.apps.every((a) => a.stack)) await expect(tile(page, g)).not.toContainText("backups");
+      else await expect(tile(page, g)).toContainText(jobs.length ? "backups" : "no backups");
     }
   });
 
@@ -79,7 +80,7 @@ test.describe("app page", () => {
     await expect(page.getByRole("heading", { level: 2, name: g.key, exact: true })).toBeVisible();
     for (const s of g.argo) await expect(page.getByRole("row", { name: new RegExp(`^${esc(s.application)} `) })).toBeVisible();
     for (const { label } of workloads(g)) await expect(wl(page, label)).toBeVisible();
-    await expect(page.getByRole("heading", { level: 3, name: "Backups" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 3, name: "Tasks" })).toBeVisible();
   });
 
   test("a crashing pod, its workload and its Argo CD application say what is wrong", async ({ page, world }) => {
@@ -122,7 +123,7 @@ test.describe("app page", () => {
 
   test("an app outside the action namespaces is read-only", async ({ page, world }) => {
     if (!world.config.actionsEnabled) throw new Error("the actions project must run with actions on");
-    const { env, group: g } = need(world.groups, ({ group }) => !group.namespaces.some(world.allowed) && workloads(group).some((x) => x.w.pods.length), "an app outside the action namespaces with a pod");
+    const { env, group: g } = need(world.groups, ({ group }) => !group.apps.some((a) => a.stack || world.allowed(a.namespace)) && workloads(group).some((x) => x.w.pods.length), "an app outside the action namespaces with a pod");
     await page.goto(`/${appsHref(env.id, g.key)}`);
     await expect(page.getByText(`Actions are not enabled in ${g.namespaces.join(", ")}, so this page is read-only here.`)).toBeVisible();
     await expect(page.getByRole("button", { name: /^Logs/ }).first()).toBeVisible();

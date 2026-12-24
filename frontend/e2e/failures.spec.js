@@ -13,7 +13,7 @@ for (const [name, hash, api, blank] of [
   ["Apps", "#apps", "/api/apps", "No workloads found."],
   ["Containers", "#containers", "/api/containers", "No containers found."],
   ["Activity", "#activity", "/api/activity", "Nothing has moved in the last day"],
-  ["Docker", "#docker", "/api/docker", "doco-cd manages no apps."],
+  ["Docker", "#docker", "/api/docker", "doco-cd remembers no run."],
   ["Tasks, when jobs fail,", "#tasks", "/api/tasks", "No CronJobs carry"],
   ["Tasks, when templates fail,", "#tasks", "/api/restores", "No restore templates found."],
 ]) {
@@ -63,7 +63,7 @@ test("apps still show when their backups cannot be read", async ({ page, world }
   const tile = page.getByRole("link", { name: new RegExp(`^${esc(group.key)} (healthy|unhealthy)`) });
   await expect(tile).toContainText("backups unknown");
   await tile.click();
-  await expect(page.getByRole("heading", { name: "Backups", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tasks", exact: true })).toBeVisible();
   await expect(page.getByText("No backup or restore-check CronJob"), "unread is not none").toHaveCount(0);
 });
 

@@ -40,7 +40,7 @@ export async function loadWorld(request) {
     groups,
     allowed,
     // The answer of /api/apps with every application changed by change(group).
-    appsWith: (change) => ({ environments: environments.map((env) => ({ ...env, groups: env.groups.map(change) })) }),
+    appsWith: (change) => ({ notices: [], environments: environments.map((env) => ({ ...env, groups: env.groups.map(change) })) }),
     defaultEnv: pickEnv(catalog, ""),
     get,
     // The server reads pull requests in the background: wait until it has them.
@@ -49,7 +49,9 @@ export async function loadWorld(request) {
       await expect.poll(async () => (data = await get("/api/activity")).refreshing, { message: "pull requests are read" }).toBe(false);
       return data;
     },
-    docker: () => get("/api/docker"),
+    // The Docker apps, each with the stack it is in.
+    stacks: apps.filter((a) => a.stack),
+    runs: async () => (await get("/api/docker")).runs,
     releases: (applications) => get(`/api/releases?${new URLSearchParams(applications.map((a) => ["application", a]))}`),
     // Every release of the last day's applications, and those with a rollback on offer.
     async offers() {

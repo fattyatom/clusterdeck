@@ -89,6 +89,7 @@
       <button class="nav-toggle" onclick={() => (navOpen = !navOpen)} aria-expanded={navOpen}>☰ {label}{selected ? ` / ${selected.key}` : ""}</button>
       {#if error}<p class="err small">Refresh failed: {error}</p>{/if}
       {#if backupError}<p class="warn small">Backups unavailable: {backupError}</p>{/if}
+      {#each page.data.notices as n}<div class="callout warn small">{n}</div>{/each}
 
       {#if group && !selected}
         <p class="muted">No app “{group}” in {label.toLowerCase()}. <a href={keep(appsHref(current.id))}>Show all</a></p>
@@ -101,7 +102,7 @@
         <div class="kpis">
           <div class="card kpi"><div class="v">{current.groups.length}</div><div class="l">apps</div></div>
           <div class="card kpi"><div class="v" class:bad={current.unhealthy}>{current.unhealthy}</div><div class="l">unhealthy</div></div>
-          <div class="card kpi"><div class="v">{current.pods}</div><div class="l">pods</div></div>
+          <div class="card kpi"><div class="v">{current.pods}</div><div class="l">containers</div></div>
           <div class="card kpi"><div class="v" class:warn={current.backupProblems}>{current.backupProblems}</div><div class="l">backup problems</div></div>
         </div>
         <div class="grid env-grid">
@@ -109,10 +110,10 @@
             <a class="card plain app-tile" href={keep(appsHref(current.id, g.key))}>
               <h3><span class="clamp2">{g.key}</span><Badge status={g.status} /></h3>
               <div class="small muted mono clamp2">{g.namespaces.join(", ")}</div>
-              <div class="row"><span>{g.ready}/{g.desired} ready · {plural(g.pods, "pod")}</span>{#if g.restarts}<span class="warn">↻{g.restarts}</span>{/if}</div>
+              <div class="row"><span>{g.ready}/{g.desired} ready · {plural(g.pods, "container")}</span>{#if g.restarts}<span class="warn">↻{g.restarts}</span>{/if}</div>
               <div class="tile-badges">
                 {#each g.argo as s (s.namespace + s.application)}<Badge status={s.sync} />{/each}
-                {#if g.backup}<Badge status={{ ...g.backup, text: `backups ${g.backup.text}` }} />{:else}<span class="small muted">no backups</span>{/if}
+                {#if g.backup}<Badge status={{ ...g.backup, text: `backups ${g.backup.text}` }} />{:else if g.apps.some((a) => !a.stack)}<span class="small muted">no backups</span>{/if}
               </div>
             </a>
           {/each}
