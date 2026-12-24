@@ -2,7 +2,7 @@
   import { api } from "../lib/api.js";
   import { canAct } from "../lib/catalog.js";
   import { fmtAgo } from "../lib/format.js";
-  import { autoText, changeText, checkText, offerText, releasesPath, revisionLabel, signalIcon } from "../lib/releases.js";
+  import { autoText, changeText, offerText, releasesPath, revisionLabel, signalIcon } from "../lib/releases.js";
   import RollbackDialog from "./RollbackDialog.svelte";
 
   let { config, columns } = $props();
@@ -73,7 +73,7 @@
                     {#if r.merged?.pr}<a href={r.merged.url} target="_blank" rel="noopener noreferrer">#{r.merged.pr}</a>{/if}
                     {#if r.merged?.by}merged by {r.merged.by}{/if}
                   </div>
-                  {#if r.state === "applied" && checkText(r.check)}<div class="small {r.status.tone}">{checkText(r.check)}</div>{/if}
+                  {#if r.checkText}<div class="small {r.status.tone}">{r.checkText}</div>{/if}
                   {#if r.message}<div class="small {r.status.tone}">{r.message}</div>{/if}
                   {#if offer && canAct(config, offer.namespace)}
                     <button class="danger" onclick={() => (asking = { open: true, id: r.id })}>{offerText(offer)}</button>

@@ -50,7 +50,7 @@ test("releases show at once, and pull requests join them when GitHub has answere
   const q = need(full.queued, () => true, "an open promotion pull request");
   let answered = false;
   await page.route("**/api/activity", (route) =>
-    route.fulfill({ json: answered ? full : { ...full, queued: [], merged: [], pullsAt: undefined, refreshing: true } }));
+    route.fulfill({ json: answered ? full : { ...full, lines: full.lines.filter((l) => !l.key.startsWith("pr-")), pullsAt: undefined, refreshing: true } }));
   await page.goto("/#activity");
   await expect(line(page, r.id)).toBeVisible();
   await expect(page.getByRole("status")).toHaveText("Reading pull requests from GitHub…");
@@ -62,7 +62,7 @@ test("releases show at once, and pull requests join them when GitHub has answere
 
 test("a day is not called quiet before pull requests were read", async ({ page }) => {
   await page.route("**/api/activity", (route) =>
-    route.fulfill({ json: { env: "testing", releases: [], queued: [], merged: [], unsettled: [], notices: [], refreshing: true } }));
+    route.fulfill({ json: { env: "testing", lines: [], notices: [], refreshing: true } }));
   await page.goto("/#activity");
   await expect(page.getByRole("status")).toHaveText("Reading pull requests from GitHub…");
   await expect(page.getByText("Nothing has moved in the last day")).toHaveCount(0);
@@ -84,7 +84,7 @@ test("coming back to the tab shows the last lines while new ones load", async ({
 
 test("a quiet day says so, under any notice", async ({ page }) => {
   const notice = "records not saved, so they are lost when clusterdeck restarts";
-  await page.route("**/api/activity", (route) => route.fulfill({ json: { env: "testing", releases: [], queued: [], merged: [], unsettled: [], notices: [notice] } }));
+  await page.route("**/api/activity", (route) => route.fulfill({ json: { env: "testing", lines: [], notices: [notice] } }));
   await page.goto("/#activity");
   await expect(page.getByText("Nothing has moved in the last day")).toBeVisible();
   await expect(page.locator(".callout.warn")).toHaveText(notice);

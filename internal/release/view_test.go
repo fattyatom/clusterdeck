@@ -62,7 +62,7 @@ func TestOneReleaseOfAnApplicationIsCurrent(t *testing.T) {
 		{ID: "b1", Application: "b", State: StateApplied},
 		{ID: "a1", Application: "a", State: StateApplied},
 		{ID: "c1", Application: "c", State: StateRollingOut},
-	})
+	}, now)
 	var current []string
 	for _, r := range list {
 		if r.Current {

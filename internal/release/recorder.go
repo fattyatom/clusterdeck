@@ -83,8 +83,10 @@ type List struct {
 // Activity is what is moving now, or did in the last day.
 type Activity struct {
 	List
-	Queued []Row `json:"queued"`
-	Merged []Row `json:"merged"`
+	// Lines is all of it as the Activity page shows it, in order.
+	Lines  []Line `json:"lines"`
+	Queued []Row  `json:"queued"`
+	Merged []Row  `json:"merged"`
 	// Unsettled are the applications Argo CD reports as not synced or not
 	// healthy, except those whose newest release already says so.
 	Unsettled []Row `json:"unsettled"`
@@ -303,7 +305,7 @@ func (r *Recorder) list(want func(Release) bool) List {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	out := List{Env: r.Env, Releases: []Shown{}, Notices: append([]string{}, r.notices...), GeneratedAt: r.at}
-	for _, rel := range shown(r.view) {
+	for _, rel := range shown(r.view, r.now()) {
 		if want(rel.Release) {
 			out.Releases = append(out.Releases, rel)
 		}
@@ -320,6 +322,12 @@ func (r *Recorder) Releases(applications []string) List {
 
 // Activity answers from memory: it never waits for GitHub or the cluster.
 func (r *Recorder) Activity(context.Context) Activity {
+	out := r.recent()
+	out.Lines = out.lines()
+	return out
+}
+
+func (r *Recorder) recent() Activity {
 	since := r.now().Add(-recentWindow)
 	out := Activity{Queued: []Row{}, Merged: []Row{}, List: r.list(func(rel Release) bool {
 		switch rel.State {
