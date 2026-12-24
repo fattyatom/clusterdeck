@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { containersHref, fmtBytes, fmtCores, fmtValue, fmtAgo, pct, bounds, linePath, parseRoute, rolloutsHref, releasesHref, appsHref, fmtAge, shortRev, autoRollbackText, linkify, matchesApp, parseQuery, withQuery, pointAt, seriesStats, zoomed, shortTag } from "./format.js";
+import { containersHref, fmtBytes, fmtCores, fmtValue, fmtAgo, pct, bounds, linePath, parseRoute, rolloutsHref, releasesHref, appsHref, fmtAge, shortRev, autoRollbackText, linkify, matchesApp, parseQuery, withQuery, pointAt, seriesStats, zoomed, timeOf, logsHref, shortTag } from "./format.js";
 
 test("containersHref keeps only the filters that are set, safe for an address", () => {
   assert.equal(containersHref({ q: "node a&b", phase: "" }), "#containers?q=node+a%26b");
@@ -159,6 +159,23 @@ test("pointAt finds the nearest point", () => {
   assert.equal(pointAt(pts, 19).v, 3);
   assert.equal(pointAt(pts, 99).v, 3);
   assert.equal(pointAt([], 3), null);
+});
+
+test("timeOf reads a range or a zoom from the address, and falls back to six hours", () => {
+  assert.deepEqual(timeOf({}), { range: "6h", params: "range=6h", text: "last 6h" });
+  assert.equal(timeOf({ range: "24h" }).params, "range=24h");
+  assert.equal(timeOf({ range: "1y" }).range, "6h");
+  const part = timeOf({ range: "24h", from: "1000", to: "2000" });
+  assert.equal(part.params, "from=1000&to=2000");
+  assert.equal(part.range, undefined);
+  assert.match(part.text, / to /);
+});
+
+test("logsHref and its route name an app in an environment", () => {
+  const href = logsHref("testing", "a b", { level: "error" });
+  assert.equal(href, "#logs/testing/a%20b?level=error");
+  assert.deepEqual(parseRoute(href), { view: "logs", env: "testing", group: "a b" });
+  assert.deepEqual(parseRoute("#logs"), { view: "overview" });
 });
 
 test("seriesStats sums up a series", () => {

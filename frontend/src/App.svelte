@@ -12,6 +12,7 @@
   import Activity from "./views/Activity.svelte";
   import Containers from "./views/Containers.svelte";
   import Tasks from "./views/Tasks.svelte";
+  import AppLogs from "./views/AppLogs.svelte";
   import Infra from "./views/Infra.svelte";
 
   let config = $state(null);
@@ -34,7 +35,7 @@
     ["tasks", "Tasks"],
     ["infra", "Infra"],
   ]);
-  const activeTab = $derived(["app", "releases"].includes(route.view) ? "apps" : route.view);
+  const activeTab = $derived(["app", "releases", "logs"].includes(route.view) ? "apps" : route.view);
 </script>
 
 <svelte:window
@@ -63,6 +64,7 @@
     {#if route.view === "overview"}<Overview />
     {:else if route.view === "apps"}<Apps {config} env={route.env} group={route.group} />
     {:else if route.view === "app" || route.view === "releases"}{#key JSON.stringify(route)}<AppReleases {config} target={route} />{/key}
+    {:else if route.view === "logs"}{#key `${route.env}/${route.group}`}<AppLogs env={route.env} group={route.group} />{/key}
     {:else if route.view === "containers"}<Containers {config} />
     {:else if route.view === "activity"}<Activity {config} />
     {:else if route.view === "tasks"}<Tasks />

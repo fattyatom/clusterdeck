@@ -1,6 +1,6 @@
 <script>
   import { post } from "../lib/api.js";
-  import { fmtAgo, releasesHref, rolloutsHref, shortRev } from "../lib/format.js";
+  import { fmtAgo, logsHref, releasesHref, rolloutsHref, shortRev } from "../lib/format.js";
   import { argoNamespace, envLabel, plural, restartReport, restartTargets } from "../lib/catalog.js";
   import { confirmAction } from "../lib/notify.svelte.js";
   import Badge from "../components/Badge.svelte";
@@ -87,6 +87,7 @@
       {/each}
       {#if restartable.length}<button onclick={restartAll}>Restart all</button>{/if}
     {/if}
+    {#if config.appLogs}<a class="button" href={logsHref(env, group.key)}>Logs →</a>{/if}
     <button onclick={reload}>Refresh</button>
   </div>
   {#if !config.actionsEnabled}

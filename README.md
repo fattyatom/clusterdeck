@@ -13,13 +13,13 @@ undo it. Where it would, the rollback is a pull request.
 | Tab | What it shows | Where the data comes from |
 |---|---|---|
 | Overview | Nodes ready, pod phases, recent warning events | Kubernetes API |
-| Apps | A sidebar per environment (Testing, Production, Platform) listing each application by name. An application's page has its Argo CD sync and health with **Deploy**, every workload and pod with state, restarts, age, node and logs, **Restart** per pod, **Rolling restart** per workload and **Restart all**, and its namespace's backups with **Run now** and **Restore**. An app that [doco-cd](https://github.com/kimdre/doco-cd) deploys has the same page, with its health, commit, services and jobs, and **Roll back** to an earlier version, a backup of its data, or both, by pull request | Kubernetes API, Argo CD `Application`s (optional), backup CronJobs, doco-cd (optional) |
+| Apps | A sidebar per environment (Testing, Production, Platform) listing each application by name. An application's page has its Argo CD sync and health with **Deploy**, every workload and pod with state, restarts, age, node and logs, **Restart** per pod, **Rolling restart** per workload and **Restart all**, and its namespace's backups with **Run now** and **Restore**. **Logs** opens [the logs of the whole app](#logs). An app that [doco-cd](https://github.com/kimdre/doco-cd) deploys has the same page, with its health, commit, services and jobs, and **Roll back** to an earlier version, a backup of its data, or both, by pull request | Kubernetes API, Argo CD `Application`s (optional), backup CronJobs, doco-cd (optional) |
 | App → Releases | Every release of the application in testing and production, side by side: what was merged, by whom, and a timeline of what Argo CD did with it. Below it, per Deployment: a Synced → Rolled out → Available → Healthy pipeline, the last 10 revisions with their images, Argo CD sync history, **Roll back** to any revision, and opt-in **auto-rollback** | Release records (below), Deployments, ReplicaSets, pods, Argo CD `Application`s |
-| Containers | Every pod and every container of a Docker app in one list to sort and filter: state, restarts, age, node, images, a link to its app, logs, and **Restart** for the pods of an app | Kubernetes API, doco-cd (optional) |
+| Containers | Every pod and every container of a Docker app in one list to sort and filter: state, restarts, age, node, images, a link to its app, logs, and **Restart** for the pods of an app; CPU and memory of a pod | Kubernetes API, metrics-server (optional), doco-cd (optional) |
 | Activity | Releases under way or in trouble, Argo CD applications not synced or not healthy, promotion and rollback pull requests that have not reached the cluster with what each waits on, everything released in the last day, and doco-cd's newest deployment run and those that failed, for both environments | Release records (below), GitHub (optional), doco-cd (optional) |
 | Tasks | Every backup and restore-check CronJob, and every scheduled job of a Docker app, in one list to sort and filter: health, last run and success, next run. For a CronJob also its last 5 runs and **Run now** | CronJobs and Jobs you label, doco-cd (optional) |
 | Restore | Restore templates with typed parameters and a typed confirmation | ConfigMaps you label |
-| Infra | Each node with its readiness, version, pressure and CPU and memory now, the machines around the cluster (Docker hosts, hypervisors, VMs), and graphs of CPU, memory and restarts by node and namespace over 1h to 7d, or the part of it you drag over | Kubernetes API, metrics-server, SigNoz or Prometheus (optional) |
+| Infra | Each node with its readiness, version, pressure and CPU and memory now, the machines around the cluster (Docker hosts, hypervisors, VMs), and graphs of CPU, memory and restarts by node and namespace over 1h to 7d, or the part of it you drag over; a graph's details link to the containers behind each line | Kubernetes API, metrics-server, SigNoz or Prometheus (optional) |
 
 Actions (Run now, Restore, Deploy, Restart pod, Rolling restart, Roll back) are **off by default**. When they
 are on, every action is logged as JSON with the user who asked.
@@ -153,7 +153,17 @@ On an application page, each button acts only where actions are allowed
 
 ## Logs
 
-The log viewer asks the server for `GET /api/pods/{ns}/{pod}/logs` with
+An app's **Logs** page has the lines of all its containers, those that are gone
+included, its errors and warnings over time, and the fields of each line. It
+needs `metrics.provider: signoz`, and finds the lines by the OpenTelemetry names
+of where they come from: `k8s.namespace.name` and `k8s.pod.name` for an app on
+Kubernetes, `service.name` (the app) and `deployment.environment` (its
+environment) for one on Docker. `GET /api/apps/{env}/{app}/logs` takes `range`
+or `from` and `to` (milliseconds), `level` (`warn` or `error`) and `q`, and
+answers with the newest 500 lines. A line without a severity gets its level from
+its text.
+
+The log viewer of one pod works without SigNoz. It asks the server for `GET /api/pods/{ns}/{pod}/logs` with
 `container`, `tail` (1-5000, default 500), `since` and `until` (RFC 3339),
 `level` (any of `debug,info,warn,error,unknown`), `q` (a case-insensitive
 substring) and `previous=true`. `since` goes to the Kubernetes API; the rest is
