@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fmtBytes, fmtCores, fmtValue, fmtAgo, pct, tone, bounds, linePath, parseRoute, rolloutsHref, releasesHref, appsHref, fmtAge, shortRev, autoRollbackText, linkify, matchesApp, pointAt, seriesStats, panelTarget, fmtDuration, shortTag } from "./format.js";
+import { fmtBytes, fmtCores, fmtValue, fmtAgo, pct, bounds, linePath, parseRoute, rolloutsHref, releasesHref, appsHref, fmtAge, shortRev, autoRollbackText, linkify, matchesApp, pointAt, seriesStats, panelTarget, fmtDuration, shortTag } from "./format.js";
 
 test("fmtBytes picks a binary unit", () => {
   assert.equal(fmtBytes(512), "512 B");
@@ -35,14 +35,6 @@ test("pct clamps and tolerates missing data", () => {
   assert.equal(pct(300, 200), 100);
   assert.equal(pct(null, 200), null);
   assert.equal(pct(1, 0), null);
-});
-
-test("tone maps backup and rollout states", () => {
-  assert.equal(tone("ok"), "good");
-  assert.equal(tone("stale"), "warn");
-  assert.equal(tone("failed"), "bad");
-  assert.equal(tone("progressing"), "info");
-  assert.equal(tone("whatever"), "muted");
 });
 
 test("bounds and linePath scale points into the box", () => {

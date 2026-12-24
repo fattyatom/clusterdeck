@@ -44,27 +44,6 @@ export function pct(used, total) {
   return Math.max(0, Math.min(100, (used / total) * 100));
 }
 
-const TONES = {
-  ok: "good",
-  succeeded: "good",
-  complete: "good",
-  done: "good",
-  running: "info",
-  progressing: "info",
-  active: "info",
-  pending: "muted",
-  paused: "muted",
-  suspended: "muted",
-  unknown: "muted",
-  stale: "warn",
-  failed: "bad",
-  never: "bad",
-};
-
-export function tone(status) {
-  return TONES[status] ?? "muted";
-}
-
 export function shortRev(rev) {
   return rev ? rev.slice(0, 7) : "–";
 }

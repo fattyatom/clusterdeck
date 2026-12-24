@@ -32,8 +32,7 @@ skill) and unit tests for the logic behind it (here).
     the server gives each app, and decides
     `canAct(config, namespace)`. Gate every action button on it, not on
     `config.actionsEnabled` alone.
-  - `format.js`: units, times, the router and its `*Href` helpers, and `tone(status)`
-    for older states.
+  - `format.js`: units, times, the router and its `*Href` helpers.
   - `releases.js`, `activity.js`, `logs.js`, `docker.js`: the decisions of one area each.
   - `action.js`: turns an action's result or error into what the dialog shows.
 
@@ -47,7 +46,6 @@ skill) and unit tests for the logic behind it (here).
   what state something is in, how serious that is, and what a user may do. The browser
   shows, sorts, filters and formats. Older rules in `lib/` are moving to the server: don't add one.
 - **A state comes as `{ text, tone }`.** Show it with `Badge`. The tone is a CSS class.
-  `tone()` only covers the states that the server does not send that way yet.
 - **Views don't build addresses.** A link to another page uses an `*Href` helper in `lib/`,
   tested against `parseRoute`, so both directions stay in step.
 - **`format.js` is for formatting.** Logic about one area goes in that area's file.

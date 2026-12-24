@@ -300,7 +300,7 @@ func TestScheduledJobs(t *testing.T) {
 		t.Fatalf("unlabelled cronjob must be ignored, got %+v", jobs)
 	}
 	b := jobs[0]
-	if b.Name != "db-backup" || b.Role != RoleBackup || b.App != "shop" || b.Health != HealthOK || b.Description != "hourly dump" {
+	if b.Name != "db-backup" || b.Role != RoleBackup || b.App != "shop" || b.Health != HealthOK || b.Status.Text != "ok" || b.Recent[0].Status.Text != "succeeded" || b.Description != "hourly dump" {
 		t.Fatalf("backup = %+v", b)
 	}
 	if len(b.Recent) != 2 || b.Recent[0].Name != "b-new" || b.LastSuccess == nil || !b.LastSuccess.Equal(now.Add(-39*time.Minute)) {

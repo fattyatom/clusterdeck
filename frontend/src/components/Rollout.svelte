@@ -39,7 +39,7 @@
 <section class="card rollout">
   <h3>
     <span class="mono">deployment/{r.name}</span>
-    <span class="actions"><span class="muted small">revision {r.revision}</span><Badge status={r.phase} /></span>
+    <span class="actions"><span class="muted small">revision {r.revision}</span><Badge status={r.status} /></span>
   </h3>
 
   {#if r.manager.kind === "argocd"}
@@ -91,7 +91,7 @@
   <DataTable head={["Rev", "Image", "Created", "Pods", ""]}>
     {#each r.history as h (h.revision)}
       <tr class:current={h.current}>
-        <td class="rev">{h.revision}{#if h.current}<Badge status="ok" label="current" />{/if}</td>
+        <td class="rev">{h.revision}{#if h.current}<Badge status={{ text: "current", tone: "good" }} />{/if}</td>
         <td class="mono small">{h.images.join(", ")}{#if h.changeCause}<div class="muted">{h.changeCause}</div>{/if}</td>
         <td>{fmtAgo(h.created)}</td>
         <td>{h.ready}/{h.replicas}</td>

@@ -1,7 +1,7 @@
 <script>
   import { api } from "../lib/api.js";
   import { appsHref } from "../lib/format.js";
-  import { buildCatalog, envSwitchHref, filterGroups, groupTone, pickEnv, plural, splitEnvs, twinLinks } from "../lib/catalog.js";
+  import { backupProblem, buildCatalog, envSwitchHref, filterGroups, groupTone, pickEnv, plural, splitEnvs, twinLinks } from "../lib/catalog.js";
   import Badge from "../components/Badge.svelte";
   import AppPage from "./AppPage.svelte";
 
@@ -97,7 +97,7 @@
               <span class="dot {groupTone(g)}" aria-hidden="true"></span>
               <span class="side-name">{g.key}</span>
               <span class="side-meta">{g.ready}/{g.desired}</span>
-              {#if g.backup && g.backup !== "ok" && g.backup !== "running"}<span class="side-flag warn" title="backups {g.backup}">⛁</span>{/if}
+              {#if backupProblem(g)}<span class="side-flag warn" title="backups {g.backup.text}">⛁</span>{/if}
             </a>
           </li>
         {/each}
@@ -127,12 +127,12 @@
         <div class="grid env-grid">
           {#each groups as g (g.key)}
             <a class="card plain app-tile" href={appsHref(current.id, g.key)}>
-              <h3><span class="clamp2">{g.key}</span><Badge status={g.unhealthy ? "failed" : "ok"} label={g.unhealthy ? "unhealthy" : "healthy"} /></h3>
+              <h3><span class="clamp2">{g.key}</span><Badge status={{ text: g.unhealthy ? "unhealthy" : "healthy", tone: g.unhealthy ? "bad" : "good" }} /></h3>
               <div class="small muted mono clamp2">{g.namespaces.join(", ")}</div>
               <div class="row"><span>{g.ready}/{g.desired} ready · {plural(g.pods, "pod")}</span>{#if g.restarts}<span class="warn">↻{g.restarts}</span>{/if}</div>
               <div class="tile-badges">
                 {#each g.argo as s (s.namespace + s.application)}<Badge status={s.sync} />{/each}
-                {#if g.backup}<Badge status={g.backup} label="backups {g.backup}" />{:else}<span class="small muted">no backups</span>{/if}
+                {#if g.backup}<Badge status={{ ...g.backup, text: `backups ${g.backup.text}` }} />{:else}<span class="small muted">no backups</span>{/if}
               </div>
             </a>
           {/each}

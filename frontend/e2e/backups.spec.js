@@ -19,7 +19,7 @@ test("every labelled CronJob is listed with its kind, description and health", a
     const row = rowOf(page, j.namespace, j.name);
     await expect(row).toContainText(j.role === "backup" ? "backup" : "restore check");
     if (j.description) await expect(row).toContainText(j.description);
-    await expect(row).toContainText(j.health);
+    await expect(row).toContainText(j.status.text);
   }
 });
 

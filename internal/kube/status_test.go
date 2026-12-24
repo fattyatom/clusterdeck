@@ -58,18 +58,21 @@ func TestNodeStatus(t *testing.T) {
 	}
 }
 
-func TestArgoStatus(t *testing.T) {
+func TestToned(t *testing.T) {
 	for text, tone := range map[string]platform.Tone{
 		"Synced": "good", "OutOfSync": "warn",
 		"Healthy": "good", "Progressing": "info", "Degraded": "bad", "Missing": "bad", "Suspended": "muted",
 		"Succeeded": "good", "Running": "info", "Terminating": "info", "Failed": "bad", "Error": "bad",
+		"ok": "good", "stale": "warn", "failed": "bad", "never": "bad", "suspended": "muted", "unknown": "muted",
+		"succeeded": "good", "running": "info", "pending": "muted",
+		"complete": "good", "progressing": "info", "paused": "muted",
 		"Odd": "muted",
 	} {
-		if got := argoStatus(text); got != (platform.Status{Text: text, Tone: tone}) {
+		if got := toned(text); got != (platform.Status{Text: text, Tone: tone}) {
 			t.Errorf("%s: %v, want %s", text, got, tone)
 		}
 	}
-	if got := argoStatus(""); got != (platform.Status{Text: "unknown", Tone: "muted"}) {
+	if got := toned(""); got != (platform.Status{Text: "unknown", Tone: "muted"}) {
 		t.Errorf("nothing reported: %v", got)
 	}
 }
