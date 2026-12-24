@@ -2,7 +2,7 @@
   import { api } from "../lib/api.js";
   import { poll } from "../lib/poll.svelte.js";
   import { address, filterBy } from "../lib/address.svelte.js";
-  import { fmtValue, seriesStats, panelTarget, containersHref } from "../lib/format.js";
+  import { fmtTime, fmtValue, seriesStats, zoomed, panelTarget, containersHref } from "../lib/format.js";
   import { appPageHref } from "../lib/catalog.js";
   import Chart from "./Chart.svelte";
   import Modal from "./Modal.svelte";
@@ -11,21 +11,25 @@
   const RANGES = ["1h", "6h", "24h", "7d"];
   const DEFAULT = "6h";
   const range = $derived(RANGES.includes(address.query.range) ? address.query.range : DEFAULT);
+  const zoom = $derived(zoomed(address.query));
+  const time = $derived(zoom ? `from=${zoom.from}&to=${zoom.to}` : `range=${range}`);
+  const timeText = $derived(zoom ? `${fmtTime(zoom.from, 86400000)} to ${fmtTime(zoom.to, 86400000)}` : `last ${range}`);
+  const unzoomed = { from: "", to: "" };
   let results = $state({});
 
-  // Each graph is drawn as its answer comes; only another range clears them first.
+  // Each graph is drawn as its answer comes; only another time clears them first.
   let drawn = "";
   poll(async () => {
-    const r = range;
+    const t = time;
     if (config.metricsProvider === "none") return;
-    if (r !== drawn) results = {};
-    drawn = r;
+    if (t !== drawn) results = {};
+    drawn = t;
     const answers = await Promise.allSettled(config.panels.map(async ({ id }) => {
       try {
-        const series = await api(`/api/metrics/${id}?range=${r}`);
-        if (r === range) results[id] = { series };
+        const series = await api(`/api/metrics/${id}?${t}`);
+        if (t === time) results[id] = { series };
       } catch (e) {
-        if (r === range && !results[id]?.series) results[id] = { error: e.message };
+        if (t === time && !results[id]?.series) results[id] = { error: e.message };
         throw e;
       }
     }));
@@ -78,11 +82,12 @@
     Load · {config.metricsProvider}
     <span class="segmented" role="group" aria-label="Time range">
       {#each RANGES as r}
-        <button class:on={r === range} aria-pressed={r === range} onclick={() => filterBy({ range: r === DEFAULT ? "" : r })}>{r}</button>
+        <button class:on={!zoom && r === range} aria-pressed={!zoom && r === range} onclick={() => filterBy({ range: r === DEFAULT ? "" : r, ...unzoomed })}>{r}</button>
       {/each}
     </span>
+    {#if zoom}<span class="muted small">{timeText}</span><button class="small" onclick={() => filterBy(unzoomed)}>Reset zoom</button>{/if}
   </h2>
-  <p class="muted small">Hover a chart to read values; click a line or legend entry to see that node or namespace in detail.</p>
+  <p class="muted small">Hover a chart to read values, drag over it to zoom every chart in, or click a line or legend entry to see that node or namespace in detail.</p>
   <div class="grid">
     {#each config.panels as p (p.id)}
       <div class="card chart">
@@ -91,16 +96,16 @@
         </h3>
         {#if !results[p.id]}<div class="muted small">loading…</div>
         {:else if results[p.id].error}<div class="err small">{results[p.id].error}</div>
-        {:else}<Chart series={results[p.id].series} unit={p.unit} onpick={(label) => show(p, label)} />{/if}
+        {:else}<Chart series={results[p.id].series} unit={p.unit} onpick={(label) => show(p, label)} onzoom={filterBy} />{/if}
       </div>
     {/each}
   </div>
 {/if}
 
-<Modal bind:open title={panel?.title ?? ""} subtitle="last {range} · {series.length} {target === 'node' ? 'nodes' : 'namespaces'}" size="lg">
+<Modal bind:open title={panel?.title ?? ""} subtitle="{timeText} · {series.length} {target === 'node' ? 'nodes' : 'namespaces'}" size="lg">
   {#if panel}
     <div class="chart">
-      <Chart {series} unit={panel.unit} limit={0} height={260} highlight={hovered ?? picked} onpick={pick} onhover={(l) => (hovered = l)} />
+      <Chart {series} unit={panel.unit} limit={0} height={260} highlight={hovered} only={picked} onzoom={filterBy} onpick={pick} onhover={(l) => (hovered = l)} />
     </div>
     <div class="table-wrap load-table">
       <table>
