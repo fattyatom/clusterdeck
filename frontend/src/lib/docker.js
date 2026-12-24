@@ -1,11 +1,5 @@
 import { shortRev } from "./format.js";
 
-export function stacksText(run) {
-  if (run.failedStacks.length) return `failed: ${run.failedStacks.join(", ")}`;
-  if (run.stacks.length > 1) return `${run.stacks.length} stacks`;
-  return run.stacks[0] ?? "–";
-}
-
 // STAY is chosen instead of a version when only the data goes back.
 export const STAY = "stay";
 

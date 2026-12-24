@@ -47,24 +47,6 @@ test("an app that runs fine but failed to deploy says so", async ({ page, world 
   await expect(row(page, fine.namespace)).not.toContainText("Last deployment failed");
 });
 
-test("runs show the newest pass and why one failed", async ({ page, world }) => {
-  const runs = await world.runs();
-  const failed = need(runs, (r) => r.failedStacks.length, "a failed doco-cd run");
-  await page.goto("/#docker");
-  await expect(row(page, runs[0].id)).toContainText(runs[0].state.text);
-  await expect(row(page, failed.id)).toContainText(failed.failedStacks[0]);
-  await expect(row(page, failed.id)).toContainText(failed.reason);
-});
-
-test("a run that stopped because doco-cd was updating itself is not a failure", async ({ page, world }) => {
-  const runs = await world.runs();
-  const update = need(runs, (r) => r.reason === "doco-cd was updating itself", "a doco-cd run stopped by its self-update");
-  await page.goto("/#docker");
-  await expect(row(page, update.id)).toContainText("doco-cd was updating itself");
-  await expect(row(page, update.id)).toContainText("skipped");
-  await expect(row(page, update.id)).not.toContainText("failed");
-});
-
 test("apps doco-cd refuses are a notice beside the cluster's apps", async ({ page, world }) => {
   const notice = "Docker: Apps: the doco-cd API key lacks a permission";
   const g = need(world.defaultEnv.groups, (g) => g.apps.every((a) => !a.stack), "an app of the cluster");
@@ -72,31 +54,6 @@ test("apps doco-cd refuses are a notice beside the cluster's apps", async ({ pag
   await page.goto("/#apps");
   await expect(page.locator(".callout.warn")).toHaveText(notice);
   await expect(page.locator(".app-tile", { hasText: g.key }).first()).toBeVisible();
-});
-
-test("runs doco-cd refuses are a notice, and no runs say so", async ({ page }) => {
-  const none = "doco-cd remembers no run.";
-  await page.route("**/api/docker", (route) => route.fulfill({ json: { runs: null, notices: ["Runs: refused"] } }));
-  await page.goto("/#docker");
-  await expect(page.locator(".callout.warn")).toHaveText("Runs: refused");
-  await expect(page.getByText(none)).toHaveCount(0);
-  await page.route("**/api/docker", (route) => route.fulfill({ json: { runs: [], notices: [] } }));
-  await page.reload();
-  await expect(page.getByText(none)).toBeVisible();
-});
-
-test("without doco-cd there is no Docker tab, and its address explains why", async ({ page, world }) => {
-  await page.route("**/api/config", (route) => route.fulfill({ json: { ...world.config, docker: false } }));
-  let asked = false;
-  await page.route("**/api/docker", (route) => {
-    asked = true;
-    return route.abort();
-  });
-  await page.goto("/#docker");
-  await expect(page.getByText("DOCO_CD_URL and DOCO_CD_API_KEY")).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Tasks" })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Docker" })).toHaveCount(0);
-  expect(asked).toBe(false);
 });
 
 // open shows the rollback dialog of an app, and the versions it must list.

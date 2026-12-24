@@ -60,10 +60,10 @@ test("Containers offers logs and no restart", async ({ page }) => {
   await expect(page.locator("main").getByRole("button", { name: ACTION_BUTTONS })).toHaveCount(0);
 });
 
-test("Docker's runs offer no action", async ({ page, world }) => {
-  const [run] = await world.runs();
-  await page.goto("/#docker");
-  await expect(page.getByRole("row", { name: run.id, exact: true })).toBeVisible();
+test("Activity offers no action", async ({ page, world }) => {
+  const { lines } = await world.activity();
+  await page.goto("/#activity");
+  await expect(page.getByRole("row", { name: lines[0].key, exact: true })).toBeVisible();
   await expect(page.locator("main button:not(th button)"), "only the columns that sort are buttons").toHaveCount(0);
 });
 

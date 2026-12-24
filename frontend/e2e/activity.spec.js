@@ -148,6 +148,51 @@ test("an app Argo CD reports as not healthy is a line although nothing was relea
   await expect(row.getByRole("link", { name: u.app, exact: true })).toBeVisible();
 });
 
+test("a deployment run that broke a Docker app is a line, and links to the app", async ({ page, world }) => {
+  const a = need(world.stacks, (a) => a.stack.failed, "a Docker app whose last deployment failed");
+  const { lines } = await world.activity();
+  const run = need(lines, (l) => l.group === a.group && l.env === a.env && l.detail === a.stack.failed.text, "the run that failed");
+  await page.goto("/#activity");
+  await expect(line(page, run.key)).toContainText("failed");
+  await expect(line(page, run.key)).toContainText(a.stack.failed.text);
+  await line(page, run.key).getByRole("link", { name: a.group, exact: true }).click();
+  await expect(page.getByRole("row", { name: a.namespace, exact: true })).toContainText("Last deployment failed");
+});
+
+test("a run that stopped because doco-cd was updating itself is not a failure", async ({ page, world }) => {
+  const { lines } = await world.activity();
+  const update = need(lines, (l) => l.detail === "doco-cd was updating itself", "a doco-cd run stopped by its self-update");
+  await page.goto("/#activity");
+  await expect(line(page, update.key)).toContainText("skipped");
+  await expect(line(page, update.key)).toContainText("doco-cd was updating itself");
+  await expect(line(page, update.key)).not.toContainText("failed");
+});
+
+test("the address Docker had opens Activity", async ({ page }) => {
+  await page.goto("/#docker");
+  await expect(page.getByRole("heading", { level: 2, name: "Activity" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Docker" })).toHaveCount(0);
+});
+
+test("with only doco-cd, its runs still show; with neither, the page says what to set", async ({ page, world }) => {
+  const { lines } = await world.activity();
+  const run = need(lines, (l) => l.change?.startsWith("deployment run"), "a doco-cd run");
+  let config = { ...world.config, releases: false };
+  await page.route("**/api/config", (route) => route.fulfill({ json: config }));
+  await page.goto("/#activity");
+  await expect(page.getByText("set RELEASES_ENV")).toBeVisible();
+  await expect(line(page, run.key)).toBeVisible();
+  config = { ...config, docker: false };
+  let asked = false;
+  await page.route("**/api/activity", (route) => {
+    asked = true;
+    return route.abort();
+  });
+  await page.reload();
+  await expect(page.getByText("set RELEASES_ENV")).toBeVisible();
+  expect(asked).toBe(false);
+});
+
 test("the In flight tab is gone", async ({ page }) => {
   await page.goto("/#activity");
   const nav = page.getByRole("navigation", { name: "Sections" });

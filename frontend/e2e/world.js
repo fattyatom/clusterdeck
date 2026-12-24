@@ -51,7 +51,6 @@ export async function loadWorld(request) {
     },
     // The Docker apps, each with the stack it is in.
     stacks: apps.filter((a) => a.stack),
-    runs: async () => (await get("/api/docker")).runs,
     releases: (applications) => get(`/api/releases?${new URLSearchParams(applications.map((a) => ["application", a]))}`),
     // Every release of the last day's applications, and those with a rollback on offer.
     async offers() {

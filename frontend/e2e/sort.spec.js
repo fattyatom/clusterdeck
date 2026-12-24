@@ -72,7 +72,6 @@ test("sorting by health puts trouble first", async ({ page, world }) => {
 for (const [name, address, title, sorted] of [
   ["Activity", "/#activity?sort-activity=-when", "Detail", "When"],
   ["Overview's warnings", "/#overview?sort-warnings=object", "Message", "Object"],
-  ["Docker's runs", "/#docker?sort-runs=status", "Trigger", "Status"],
 ]) {
   test(`${name} can be sorted`, async ({ page }) => {
     await page.goto(address);

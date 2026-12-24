@@ -12,7 +12,6 @@
   import Activity from "./views/Activity.svelte";
   import Containers from "./views/Containers.svelte";
   import Tasks from "./views/Tasks.svelte";
-  import Docker from "./views/Docker.svelte";
   import Load from "./views/Load.svelte";
 
   let config = $state(null);
@@ -32,7 +31,6 @@
     ["apps", "Apps"],
     ["containers", "Containers"],
     ["activity", "Activity"],
-    ...(config?.docker ? [["docker", "Docker"]] : []),
     ["tasks", "Tasks"],
     ["load", "Load"],
   ]);
@@ -67,7 +65,6 @@
     {:else if route.view === "app" || route.view === "releases"}{#key JSON.stringify(route)}<AppReleases {config} target={route} />{/key}
     {:else if route.view === "containers"}<Containers {config} />
     {:else if route.view === "activity"}<Activity {config} />
-    {:else if route.view === "docker"}<Docker {config} />
     {:else if route.view === "tasks"}<Tasks />
     {:else if route.view === "load"}<Load {config} />
     {/if}

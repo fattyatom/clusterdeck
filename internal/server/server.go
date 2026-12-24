@@ -121,7 +121,6 @@ func New(cluster Provider, provider metrics.Provider, opts Options) *Server {
 	s.mux.Handle("GET /api/metrics/{panel}", s.read(s.handleMetrics))
 	s.mux.Handle("GET /api/pods/{ns}/{pod}/logs", s.read(s.handleLogs))
 	s.mux.Handle("GET /api/rollouts/{ns}/{app}", s.read(s.handleRollouts))
-	s.mux.Handle("GET /api/docker", s.read(s.handleDocker))
 	s.mux.Handle("GET /api/docker/{stack}/versions", s.read(s.handleStackVersions))
 	s.mux.Handle("GET /api/docker/{stack}/backups", s.read(s.handleStackBackups))
 	s.mux.Handle("POST /api/docker/{stack}/rollback", s.action(s.handleStackRollback))
@@ -513,18 +512,6 @@ func (s *Server) handleSync(_ http.ResponseWriter, r *http.Request) (string, err
 	return s.cluster.SyncArgo(r.Context(), r.PathValue("ns"), r.PathValue("app"), userFrom(r))
 }
 
-func (s *Server) handleDocker(w http.ResponseWriter, r *http.Request) error {
-	if s.opts.Docker == nil {
-		return doco.ErrNotConfigured
-	}
-	rep, err := s.opts.Docker.Report(r.Context())
-	if err != nil {
-		return err
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"runs": rep.Runs, "notices": rep.Notices})
-	return nil
-}
-
 func (s *Server) handleStackVersions(w http.ResponseWriter, r *http.Request) error {
 	if s.opts.Stacks == nil {
 		return stack.ErrNotConfigured
@@ -605,12 +592,4 @@ func (s *Server) handleReleaseRollback(_ http.ResponseWriter, r *http.Request) (
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), rollbackTimeout)
 	defer cancel()
 	return s.opts.Releases.Rollback(ctx, r.PathValue("id"), body, userFrom(r))
-}
-
-func (s *Server) handleActivity(w http.ResponseWriter, r *http.Request) error {
-	if s.opts.Releases == nil {
-		return release.ErrNotConfigured
-	}
-	writeJSON(w, http.StatusOK, s.opts.Releases.Activity(r.Context()))
-	return nil
 }

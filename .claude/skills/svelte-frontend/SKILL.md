@@ -14,7 +14,7 @@ skill) and unit tests for the logic behind it (here).
   `#apps/<env>/<app>`, `#releases/<application>`, `#rollouts/<ns>/<app>`, `#overview`, …), the shared
   result and confirm dialogs.
 - `src/views/*.svelte`: one per tab (`Overview`, `Apps` with its env sidebar,
-  `Containers`, `Activity`, `Docker`, `Tasks`, `Load`), plus `AppPage` (one app of either platform: deploy or
+  `Containers`, `Activity`, `Tasks`, `Load`), plus `AppPage` (one app of either platform: deploy or
   roll back, containers, tasks) and `AppReleases` (releases, rollout history and rollback).
 - `src/components/*.svelte`:
   - shared by several pages: `Modal` (native `<dialog>`), `ActionDialog` (every
