@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strconv"
 	"time"
+
+	"github.com/fattyatom/clusterdeck/internal/platform"
 )
 
 // maxRuns covers everything doco-cd remembers: 50 runs for each of 4 triggers.
@@ -29,17 +31,18 @@ var (
 // failed before it reached a stack. Reason is this package's wording, not the
 // message.
 type Run struct {
-	ID           string     `json:"id"`
-	Trigger      string     `json:"trigger"`
-	Status       string     `json:"status"`
-	Repository   string     `json:"repository,omitempty"`
-	Ref          string     `json:"ref,omitempty"`
-	Stacks       []string   `json:"stacks"`
-	FailedStacks []string   `json:"failedStacks"`
-	Reason       string     `json:"reason,omitempty"`
-	CreatedAt    time.Time  `json:"createdAt"`
-	StartedAt    *time.Time `json:"startedAt,omitempty"`
-	FinishedAt   *time.Time `json:"finishedAt,omitempty"`
+	ID           string          `json:"id"`
+	Trigger      string          `json:"trigger"`
+	State        platform.Status `json:"state"`
+	Status       string          `json:"-"`
+	Repository   string          `json:"repository,omitempty"`
+	Ref          string          `json:"ref,omitempty"`
+	Stacks       []string        `json:"stacks"`
+	FailedStacks []string        `json:"failedStacks"`
+	Reason       string          `json:"reason,omitempty"`
+	CreatedAt    time.Time       `json:"createdAt"`
+	StartedAt    *time.Time      `json:"startedAt,omitempty"`
+	FinishedAt   *time.Time      `json:"finishedAt,omitempty"`
 }
 
 const (
@@ -50,17 +53,18 @@ const (
 )
 
 type Job struct {
-	Name          string     `json:"name"`
-	Stack         string     `json:"stack"`
-	Schedule      string     `json:"schedule,omitempty"`
-	ScheduleError string     `json:"scheduleError,omitempty"`
-	Mode          string     `json:"mode,omitempty"`
-	Enabled       bool       `json:"enabled"`
-	Result        string     `json:"result"`
-	ExitCode      *int       `json:"exitCode,omitempty"`
-	LastRunAt     *time.Time `json:"lastRunAt,omitempty"`
-	NextRunAt     *time.Time `json:"nextRunAt,omitempty"`
-	LastRun       *Run       `json:"lastRun,omitempty"`
+	Name          string          `json:"name"`
+	Stack         string          `json:"stack"`
+	Schedule      string          `json:"schedule,omitempty"`
+	ScheduleError string          `json:"scheduleError,omitempty"`
+	Mode          string          `json:"mode,omitempty"`
+	Enabled       bool            `json:"enabled"`
+	Status        platform.Status `json:"status"`
+	Result        string          `json:"-"`
+	ExitCode      *int            `json:"-"`
+	LastRunAt     *time.Time      `json:"lastRunAt,omitempty"`
+	NextRunAt     *time.Time      `json:"nextRunAt,omitempty"`
+	LastRun       *Run            `json:"lastRun,omitempty"`
 }
 
 type apiRun struct {
@@ -85,7 +89,7 @@ func (r apiRun) run() Run {
 		r.Status = "skipped"
 	}
 	out := Run{
-		ID: r.JobID, Trigger: r.Trigger, Status: r.Status, Repository: name(r.Repository), Ref: name(r.Revision),
+		ID: r.JobID, Trigger: r.Trigger, State: toned(r.Status), Status: r.Status, Repository: name(r.Repository), Ref: name(r.Revision),
 		Stacks: []string{}, FailedStacks: []string{}, Reason: reason(r.Status, r.Message),
 		CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
 	}
@@ -160,6 +164,7 @@ func (j apiJob) job() Job {
 		out.LastRun = &run
 	}
 	out.Result = jobResult(j.Status, out.ExitCode, out.LastRun)
+	out.Status = jobStatus(out.Result, out.ExitCode)
 	return out
 }
 

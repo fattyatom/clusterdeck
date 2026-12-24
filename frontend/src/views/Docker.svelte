@@ -1,7 +1,7 @@
 <script>
   import { api } from "../lib/api.js";
   import { fmtAgo, shortRev } from "../lib/format.js";
-  import { appRows, autoNote, jobText, scheduleText, serviceText, stacksText } from "../lib/docker.js";
+  import { appRows, autoNote, scheduleText, stacksText } from "../lib/docker.js";
   import Badge from "../components/Badge.svelte";
   import DataTable from "../components/DataTable.svelte";
   import StackRollbackDialog from "../components/StackRollbackDialog.svelte";
@@ -51,13 +51,13 @@
               {#if canRollBack(a.stack)}<button class="small" onclick={() => { rolling = a.stack; open = true; }}>Roll back…</button>{/if}
             </td>
             <td>
-              <Badge status={a.health} />
+              <Badge status={a.status} />
               {#if a.failedRun}<div class="small err">Last deployment failed {fmtAgo(a.failedRun.createdAt)}: {a.failedRun.reason}</div>{/if}
               {#if auto}<div class="small muted">{auto}</div>{/if}
             </td>
             <td class="mono">{shortRev(a.revision)}</td>
             <td class="nowrap muted">{a.deployedAt ? fmtAgo(a.deployedAt) : "–"}</td>
-            <td class="small">{#each a.services as s (s.container)}<div title={s.image}><span class="mono">{s.name}</span> <span class="muted">{serviceText(s)}</span></div>{/each}</td>
+            <td class="small">{#each a.services as s (s.container)}<div title={s.image}><span class="mono">{s.name}</span> <span class="muted">{s.status.text}</span></div>{/each}</td>
           </tr>
         {/each}
       </DataTable>
@@ -72,7 +72,7 @@
           <tr aria-label="{j.stack}/{j.name}">
             <td class="mono">{j.stack}/{j.name}</td>
             <td><span class="mono">{scheduleText(j)}</span>{#if j.scheduleError}<div class="small err">{j.scheduleError}</div>{/if}</td>
-            <td><Badge status={j.result} label={jobText(j)} /></td>
+            <td><Badge status={j.status} /></td>
             <td class="nowrap muted">{j.lastRunAt ? fmtAgo(j.lastRunAt) : "–"}</td>
             <td class="nowrap muted">{j.nextRunAt ? fmtAgo(j.nextRunAt) : "–"}</td>
           </tr>
@@ -85,7 +85,7 @@
       <DataTable head={["Status", "Trigger", "Stacks", "Reason", "When"]}>
         {#each report.runs as r (r.id)}
           <tr aria-label={r.id}>
-            <td><Badge status={r.status} /></td>
+            <td><Badge status={r.state} /></td>
             <td>{r.trigger}<div class="small muted">{r.repository} {r.ref}</div></td>
             <td>{stacksText(r)}</td>
             <td class="small">{r.reason}</td>

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/fattyatom/clusterdeck/internal/doco/fake"
+	"github.com/fattyatom/clusterdeck/internal/platform"
 )
 
 const (
@@ -79,14 +80,14 @@ func TestAppReadsARecordedPartialUpdate(t *testing.T) {
 	if a.DeployedAt == nil || a.DeployedAt.IsZero() {
 		t.Errorf("deployedAt = %v", a.DeployedAt)
 	}
-	if a.Health != Healthy {
+	if a.Health != Healthy || a.Status.Text != "healthy" {
 		t.Errorf("health = %q, want healthy: the one-shot exited 0 and the job container only waits", a.Health)
 	}
 	want := []Service{
-		{Name: "app", Container: "testing-web-app-1", Image: "fixture:1", Role: RoleService, State: "running", Health: "healthy"},
-		{Name: "cache", Container: "testing-web-cache-1", Image: "fixture:1", Role: RoleService, State: "running"},
-		{Name: "job", Container: "testing-web-job-1", Image: "fixture:1", Role: RoleJob, State: "created"},
-		{Name: "migrate", Container: "testing-web-migrate-1", Image: "fixture:1", Role: RoleOneShot, State: "exited"},
+		{Name: "app", Container: "testing-web-app-1", Image: "fixture:1", Role: RoleService, State: "running", Health: "healthy", Status: platform.Status{Text: "healthy", Tone: "good"}},
+		{Name: "cache", Container: "testing-web-cache-1", Image: "fixture:1", Role: RoleService, State: "running", Status: platform.Status{Text: "running", Tone: "good"}},
+		{Name: "job", Container: "testing-web-job-1", Image: "fixture:1", Role: RoleJob, State: "created", Status: platform.Status{Text: "created · job", Tone: "good"}},
+		{Name: "migrate", Container: "testing-web-migrate-1", Image: "fixture:1", Role: RoleOneShot, State: "exited", Status: platform.Status{Text: "exited 0 · one-shot", Tone: "good"}},
 	}
 	if !reflect.DeepEqual(a.Services, want) {
 		t.Errorf("services = %+v\nwant %+v", a.Services, want)
@@ -319,7 +320,7 @@ func TestRunsReadsTheRecordedHistory(t *testing.T) {
 	if failed.Reason != "service migrate did not complete: exit 1" || runs[1].Reason != "container testing-web/job exited with status 3" || runs[2].Reason != "" {
 		t.Errorf("reasons = %q, %q, %q", failed.Reason, runs[1].Reason, runs[2].Reason)
 	}
-	if failed.Status != "failed" || failed.Trigger != "poll" || failed.Ref != "refs/heads/main" || failed.Repository != "fixtures/main" || failed.FinishedAt == nil || failed.CreatedAt.IsZero() {
+	if failed.Status != "failed" || failed.State.Tone != "bad" || failed.Trigger != "poll" || failed.Ref != "refs/heads/main" || failed.Repository != "fixtures/main" || failed.FinishedAt == nil || failed.CreatedAt.IsZero() {
 		t.Errorf("run = %+v", failed)
 	}
 	if !reflect.DeepEqual(failed.Stacks, []string{"testing-web", "testing-worker"}) || !reflect.DeepEqual(failed.FailedStacks, []string{"testing-web"}) {
@@ -376,7 +377,7 @@ func TestJobsReadsTheRecordedJob(t *testing.T) {
 	if j.Name != "testing-web-job-1" || j.Stack != "testing-web" || j.Schedule != "@every 24h" || j.Mode != "one_off" || !j.Enabled || j.LastRunAt == nil || j.NextRunAt == nil {
 		t.Errorf("job = %+v", j)
 	}
-	if j.Result != JobFailed || j.ExitCode == nil || *j.ExitCode != 3 || j.LastRun == nil || j.LastRun.Trigger != "scheduled_job" {
+	if j.Result != JobFailed || j.Status.Text != "failed (exit 3)" || j.ExitCode == nil || *j.ExitCode != 3 || j.LastRun == nil || j.LastRun.Trigger != "scheduled_job" {
 		t.Errorf("result = %q, exit = %v, run = %+v", j.Result, j.ExitCode, j.LastRun)
 	}
 }

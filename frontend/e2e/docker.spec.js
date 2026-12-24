@@ -1,25 +1,24 @@
 import { test, expect, need, dialog } from "./fixtures.js";
-import { serviceText } from "../src/lib/docker.js";
 
 const row = (page, name) => page.getByRole("row", { name, exact: true });
 
 test("every Docker app shows its health, commit and services", async ({ page, world }) => {
   const { apps } = await world.docker();
-  for (const h of ["healthy", "progressing", "degraded"]) need(apps, (a) => a.health === h, `a ${h} Docker app`);
+  for (const h of ["healthy", "progressing", "degraded"]) need(apps, (a) => a.status.text === h, `a ${h} Docker app`);
   await page.goto("/#docker");
   for (const a of apps) {
     const r = row(page, a.stack);
     await expect(r).toContainText(a.app);
     await expect(r).toContainText(a.env);
     await expect(r).toContainText(a.revision.slice(0, 7));
-    await expect(r.getByText(a.health, { exact: true }).first()).toBeVisible();
-    for (const s of a.services) await expect(r).toContainText(`${s.name} ${serviceText(s)}`);
+    await expect(r.getByText(a.status.text, { exact: true }).first()).toBeVisible();
+    for (const s of a.services) await expect(r).toContainText(`${s.name} ${s.status.text}`);
   }
 });
 
 test("an app that runs fine but failed to deploy says so", async ({ page, world }) => {
   const { apps } = await world.docker();
-  const a = need(apps, (a) => a.failedRun && a.health === "healthy", "a healthy Docker app whose last deployment failed");
+  const a = need(apps, (a) => a.failedRun && a.status.text === "healthy", "a healthy Docker app whose last deployment failed");
   const fine = need(apps, (a) => !a.failedRun, "a Docker app whose last deployment worked");
   await page.goto("/#docker");
   await expect(row(page, a.stack)).toContainText("Last deployment failed");
@@ -29,11 +28,11 @@ test("an app that runs fine but failed to deploy says so", async ({ page, world 
 
 test("scheduled jobs show their result and what stops them", async ({ page, world }) => {
   const { jobs } = await world.docker();
-  const failed = need(jobs, (j) => j.result === "failed" && j.exitCode, "a failed Docker job");
+  const failed = need(jobs, (j) => j.status.text === "failed (exit 3)", "a Docker job that failed with exit code 3");
   const off = need(jobs, (j) => !j.enabled, "a Docker job that is off");
   const bad = need(jobs, (j) => j.scheduleError, "a Docker job with a rejected schedule");
   await page.goto("/#docker");
-  await expect(row(page, `${failed.stack}/${failed.name}`)).toContainText(`failed (exit ${failed.exitCode})`);
+  await expect(row(page, `${failed.stack}/${failed.name}`)).toContainText("failed (exit 3)");
   await expect(row(page, `${off.stack}/${off.name}`)).toContainText("(off)");
   await expect(row(page, `${bad.stack}/${bad.name}`)).toContainText(bad.scheduleError);
 });
@@ -42,7 +41,7 @@ test("runs show the newest pass and why one failed", async ({ page, world }) => 
   const { runs } = await world.docker();
   const failed = need(runs, (r) => r.failedStacks.length, "a failed doco-cd run");
   await page.goto("/#docker");
-  await expect(row(page, runs[0].id)).toContainText(runs[0].status);
+  await expect(row(page, runs[0].id)).toContainText(runs[0].state.text);
   await expect(row(page, failed.id)).toContainText(failed.failedStacks[0]);
   await expect(row(page, failed.id)).toContainText(failed.reason);
 });
