@@ -45,12 +45,12 @@ test("a chosen pod phase can be linked to, and back undoes it", async ({ page, w
 
 test("the time range of the graphs can be linked to, and one that does not exist is ignored", async ({ page }) => {
   const on = page.getByRole("group", { name: "Time range" }).locator("[aria-pressed=true]");
-  await page.goto("/#load?range=24h");
+  await page.goto("/#infra?range=24h");
   await expect(on).toHaveText("24h");
   await page.getByRole("button", { name: "1h", exact: true }).click();
-  await expect(page).toHaveURL(/#load\?range=1h$/);
+  await expect(page).toHaveURL(/#infra\?range=1h$/);
   await page.goBack();
   await expect(on).toHaveText("24h");
-  await page.goto("/#load?range=5y");
+  await page.goto("/#infra?range=5y");
   await expect(on).toHaveText("6h");
 });

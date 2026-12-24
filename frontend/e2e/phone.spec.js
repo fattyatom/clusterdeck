@@ -18,7 +18,7 @@ test("no view scrolls sideways", async ({ page, world }) => {
     ["#containers", "main table"],
     ["#activity", ".activity"],
     ["#tasks", "main table"],
-    ["#load", ".card.chart svg"],
+    ["#infra", ".card.chart svg"],
   ];
   for (const [hash, ready] of views) {
     await page.goto(`/${hash}`);

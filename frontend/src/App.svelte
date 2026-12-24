@@ -12,7 +12,7 @@
   import Activity from "./views/Activity.svelte";
   import Containers from "./views/Containers.svelte";
   import Tasks from "./views/Tasks.svelte";
-  import Load from "./views/Load.svelte";
+  import Infra from "./views/Infra.svelte";
 
   let config = $state(null);
   let error = $state("");
@@ -32,7 +32,7 @@
     ["containers", "Containers"],
     ["activity", "Activity"],
     ["tasks", "Tasks"],
-    ["load", "Load"],
+    ["infra", "Infra"],
   ]);
   const activeTab = $derived(["app", "releases"].includes(route.view) ? "apps" : route.view);
 </script>
@@ -66,7 +66,7 @@
     {:else if route.view === "containers"}<Containers {config} />
     {:else if route.view === "activity"}<Activity {config} />
     {:else if route.view === "tasks"}<Tasks />
-    {:else if route.view === "load"}<Load {config} />
+    {:else if route.view === "infra"}<Infra {config} />
     {/if}
   {/if}
 </main>

@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fmtBytes, fmtCores, fmtValue, fmtAgo, pct, bounds, linePath, parseRoute, rolloutsHref, releasesHref, appsHref, fmtAge, shortRev, autoRollbackText, linkify, matchesApp, parseQuery, withQuery, pointAt, seriesStats, panelTarget, shortTag } from "./format.js";
+import { containersHref, fmtBytes, fmtCores, fmtValue, fmtAgo, pct, bounds, linePath, parseRoute, rolloutsHref, releasesHref, appsHref, fmtAge, shortRev, autoRollbackText, linkify, matchesApp, parseQuery, withQuery, pointAt, seriesStats, panelTarget, shortTag } from "./format.js";
+
+test("containersHref keeps only the filters that are set, safe for an address", () => {
+  assert.equal(containersHref({ q: "node a&b", phase: "" }), "#containers?q=node+a%26b");
+});
 
 test("fmtBytes picks a binary unit", () => {
   assert.equal(fmtBytes(512), "512 B");
@@ -47,6 +51,8 @@ test("bounds and linePath scale points into the box", () => {
 
 test("parseRoute opens Activity and an application's releases", () => {
   assert.deepEqual(parseRoute("#activity"), { view: "activity" });
+  assert.deepEqual(parseRoute("#infra"), { view: "infra" });
+  assert.deepEqual(parseRoute("#load?range=24h"), { view: "infra" }, "the address the graphs had");
   assert.deepEqual(parseRoute("#docker"), { view: "activity" }, "the address of the runs of doco-cd");
   assert.deepEqual(parseRoute(releasesHref("shop testing")), { view: "releases", application: "shop testing" });
   assert.deepEqual(parseRoute("#releases"), { view: "overview" });

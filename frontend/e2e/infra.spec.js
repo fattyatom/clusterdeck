@@ -6,7 +6,7 @@ const DEFAULT_RANGE = "6h"; // the UI's default, not server data
 const card = (page, title) => page.locator(".card.chart", { has: page.getByRole("heading", { name: title }) });
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/#load");
+  await page.goto("/#infra");
 });
 
 test("every configured panel draws a chart", async ({ page, world }) => {
@@ -79,8 +79,6 @@ test("a legend entry opens its series, and picking it again clears it", async ({
   await expect(d).toContainText(`Showing ${s.label}`);
   await d.getByRole("row", { name: new RegExp(`^${esc(s.label)}\\b`) }).getByRole("button", { name: s.label }).click();
   await expect(d.getByText(`Showing ${s.label}`)).toHaveCount(0);
-  await d.getByRole("link", { name: "Node on Overview →" }).first().click();
-  await expect(page.getByRole("heading", { level: 2, name: "Cluster" })).toBeVisible();
 });
 
 test("a card draws six series and counts the rest, and Details lists them all", async ({ page, world }) => {
@@ -114,4 +112,49 @@ test("a slow answer for the old range does not replace the new one", async ({ pa
   await (await late).finished();
   await expect(card(page, p.title)).toContainText("new-range");
   await expect(card(page, p.title)).not.toContainText("old-range");
+});
+
+test("a node opens the pods it runs", async ({ page, world }) => {
+  const n = need(world.overview.nodes, (n) => n.podCount > 0 && n.podCount < world.containers.length, "a node with some of the pods");
+  await page.locator(".card", { has: page.getByRole("heading", { level: 3, name: new RegExp(`^${n.name}\\b`) }) }).getByRole("link", { name: `${n.podCount} pods` }).click();
+  await expect(page.getByRole("searchbox", { name: "Filter containers" })).toHaveValue(n.name);
+  await expect(page.locator("main tbody tr")).toHaveCount(world.containers.filter((c) => c.node === n.name).length);
+});
+
+test("every node has a card with its roles, version and readiness", async ({ page, world }) => {
+  need(world.overview.nodes, (n) => !n.ready, "an unready node");
+  for (const n of world.overview.nodes) {
+    const card = page.locator(".card", { has: page.getByRole("heading", { level: 3, name: new RegExp(`^${n.name}\\b`) }) });
+    await expect(card).toContainText(`${n.roles.join(", ") || "worker"} · ${n.version} · ${n.podCount} pods`);
+  }
+});
+
+test("a node's cordon, pressure and usage are shown", async ({ page, world }) => {
+  const [n] = world.overview.nodes;
+  const node = (name, x) => ({ ...n, name, ready: true, status: { text: "Ready", tone: "good" }, pressure: [], cpuAllocatableMilli: 1000, memAllocatableBytes: 1000, cpuUsageMilli: 100, memUsageBytes: 100, ...x });
+  const nodes = [node("node-calm", {}), node("node-cordoned", { status: { text: "cordoned", tone: "warn" }, pressure: ["DiskPressure"] }), node("node-full", { cpuUsageMilli: 950, memUsageBytes: 800 })];
+  await page.route("**/api/overview", (route) => route.fulfill({ json: { ...world.overview, nodes } }));
+  await page.reload();
+  const card = (name) => page.locator(".card", { has: page.getByRole("heading", { level: 3, name: new RegExp(`^${name}`) }) });
+  await expect(card("node-calm").locator("h3")).toContainText("Ready");
+  await expect(card("node-cordoned").locator("h3")).toContainText("cordoned");
+  await expect(card("node-cordoned")).toContainText("DiskPressure");
+  await expect(card("node-full").getByRole("meter").first()).toHaveAttribute("aria-valuenow", "95");
+  await expect(card("node-full").locator(".crit")).toHaveCount(1);
+  await expect(card("node-full").locator(".hot")).toHaveCount(1);
+  await expect(card("node-calm").locator(".crit, .hot")).toHaveCount(0);
+});
+
+test("a node in a graph's details opens the containers it runs", async ({ page, world }) => {
+  const p = need(world.config.panels, (p) => panelTarget(p.id) === "node", "a graph by node");
+  const [{ label }] = await world.get(`/api/metrics/${p.id}?range=${DEFAULT_RANGE}`);
+  await card(page, p.title).getByRole("button", { name: "Details" }).click();
+  await dialog(page, p.title).getByRole("row", { name: new RegExp(`^${esc(label)}`) }).getByRole("link", { name: "Containers →" }).click();
+  await expect(page.getByRole("searchbox", { name: "Filter containers" })).toHaveValue(label);
+});
+
+test("the old address of the graphs still opens them, with its range", async ({ page }) => {
+  await page.goto("/#load?range=24h");
+  await expect(page.getByRole("link", { name: "Infra", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("group", { name: "Time range" }).getByRole("button", { name: "24h" })).toHaveAttribute("aria-pressed", "true");
 });

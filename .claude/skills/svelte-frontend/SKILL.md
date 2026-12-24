@@ -14,7 +14,7 @@ skill) and unit tests for the logic behind it (here).
   `#apps/<env>/<app>`, `#releases/<application>`, `#rollouts/<ns>/<app>`, `#overview`, …), the shared
   result and confirm dialogs.
 - `src/views/*.svelte`: one per tab (`Overview`, `Apps` with its env sidebar,
-  `Containers`, `Activity`, `Tasks`, `Load`), plus `AppPage` (one app of either platform: deploy or
+  `Containers`, `Activity`, `Tasks`, `Infra`), plus `AppPage` (one app of either platform: deploy or
   roll back, containers, tasks) and `AppReleases` (releases, rollout history and rollback).
 - `src/components/*.svelte`:
   - shared by several pages: `Modal` (native `<dialog>`), `ActionDialog` (every
@@ -22,7 +22,7 @@ skill) and unit tests for the logic behind it (here).
     of something that belongs to an app, with its status card), `Badge`, `Output` (an action's
     answer, with links), `RestoreDialog`, `RollbackDialog` (every app, of either platform: the server
     sends the versions, the data to choose from and the warnings)
-  - for one page: `Chart` (Load), `UsageBar` (Overview), `LogViewer` (ContainerTable),
+  - for one page: `Load` with its `Chart`, and `UsageBar` (Infra), `LogViewer` (ContainerTable),
     `Releases` and `Rollout` (AppReleases)
 - `src/lib/*.js`: all logic, each with a `*.test.js` beside it.
   - `api.js`: `api(path)` and `post(path, body)`. They always send

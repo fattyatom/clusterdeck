@@ -104,7 +104,7 @@ test("a graph that cannot refresh keeps its lines", async ({ page, world, allowA
   const p = need(world.config.panels, () => true, "a metrics panel");
   const card = page.locator(".card.chart", { has: page.getByRole("heading", { name: p.title }) });
   await page.clock.install();
-  await page.goto("/#load");
+  await page.goto("/#infra");
   await expect(card.locator("svg path").first()).toBeVisible();
   await expect(fresh(page)).toHaveText(/^updated/);
   await page.route("**/api/metrics/**", refuse);
