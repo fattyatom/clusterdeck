@@ -52,7 +52,7 @@ async function askRollback(page, world) {
   await opener.click();
   const d = dialog(page, "Roll back");
   await d.getByRole("textbox").fill(plan.confirm);
-  return { held, d, go: "Roll back", working: "Rolling back…", opener };
+  return { held, d, go: "Roll back", working: "Working…", opener };
 }
 
 for (const [name, ask] of [["a confirmation", askRunNow], ["a form", askRestore], ["a release rollback", askRollback]]) {
@@ -136,7 +136,7 @@ test("a release rollback with long image names fits its dialog", async ({ page, 
   const { offered } = await world.offers();
   const { r } = need(offered, ({ offer }) => offer.kind === "rollback" && world.allowed(offer.namespace), "a rollback");
   const plan = await world.get(`/api/releases/${r.id}/rollback`);
-  await page.route(`**/api/releases/${r.id}/rollback`, (route) => route.fulfill({ json: { ...plan, to: { ...plan.to, images: [LONG] }, confirm: LONG } }));
+  await page.route(`**/api/releases/${r.id}/rollback`, (route) => route.fulfill({ json: { ...plan, versions: plan.versions.map((v) => ({ ...v, images: [LONG] })), confirm: LONG } }));
   await page.goto(`/#releases/${r.application}`);
   await page.getByRole("listitem", { name: r.id, exact: true }).getByRole("button", { name: /^Roll back to / }).click();
   const d = dialog(page, "Roll back");

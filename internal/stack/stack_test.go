@@ -12,6 +12,7 @@ import (
 	"github.com/fattyatom/clusterdeck/internal/doco"
 	"github.com/fattyatom/clusterdeck/internal/gitops"
 	"github.com/fattyatom/clusterdeck/internal/kube"
+	"github.com/fattyatom/clusterdeck/internal/platform"
 	"github.com/fattyatom/clusterdeck/internal/rollback"
 )
 
@@ -28,6 +29,7 @@ var (
 type fakeGit struct {
 	reads    int
 	deployed string
+	versions []gitops.StackVersion
 	wrote    []gitops.StackRequest
 	pr       gitops.PullRequest
 	err      error
@@ -48,6 +50,9 @@ func (f *fakeGit) StackNames(ctx context.Context, s gitops.Stacks) ([]string, er
 
 func (f *fakeGit) StackVersions(_ context.Context, _ gitops.Stacks, name, deployed string) ([]gitops.StackVersion, error) {
 	f.deployed = deployed
+	if f.versions != nil {
+		return f.versions, f.err
+	}
 	return []gitops.StackVersion{{Revision: "3333333", Title: name}}, f.err
 }
 
@@ -59,13 +64,19 @@ func (f *fakeGit) RollBackStack(_ context.Context, req gitops.StackRequest) (*gi
 	return &f.pr, f.writeErr
 }
 
-type fakeDocker struct{ err error }
+type fakeDocker struct {
+	err     error
+	backups []doco.Backup
+}
 
 var taken = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 
 const backup = "2026-01-02T03:04:05Z/2026-01-02T03:05:00Z"
 
 func (f fakeDocker) Backups(context.Context, string) ([]doco.Backup, error) {
+	if f.backups != nil {
+		return f.backups, f.err
+	}
 	return []doco.Backup{{Start: taken, End: taken.Add(55 * time.Second)}}, f.err
 }
 
@@ -80,7 +91,9 @@ func newRollbacks() (*Rollbacks, *fakeGit) {
 	return &Rollbacks{From: from, Reader: git, Writer: git, Docker: fakeDocker{}}, git
 }
 
-func ask() Request { return Request{From: "3333333", To: "1111111", Confirm: "testing-shop"} }
+func ask() platform.RollbackRequest {
+	return platform.RollbackRequest{From: "3333333", To: "1111111", Confirm: "testing-shop"}
+}
 
 func TestNamesAreReadOnceAMinute(t *testing.T) {
 	r, git := newRollbacks()
@@ -150,27 +163,15 @@ func TestOnlyTheListedStacksAreOffered(t *testing.T) {
 	if names, err := r.Names(ctx); err != nil || len(names) != 0 {
 		t.Errorf("%v, %v, want nothing", names, err)
 	}
-	_, versions := r.Versions(ctx, "testing-shop")
-	_, backups := r.Backups(ctx, "testing-shop")
+	_, plan := r.Plan(ctx, "testing-shop")
 	_, rollback := r.RollBack(ctx, "testing-shop", ask(), "me")
-	for asked, err := range map[string]error{"versions": versions, "backups": backups, "a rollback": rollback} {
+	for asked, err := range map[string]error{"the plan": plan, "a rollback": rollback} {
 		if !errors.Is(err, kube.ErrInvalid) || !strings.Contains(err.Error(), "testing-shop") {
 			t.Errorf("%s of a stack that is not listed: %v", asked, err)
 		}
 	}
 	if len(git.wrote) != 0 {
 		t.Errorf("wrote %+v", git.wrote)
-	}
-}
-
-func TestVersionsKnowWhatRuns(t *testing.T) {
-	r, git := newRollbacks()
-	if v, err := r.Versions(ctx, "testing-shop"); err != nil || len(v) != 1 || git.deployed != "2222222" {
-		t.Fatalf("%+v, %v, deployed %q", v, err, git.deployed)
-	}
-	r.Docker = fakeDocker{err: errors.New("down")}
-	if v, err := r.Versions(ctx, "testing-shop"); err != nil || len(v) != 1 || git.deployed != "" {
-		t.Fatalf("without doco-cd: %+v, %v, deployed %q", v, err, git.deployed)
 	}
 }
 
@@ -187,13 +188,10 @@ func TestARollbackIsConfirmedAndAsksForWhatWasSeen(t *testing.T) {
 
 func TestTheDataGoesBackToABackupOfTheList(t *testing.T) {
 	r, git := newRollbacks()
-	if list, err := r.Backups(ctx, "testing-shop"); err != nil || len(list) != 1 || list[0] != (Backup{ID: backup, At: taken}) {
-		t.Fatalf("%+v, %v", list, err)
-	}
 	for _, to := range []string{"1111111", ""} {
 		git.wrote = nil
 		req := ask()
-		req.To, req.Backup = to, backup
+		req.To, req.Data = to, backup
 		if said, err := r.RollBack(ctx, "testing-shop", req, "me"); err != nil || strings.Contains(said, "within a day") {
 			t.Fatalf("to %q: %q, %v", to, said, err)
 		}
@@ -203,7 +201,7 @@ func TestTheDataGoesBackToABackupOfTheList(t *testing.T) {
 	}
 	git.pr.Unmerged = "a review is required"
 	req := ask()
-	req.Backup = backup
+	req.Data = backup
 	if said, err := r.RollBack(ctx, "testing-shop", req, "me"); err != nil || !strings.Contains(said, "within a day") {
 		t.Errorf("left open: %q, %v, want it to say how long the request counts", said, err)
 	}
@@ -213,7 +211,7 @@ func TestTheDataFromBeforeAnUpdateNeedsNoList(t *testing.T) {
 	r, git := newRollbacks()
 	r.Docker = fakeDocker{err: errors.New("down")}
 	req := ask()
-	req.Backup = gitops.BeforeUpdate
+	req.Data = gitops.BeforeUpdate
 	if _, err := r.RollBack(ctx, "testing-shop", req, "me"); err != nil || len(git.wrote) != 1 || git.wrote[0].Backup != gitops.BeforeUpdate {
 		t.Fatalf("%v, wrote %+v", err, git.wrote)
 	}
@@ -222,7 +220,7 @@ func TestTheDataFromBeforeAnUpdateNeedsNoList(t *testing.T) {
 func TestDataRollbacksThatAreRefused(t *testing.T) {
 	r, git := newRollbacks()
 	req := ask()
-	req.Backup = "2026-01-01T03:04:05Z/2026-01-01T03:05:00Z"
+	req.Data = "2026-01-01T03:04:05Z/2026-01-01T03:05:00Z"
 	if _, err := r.RollBack(ctx, "testing-shop", req, "me"); !errors.Is(err, kube.ErrInvalid) || !strings.Contains(err.Error(), "look again") || len(git.wrote) != 0 {
 		t.Errorf("a backup not on the list: %v, wrote %v", err, git.wrote)
 	}
@@ -231,11 +229,8 @@ func TestDataRollbacksThatAreRefused(t *testing.T) {
 	if _, err := r.RollBack(ctx, "testing-shop", req, "me"); !errors.Is(err, kube.ErrInvalid) || len(git.wrote) != 0 {
 		t.Errorf("nothing chosen: %v, wrote %v", err, git.wrote)
 	}
-	if _, err := r.Backups(ctx, "production-shop"); !errors.Is(err, kube.ErrInvalid) {
-		t.Errorf("backups of an app not on the list: %v", err)
-	}
 	r.Docker = fakeDocker{err: errors.New("down")}
-	req.Backup = backup
+	req.Data = backup
 	if _, err := r.RollBack(ctx, "testing-shop", req, "me"); err == nil || errors.Is(err, kube.ErrInvalid) || len(git.wrote) != 0 {
 		t.Errorf("doco-cd down: %v, wrote %v", err, git.wrote)
 	}
@@ -277,7 +272,7 @@ func TestRollbacksThatAreRefused(t *testing.T) {
 		}
 	}
 	r, _ := newRollbacks()
-	if _, err := r.Versions(ctx, "production-shop"); !errors.Is(err, kube.ErrInvalid) {
+	if _, err := r.Plan(ctx, "production-shop"); !errors.Is(err, kube.ErrInvalid) {
 		t.Errorf("versions of an app not on the list: %v", err)
 	}
 }

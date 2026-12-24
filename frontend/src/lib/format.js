@@ -194,17 +194,6 @@ export function panelTarget(panelId) {
   return String(panelId ?? "").split("_")[0];
 }
 
-export function fmtDuration(seconds) {
-  if (seconds == null || !Number.isFinite(seconds)) return "–";
-  const s = Math.max(0, Math.round(seconds));
-  if (s === 0) return "done";
-  if (s < 60) return `${s}s`;
-  if (s < 3600) return `${Math.floor(s / 60)}m`;
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  return m ? `${h}h ${m}m` : `${h}h`;
-}
-
 const DIGEST = /sha256:([0-9a-f]{7})[0-9a-f]{5,}/gi;
 
 export function shortTag(text) {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/fattyatom/clusterdeck/internal/gitops"
 	"github.com/fattyatom/clusterdeck/internal/kube"
+	"github.com/fattyatom/clusterdeck/internal/platform"
 	"github.com/fattyatom/clusterdeck/internal/verify"
 )
 
@@ -27,29 +28,29 @@ type Git interface {
 
 // Plan is what a rollback of a release would do, for a person to confirm.
 type Plan struct {
-	Release  string       `json:"release"`
-	Kind     string       `json:"kind"`
-	App      string       `json:"app"`
-	Env      string       `json:"env"`
-	To       Target       `json:"to"`
-	Snapshot *Snapshot    `json:"snapshot,omitempty"`
-	NoData   string       `json:"noData,omitempty"`
-	WithData bool         `json:"withData"`
-	Confirm  string       `json:"confirm"`
-	Checked  verify.State `json:"checked,omitempty"`
+	Release  string
+	Kind     string
+	App      string
+	Env      string
+	To       Target
+	Snapshot *Snapshot
+	NoData   string
+	WithData bool
+	Confirm  string
+	Checked  verify.State
 
 	from string
 }
 
 type Target struct {
-	ID       string   `json:"id"`
-	Revision string   `json:"revision"`
-	Images   []string `json:"images,omitempty"`
+	ID       string
+	Revision string
+	Images   []string
 }
 
 type Snapshot struct {
-	File    string    `json:"file"`
-	TakenAt time.Time `json:"takenAt"`
+	File    string
+	TakenAt time.Time
 }
 
 // Offer is what the Releases page may offer for a release.
@@ -59,15 +60,6 @@ type Offer struct {
 	Namespace string `json:"namespace"`
 	// CanAct says that the user asking may act on it. The server sets it for each request.
 	CanAct bool `json:"canAct"`
-}
-
-// RollbackRequest repeats what the person saw, so a plan that has changed
-// since is refused instead of carried out.
-type RollbackRequest struct {
-	To       string `json:"to"`
-	Data     bool   `json:"data"`
-	Snapshot string `json:"snapshot"`
-	Confirm  string `json:"confirm"`
 }
 
 func refuse(format string, args ...any) error {
@@ -239,8 +231,36 @@ func (r *Recorder) Plan(id string) (Plan, error) {
 	return p, err
 }
 
+// Ask turns a plan into what the rollback dialog shows.
+func (p Plan) Ask() platform.RollbackPlan {
+	v := platform.Version{
+		ID: p.To.ID, Name: revisionLabel(p.To.Revision), Images: p.To.Images, Chosen: true,
+		Merge: "clusterdeck opens a pull request in git and merges it right away. Argo CD then applies it.",
+	}
+	out := platform.RollbackPlan{Title: "Roll back", Confirm: p.Confirm}
+	restore := p.Kind == PlanRestore
+	if restore {
+		out.Title = "Restore data"
+		v.Name, v.Title, v.Images = "Stay on "+v.Name, "and only bring back the data", nil
+	} else {
+		v.Data = append(v.Data, platform.KeepData(!p.WithData))
+		if p.Checked != verify.Good {
+			v.Warning = "The health checks never confirmed that " + v.Name + " ran well."
+		}
+	}
+	if p.Snapshot != nil {
+		d := platform.OldData(p.Snapshot.File, "From before this release", p.Snapshot.TakenAt, restore)
+		d.Chosen = p.WithData
+		v.Data = append(v.Data, d)
+	} else {
+		v.DataNote = "Its data can't go back: " + p.NoData + "."
+	}
+	out.Versions = []platform.Version{v}
+	return out
+}
+
 // Rollback opens the pull request of a plan a person confirmed, and merges it.
-func (r *Recorder) Rollback(ctx context.Context, id string, req RollbackRequest, user string) (string, error) {
+func (r *Recorder) Rollback(ctx context.Context, id string, req platform.RollbackRequest, user string) (string, error) {
 	if user == "" {
 		return "", fmt.Errorf("%w: a rollback needs a person to ask for it", kube.ErrForbidden)
 	}
@@ -256,12 +276,12 @@ func (r *Recorder) Rollback(ctx context.Context, id string, req RollbackRequest,
 	switch {
 	case req.Confirm != p.Confirm:
 		return "", refuse("type %s to confirm", p.Confirm)
-	case req.To != p.To.ID, req.Data && (p.Snapshot == nil || p.Snapshot.File != req.Snapshot):
+	case req.To != p.To.ID, req.Data != "" && (p.Snapshot == nil || p.Snapshot.File != req.Data):
 		return "", refuse("the releases changed since you opened this; look again")
-	case p.Kind == PlanRestore && !req.Data:
+	case p.Kind == PlanRestore && req.Data == "":
 		return "", refuse("there is only data to restore")
 	}
-	return r.carryOut(ctx, p, list[len(list)-1], a, req.Data, user, "")
+	return r.carryOut(ctx, p, list[len(list)-1], a, req.Data != "", user, "")
 }
 
 // carryOut opens the pull request of a plan and merges it. Only an automatic

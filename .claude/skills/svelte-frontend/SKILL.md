@@ -20,9 +20,10 @@ skill) and unit tests for the logic behind it (here).
   - shared by several pages: `Modal` (native `<dialog>`), `ActionDialog` (every
     dialog that changes something), `DataTable`, `TaskTable`, `ContainerTable`, `FilterBar`, `ItemLink` (the name
     of something that belongs to an app, with its status card), `Badge`, `Output` (an action's
-    answer, with links), `RestoreDialog`
+    answer, with links), `RestoreDialog`, `RollbackDialog` (every app, of either platform: the server
+    sends the versions, the data to choose from and the warnings)
   - for one page: `Chart` (Load), `UsageBar` (Overview), `LogViewer` (ContainerTable),
-    `Releases`, `Rollout` and `RollbackDialog` (AppReleases), `StackRollbackDialog` (AppPage)
+    `Releases` and `Rollout` (AppReleases)
 - `src/lib/*.js`: all logic, each with a `*.test.js` beside it.
   - `api.js`: `api(path)` and `post(path, body)`. They always send
     `X-Requested-With: clusterdeck`, throw on errors, and send the user to login on 401.
@@ -38,7 +39,7 @@ skill) and unit tests for the logic behind it (here).
   - `catalog.js`: finds and filters the environments and app pages the server sends.
     Gate every action button on the item's `canAct`, not on `config.actionsEnabled` alone.
   - `format.js`: units, times, the router and its `*Href` helpers.
-  - `releases.js`, `activity.js`, `logs.js`, `docker.js`: the decisions of one area each.
+  - `releases.js`, `activity.js`, `logs.js`: the decisions of one area each.
   - `action.js`: turns an action's result or error into what the dialog shows.
 
 ## Where new code goes

@@ -21,12 +21,10 @@ import (
 	"time"
 
 	"github.com/fattyatom/clusterdeck/internal/doco"
-	"github.com/fattyatom/clusterdeck/internal/gitops"
 	"github.com/fattyatom/clusterdeck/internal/kube"
 	"github.com/fattyatom/clusterdeck/internal/metrics"
 	"github.com/fattyatom/clusterdeck/internal/platform"
 	"github.com/fattyatom/clusterdeck/internal/release"
-	"github.com/fattyatom/clusterdeck/internal/stack"
 )
 
 type fakeCluster struct {
@@ -569,9 +567,9 @@ type fakeReleases struct {
 }
 
 func (f *fakeReleases) Plan(id string) (release.Plan, error) {
-	return release.Plan{Release: id, Confirm: "testing/shop"}, f.err
+	return release.Plan{Release: id, Confirm: "testing/shop", To: release.Target{ID: "testing-shop-0000001"}}, f.err
 }
-func (f *fakeReleases) Rollback(ctx context.Context, id string, req release.RollbackRequest, user string) (string, error) {
+func (f *fakeReleases) Rollback(ctx context.Context, id string, req platform.RollbackRequest, user string) (string, error) {
 	if f.during != nil {
 		f.during(ctx)
 	}
@@ -615,10 +613,10 @@ func TestReleasesEndpoints(t *testing.T) {
 }
 
 func TestReleaseRollback(t *testing.T) {
-	const path, body = "/api/releases/testing-shop-abc1234/rollback", `{"to":"testing-shop-0000001","data":true,"snapshot":"/backups/a.gz","confirm":"testing/shop"}`
+	const path, body = "/api/releases/testing-shop-abc1234/rollback", `{"to":"testing-shop-0000001","data":"/backups/a.gz","confirm":"testing/shop"}`
 	fr := &fakeReleases{}
 	s, _, _, logs := newServer(Options{Releases: fr, AuthHeader: "X-Forwarded-Email", ActionsEnabled: true})
-	if rec := do(s, "GET", path, "", authed); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"release":"testing-shop-abc1234"`) {
+	if rec := do(s, "GET", path, "", authed); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"versions":[{"id":"testing-shop-0000001"`) {
 		t.Fatalf("plan: %d %s", rec.Code, rec.Body)
 	}
 	if rec := do(s, "GET", path, "", nil); rec.Code != http.StatusUnauthorized {
@@ -631,7 +629,7 @@ func TestReleaseRollback(t *testing.T) {
 		t.Fatalf("bad body: %d, rolled back %q", rec.Code, fr.rolled)
 	}
 	rec := do(s, "POST", path, body, authed)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Merged pull request #9") || fr.rolled != "testing-shop-abc1234 {To:testing-shop-0000001 Data:true Snapshot:/backups/a.gz Confirm:testing/shop} by me@example.com" {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Merged pull request #9") || fr.rolled != "testing-shop-abc1234 {From: To:testing-shop-0000001 Data:/backups/a.gz Confirm:testing/shop} by me@example.com" {
 		t.Fatalf("rollback: %d %s, %q", rec.Code, rec.Body, fr.rolled)
 	}
 	if !strings.Contains(logs.String(), path) || !strings.Contains(logs.String(), "me@example.com") {
@@ -735,13 +733,10 @@ type fakeStacks struct {
 }
 
 func (f *fakeStacks) Names(context.Context) ([]string, error) { return []string{"testing-web"}, f.err }
-func (f *fakeStacks) Versions(_ context.Context, name string) ([]gitops.StackVersion, error) {
-	return []gitops.StackVersion{{Revision: "abc1234", Title: name}}, f.err
+func (f *fakeStacks) Plan(_ context.Context, name string) (platform.RollbackPlan, error) {
+	return platform.RollbackPlan{From: "abc1234", Confirm: name}, f.err
 }
-func (f *fakeStacks) Backups(_ context.Context, name string) ([]stack.Backup, error) {
-	return []stack.Backup{{ID: "backup-of-" + name}}, f.err
-}
-func (f *fakeStacks) RollBack(ctx context.Context, name string, req stack.Request, user string) (string, error) {
+func (f *fakeStacks) RollBack(ctx context.Context, name string, req platform.RollbackRequest, user string) (string, error) {
 	if f.during != nil {
 		f.during(ctx)
 	}
@@ -753,23 +748,19 @@ func (f *fakeStacks) RollBack(ctx context.Context, name string, req stack.Reques
 }
 
 func TestStackRollback(t *testing.T) {
-	const versions, backups, path = "/api/docker/testing-web/versions", "/api/docker/testing-web/backups", "/api/docker/testing-web/rollback"
-	const body = `{"from":"abc1234","to":"def5678","backup":"b1","confirm":"testing-web"}`
+	const path = "/api/docker/testing-web/rollback"
+	const body = `{"from":"abc1234","to":"def5678","data":"b1","confirm":"testing-web"}`
 	fs := &fakeStacks{}
 	s, _, _, logs := newServer(Options{Stacks: fs, AuthHeader: "X-Forwarded-Email", ActionsEnabled: true, ViewOnlyUsers: []string{"look@example.com"}})
-	if rec := do(s, "GET", versions, "", authed); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"revision":"abc1234"`) {
-		t.Fatalf("versions: %d %s", rec.Code, rec.Body)
-	}
-	if rec := do(s, "GET", backups, "", authed); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"id":"backup-of-testing-web"`) {
-		t.Fatalf("backups: %d %s", rec.Code, rec.Body)
+	if rec := do(s, "GET", path, "", authed); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"from":"abc1234","confirm":"testing-web"`) {
+		t.Fatalf("plan: %d %s", rec.Code, rec.Body)
 	}
 	for name, tc := range map[string]struct {
 		method, path, body string
 		headers            map[string]string
 		want               int
 	}{
-		"versions without identity": {"GET", versions, "", nil, http.StatusUnauthorized},
-		"backups without identity":  {"GET", backups, "", nil, http.StatusUnauthorized},
+		"the plan without identity": {"GET", path, "", nil, http.StatusUnauthorized},
 		"without identity":          {"POST", path, body, nil, http.StatusUnauthorized},
 		"without the action header": {"POST", path, body, map[string]string{"X-Forwarded-Email": "me@example.com"}, http.StatusForbidden},
 		"a view-only user":          {"POST", path, body, map[string]string{"X-Forwarded-Email": "look@example.com", "X-Requested-With": "clusterdeck"}, http.StatusForbidden},
@@ -785,16 +776,16 @@ func TestStackRollback(t *testing.T) {
 		}
 	}
 	rec := do(s, "POST", path, body, authed)
-	if rec.Code != http.StatusOK || fs.rolled != "testing-web {From:abc1234 To:def5678 Backup:b1 Confirm:testing-web} by me@example.com" {
+	if rec.Code != http.StatusOK || fs.rolled != "testing-web {From:abc1234 To:def5678 Data:b1 Confirm:testing-web} by me@example.com" {
 		t.Fatalf("rollback: %d %s, %q", rec.Code, rec.Body, fs.rolled)
 	}
 	if !strings.Contains(logs.String(), path) || !strings.Contains(logs.String(), "me@example.com") {
 		t.Fatalf("a rollback must be audited: %s", logs)
 	}
 	fs.err = kube.ErrInvalid
-	for at, method := range map[string]string{versions: "GET", backups: "GET", path: "POST"} {
-		if rec := do(s, method, at, body, authed); rec.Code != http.StatusBadRequest {
-			t.Errorf("%s refused: %d", at, rec.Code)
+	for _, method := range []string{"GET", "POST"} {
+		if rec := do(s, method, path, body, authed); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s refused: %d", method, rec.Code)
 		}
 	}
 
@@ -804,9 +795,9 @@ func TestStackRollback(t *testing.T) {
 		t.Errorf("read-only: %d, rolled back %q", rec.Code, ro.rolled)
 	}
 	s, _, _, _ = newServer(Options{AuthHeader: "X-Forwarded-Email", ActionsEnabled: true})
-	for at, method := range map[string]string{versions: "GET", backups: "GET", path: "POST"} {
-		if rec := do(s, method, at, body, authed); rec.Code != http.StatusNotImplemented {
-			t.Errorf("%s not configured: %d", at, rec.Code)
+	for _, method := range []string{"GET", "POST"} {
+		if rec := do(s, method, path, body, authed); rec.Code != http.StatusNotImplemented {
+			t.Errorf("%s not configured: %d", method, rec.Code)
 		}
 	}
 }

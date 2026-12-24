@@ -8,7 +8,7 @@
   import DataTable from "../components/DataTable.svelte";
   import TaskTable from "../components/TaskTable.svelte";
   import RestoreDialog from "../components/RestoreDialog.svelte";
-  import StackRollbackDialog from "../components/StackRollbackDialog.svelte";
+  import RollbackDialog from "../components/RollbackDialog.svelte";
 
   let { config, env, group, twins = [], reload } = $props();
 
@@ -193,4 +193,4 @@
 </section>
 
 <RestoreDialog bind:open={restoreOpen} template={restoreTemplate} />
-{#if rolling}<StackRollbackDialog bind:open={rollbackOpen} stack={rolling} done={reload} />{/if}
+<RollbackDialog bind:open={rollbackOpen} path="/api/docker/{encodeURIComponent(rolling)}/rollback" subject={rolling} done={reload} />
