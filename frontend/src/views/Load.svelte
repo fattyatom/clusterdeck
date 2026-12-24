@@ -1,12 +1,15 @@
 <script>
   import { api } from "../lib/api.js";
+  import { address, filterBy } from "../lib/address.svelte.js";
   import { fmtValue, seriesStats, panelTarget } from "../lib/format.js";
   import { appPageHref } from "../lib/catalog.js";
   import Chart from "../components/Chart.svelte";
   import Modal from "../components/Modal.svelte";
 
   let { config } = $props();
-  let range = $state("6h");
+  const RANGES = ["1h", "6h", "24h", "7d"];
+  const DEFAULT = "6h";
+  const range = $derived(RANGES.includes(address.query.range) ? address.query.range : DEFAULT);
   let results = $state({});
 
   $effect(() => {
@@ -63,8 +66,8 @@
   <h2 class="with-controls">
     Load · {config.metricsProvider}
     <span class="segmented" role="group" aria-label="Time range">
-      {#each ["1h", "6h", "24h", "7d"] as r}
-        <button class:on={r === range} aria-pressed={r === range} onclick={() => (range = r)}>{r}</button>
+      {#each RANGES as r}
+        <button class:on={r === range} aria-pressed={r === range} onclick={() => filterBy({ range: r === DEFAULT ? "" : r })}>{r}</button>
       {/each}
     </span>
   </h2>

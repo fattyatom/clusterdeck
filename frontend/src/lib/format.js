@@ -78,7 +78,7 @@ export function linePath(points, b, width, height) {
 export function parseRoute(hash) {
   let parts;
   try {
-    parts = (hash || "").replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
+    parts = (hash || "").split("?")[0].replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
   } catch {
     return { view: "overview" };
   }
@@ -88,6 +88,18 @@ export function parseRoute(hash) {
   if (view === "apps") return { view, env: parts[1] ?? "", group: parts[2] ?? "" };
   if (["overview", "activity", "docker", "backups", "load"].includes(view)) return { view };
   return { view: "overview" };
+}
+
+// parseQuery reads the filters an address carries after its "?".
+export function parseQuery(hash) {
+  return Object.fromEntries(new URLSearchParams((hash || "").split("?").slice(1).join("?")));
+}
+
+// withQuery is an address with some filters changed; an empty one is left out.
+export function withQuery(hash, changes) {
+  const query = new URLSearchParams(Object.entries({ ...parseQuery(hash), ...changes }).filter(([, v]) => v)).toString();
+  const path = (hash || "").split("?")[0] || "#overview";
+  return query ? `${path}?${query}` : path;
 }
 
 export function releasesHref(application) {

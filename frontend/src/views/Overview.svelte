@@ -1,5 +1,6 @@
 <script>
   import { api } from "../lib/api.js";
+  import { address, filterBy } from "../lib/address.svelte.js";
   import { fmtBytes, fmtCores, fmtAgo } from "../lib/format.js";
   import Badge from "../components/Badge.svelte";
   import UsageBar from "../components/UsageBar.svelte";
@@ -11,9 +12,9 @@
 
   const ready = $derived(ov ? ov.nodes.filter((n) => n.ready).length : 0);
   const phases = $derived(ov?.podPhases ?? {});
-  let phase = $state("");
+  const phase = $derived(["Running", "Pending", "Failed"].find((p) => p === address.query.phase) ?? "");
   let nodesEl = $state();
-  const pick = (p) => (phase = phase === p ? "" : p);
+  const pick = (p) => filterBy({ phase: phase === p ? "" : p });
   const pods = $derived(phase ? ov.pods.filter((p) => p.phase === phase) : []);
 </script>
 
@@ -30,7 +31,7 @@
   </div>
 
   {#if phase}
-    <h2 class="with-controls">{phase} pods ({pods.length}) <button class="small" onclick={() => (phase = "")}>Clear</button></h2>
+    <h2 class="with-controls">{phase} pods ({pods.length}) <button class="small" onclick={() => filterBy({ phase: "" })}>Clear</button></h2>
     {#if pods.length}
       <DataTable head={["Pod", "Node", "Restarts"]}>
         {#each pods as p (p.namespace + "/" + p.name)}

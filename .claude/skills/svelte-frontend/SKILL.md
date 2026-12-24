@@ -28,10 +28,11 @@ skill) and unit tests for the logic behind it (here).
   - `notify.svelte.js`: `confirmAction({ title, text, label, done, run })` asks,
     runs the action and shows its answer in one dialog. It resolves `null` when
     the user cancels. Never use `window.confirm` or `alert`.
-  - `catalog.js`: groups apps into environments and app pages, by the `env` and `group`
-    the server gives each app, and decides
-    `canAct(config, namespace)`. Gate every action button on it, not on
-    `config.actionsEnabled` alone.
+  - `address.svelte.js`: the open page and its filters, read from the address. A page
+    reads `address.query.<name>` and changes it with `filterBy({ name: value })`, so a
+    filter, a range or a selection is never only in the page's own state.
+  - `catalog.js`: finds and filters the environments and app pages the server sends.
+    Gate every action button on the item's `canAct`, not on `config.actionsEnabled` alone.
   - `format.js`: units, times, the router and its `*Href` helpers.
   - `releases.js`, `activity.js`, `logs.js`, `docker.js`: the decisions of one area each.
   - `action.js`: turns an action's result or error into what the dialog shows.
