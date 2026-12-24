@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { containersHref, fmtBytes, fmtCores, fmtValue, fmtAgo, pct, bounds, linePath, parseRoute, rolloutsHref, releasesHref, appsHref, fmtAge, shortRev, autoRollbackText, linkify, matchesApp, parseQuery, withQuery, pointAt, seriesStats, zoomed, panelTarget, shortTag } from "./format.js";
+import { containersHref, fmtBytes, fmtCores, fmtValue, fmtAgo, pct, bounds, linePath, parseRoute, rolloutsHref, releasesHref, appsHref, fmtAge, shortRev, autoRollbackText, linkify, matchesApp, parseQuery, withQuery, pointAt, seriesStats, zoomed, shortTag } from "./format.js";
 
 test("containersHref keeps only the filters that are set, safe for an address", () => {
   assert.equal(containersHref({ q: "node a&b", phase: "" }), "#containers?q=node+a%26b");
@@ -164,11 +164,6 @@ test("pointAt finds the nearest point", () => {
 test("seriesStats sums up a series", () => {
   assert.deepEqual(seriesStats([{ t: 0, v: 2 }, { t: 1, v: 6 }, { t: 2, v: 4 }]), { latest: 4, avg: 4, peak: 6 });
   assert.deepEqual(seriesStats([]), { latest: null, avg: null, peak: null });
-});
-
-test("panelTarget reads the label kind from a panel id", () => {
-  assert.equal(panelTarget("node_cpu"), "node");
-  assert.equal(panelTarget("namespace_restarts"), "namespace");
 });
 
 const A = "sha256:f736285a1c0e9b4d7e3f2a6c8b5d1e0f9a7c3b2e4d6f8a0c1b3e5d7f9a2c4e6b8";

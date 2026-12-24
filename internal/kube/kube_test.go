@@ -89,6 +89,7 @@ func TestOverview(t *testing.T) {
 	}}
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme, map[schema.GroupVersionResource]string{
 		nodeMetricsGVR: "NodeMetricsList",
+		podMetricsGVR:  "PodMetricsList",
 		argoAppGVR:     "ApplicationList",
 	})
 	if err := dyn.Tracker().Create(nodeMetricsGVR, nm, ""); err != nil {
@@ -170,6 +171,7 @@ func TestAppsGroupsWorkloadsAndPods(t *testing.T) {
 	}}
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme, map[schema.GroupVersionResource]string{
 		nodeMetricsGVR: "NodeMetricsList",
+		podMetricsGVR:  "PodMetricsList",
 		argoAppGVR:     "ApplicationList",
 	})
 	if err := dyn.Tracker().Create(argoAppGVR, argo, "argocd"); err != nil {
@@ -183,6 +185,18 @@ func TestAppsGroupsWorkloadsAndPods(t *testing.T) {
 			ContainerStatuses: []corev1.ContainerStatus{{RestartCount: 3}},
 			Conditions:        []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}},
 		},
+	}
+	part := func(cpu, memory string) any {
+		return map[string]any{"name": "c", "usage": map[string]any{"cpu": cpu, "memory": memory}}
+	}
+	for name, parts := range map[string][]any{"web-1": {part("250m", "64Mi"), part("50m", "64Mi")}, "other": {part("9", "9Gi")}} {
+		m := &unstructured.Unstructured{Object: map[string]any{
+			"apiVersion": "metrics.k8s.io/v1beta1", "kind": "PodMetrics",
+			"metadata": map[string]any{"name": name, "namespace": "shop"}, "containers": parts,
+		}}
+		if err := dyn.Tracker().Create(podMetricsGVR, m, "shop"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	c, _ := newClient(t, dyn,
 		deployment("shop", "web", "shop", 1, 1),
@@ -207,6 +221,15 @@ func TestAppsGroupsWorkloadsAndPods(t *testing.T) {
 	}
 	if shop.Restarts != 3 || len(shop.Workloads[0].Pods) != 1 || shop.Workloads[0].Pods[0].Name != "web-1" {
 		t.Fatalf("pod not attributed by selector: %+v", shop.Workloads)
+	}
+	pods, err := c.Pods(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []PodInfo{shop.Workloads[0].Pods[0], pods[0].PodInfo} {
+		if p.CPUUsageMilli == nil || *p.CPUUsageMilli != 300 || p.MemUsageBytes == nil || *p.MemUsageBytes != 128<<20 {
+			t.Fatalf("usage = %+v, want the sum of the pod's containers", p.Usage)
+		}
 	}
 	if len(shop.Argo) != 1 || shop.Argo[0].Sync.Text != "Synced" || shop.Argo[0].Revision != "abc" {
 		t.Fatalf("argo = %+v", shop.Argo)

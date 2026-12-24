@@ -13,18 +13,22 @@ var (
 	ErrUnknownPanel  = errors.New("unknown panel")
 )
 
+// Panel is one graph. By is what each line is, and Column the one of the
+// containers list that holds the same figure.
 type Panel struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
-	Unit  string `json:"unit"`
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Unit   string `json:"unit"`
+	By     string `json:"by"`
+	Column string `json:"column"`
 }
 
 var Panels = []Panel{
-	{ID: "node_cpu", Title: "CPU by node", Unit: "cores"},
-	{ID: "node_memory", Title: "Memory by node", Unit: "bytes"},
-	{ID: "namespace_cpu", Title: "CPU by namespace", Unit: "cores"},
-	{ID: "namespace_memory", Title: "Memory by namespace", Unit: "bytes"},
-	{ID: "namespace_restarts", Title: "Container restarts by namespace", Unit: "count"},
+	{ID: "node_cpu", Title: "CPU by node", Unit: "cores", By: "node", Column: "cpu"},
+	{ID: "node_memory", Title: "Memory by node", Unit: "bytes", By: "node", Column: "memory"},
+	{ID: "namespace_cpu", Title: "CPU by namespace", Unit: "cores", By: "namespace", Column: "cpu"},
+	{ID: "namespace_memory", Title: "Memory by namespace", Unit: "bytes", By: "namespace", Column: "memory"},
+	{ID: "namespace_restarts", Title: "Container restarts by namespace", Unit: "count", By: "namespace", Column: "restarts"},
 }
 
 type Point struct {

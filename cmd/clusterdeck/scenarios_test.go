@@ -46,6 +46,7 @@ func TestAClusterThatRefusesAReadIsNamedAndTheRestStillWorks(t *testing.T) {
 		{"batch/cronjobs", []string{"/api/tasks"}},
 		{"/configmaps", []string{"/api/restores"}},
 		{"metrics.k8s.io/nodes", nil},
+		{"metrics.k8s.io/pods", nil},
 		{"argoproj.io/applications", nil},
 	} {
 		t.Run(tc.resource, func(t *testing.T) {

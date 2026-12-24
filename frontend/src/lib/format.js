@@ -200,11 +200,6 @@ export function fmtTime(t, spanMs) {
   return `${d.toLocaleDateString([], { month: "short", day: "numeric" })} ${time}`;
 }
 
-// panelTarget says what a load panel's series labels name: "node" or "namespace".
-export function panelTarget(panelId) {
-  return String(panelId ?? "").split("_")[0];
-}
-
 const DIGEST = /sha256:([0-9a-f]{7})[0-9a-f]{5,}/gi;
 
 export function shortTag(text) {

@@ -8,9 +8,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"github.com/fattyatom/clusterdeck/internal/platform"
 )
@@ -24,9 +22,8 @@ type NodeInfo struct {
 	Pressure      []string        `json:"pressure"`
 	CPUAllocMilli int64           `json:"cpuAllocatableMilli"`
 	MemAllocBytes int64           `json:"memAllocatableBytes"`
-	CPUUsageMilli *int64          `json:"cpuUsageMilli"`
-	MemUsageBytes *int64          `json:"memUsageBytes"`
 	PodCount      int             `json:"podCount"`
+	Usage
 }
 
 type EventInfo struct {
@@ -72,7 +69,7 @@ func (c *Client) Overview(ctx context.Context) (*Overview, error) {
 		}
 	}
 
-	usage := c.nodeUsage(ctx)
+	usage := c.usage(ctx, nodeMetricsGVR)
 	ov.LiveUsage = usage != nil
 	for _, n := range nodes.Items {
 		info := NodeInfo{
@@ -98,10 +95,7 @@ func (c *Client) Overview(ctx context.Context) (*Overview, error) {
 			}
 		}
 		info.Status = nodeStatus(info.Ready, n.Spec.Unschedulable)
-		if u, ok := usage[n.Name]; ok {
-			cpu, mem := u[0], u[1]
-			info.CPUUsageMilli, info.MemUsageBytes = &cpu, &mem
-		}
+		info.Usage = usage[n.Name]
 		ov.Nodes = append(ov.Nodes, info)
 	}
 	sort.Slice(ov.Nodes, func(i, j int) bool { return ov.Nodes[i].Name < ov.Nodes[j].Name })
@@ -111,26 +105,6 @@ func (c *Client) Overview(ctx context.Context) (*Overview, error) {
 		return nil, err
 	}
 	return ov, nil
-}
-
-func (c *Client) nodeUsage(ctx context.Context) map[string][2]int64 {
-	if c.Dynamic == nil {
-		return nil
-	}
-	list, err := c.Dynamic.Resource(nodeMetricsGVR).List(ctx, metav1.ListOptions{})
-	if err != nil {
-		return nil
-	}
-	out := map[string][2]int64{}
-	for _, item := range list.Items {
-		u, _, _ := unstructured.NestedStringMap(item.Object, "usage")
-		cpu, errC := resource.ParseQuantity(u["cpu"])
-		mem, errM := resource.ParseQuantity(u["memory"])
-		if errC == nil && errM == nil {
-			out[item.GetName()] = [2]int64{cpu.MilliValue(), mem.Value()}
-		}
-	}
-	return out
 }
 
 func (c *Client) warnings(ctx context.Context) ([]EventInfo, error) {

@@ -1,6 +1,4 @@
 import { test, expect, dialog, need, esc } from "./fixtures.js";
-import { panelTarget } from "../src/lib/format.js";
-import { appPageHref } from "../src/lib/catalog.js";
 
 const DEFAULT_RANGE = "6h"; // the UI's default, not server data
 const card = (page, title) => page.locator(".card.chart", { has: page.getByRole("heading", { name: title }) });
@@ -32,26 +30,18 @@ test("hovering a chart shows a readout of its series", async ({ page, world }) =
   await expect(plot.locator(".tip")).toContainText(series[0].label);
 });
 
-test("Details lists every series and links a namespace to its app", async ({ page, world }) => {
-  let pick;
-  for (const p of world.config.panels.filter((p) => panelTarget(p.id) === "namespace")) {
-    const series = await world.get(`/api/metrics/${p.id}?range=${DEFAULT_RANGE}`);
-    const s = series.find((s) => world.apps.some((a) => a.namespace === s.label));
-    if (s) { pick = { p, series, s }; break; }
-  }
-  if (!pick) throw new Error("e2e needs a namespace metrics series for a namespace with an app. Change the demo's metrics.");
-  const { p, series, s } = pick;
-  const app = world.apps.find((a) => a.namespace === s.label);
+test("Details lists every series, and picking one draws it alone", async ({ page, world }) => {
+  const p = need(world.config.panels, (p) => p.by === "namespace", "a graph by namespace");
+  const series = await world.get(`/api/metrics/${p.id}?range=${DEFAULT_RANGE}`);
+  const [s] = series;
   await card(page, p.title).getByRole("button", { name: "Details" }).click();
   const d = dialog(page, p.title);
   await expect(d).toContainText(`last ${DEFAULT_RANGE} · ${series.length} namespaces`);
-  const row = d.getByRole("row", { name: new RegExp(`^${s.label}\\b`) });
-  await row.getByRole("button", { name: s.label }).click();
-  await expect(row.getByRole("button", { name: s.label })).toHaveAttribute("aria-pressed", "true");
+  const button = d.getByRole("row", { name: new RegExp(`^${esc(s.label)}\\b`) }).getByRole("button", { name: s.label });
+  await button.click();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
   await expect(d).toContainText(`Showing ${s.label}`);
   await expect(d.locator("svg path"), "alone, on a scale of its own").toHaveCount(1);
-  await row.getByRole("link", { name: `${app.name} →` }).click();
-  await expect(page).toHaveURL(new RegExp(`${esc(appPageHref(app))}$`));
 });
 
 test("the keyboard steps through a chart and opens the series it is on", async ({ page, world }) => {
@@ -73,7 +63,7 @@ test("the keyboard steps through a chart and opens the series it is on", async (
 });
 
 test("a legend entry opens its series, and picking it again clears it", async ({ page, world }) => {
-  const p = need(world.config.panels, (p) => panelTarget(p.id) === "node", "a node panel");
+  const p = need(world.config.panels, (p) => p.by === "node", "a node panel");
   const [s] = await world.get(`/api/metrics/${p.id}?range=${DEFAULT_RANGE}`);
   await card(page, p.title).locator(".legend").getByRole("button", { name: new RegExp(`^${esc(s.label)}`) }).click();
   const d = dialog(page, p.title);
@@ -146,12 +136,22 @@ test("a node's cordon, pressure and usage are shown", async ({ page, world }) =>
   await expect(card("node-calm").locator(".crit, .hot")).toHaveCount(0);
 });
 
-test("a node in a graph's details opens the containers it runs", async ({ page, world }) => {
-  const p = need(world.config.panels, (p) => panelTarget(p.id) === "node", "a graph by node");
-  const [{ label }] = await world.get(`/api/metrics/${p.id}?range=${DEFAULT_RANGE}`);
-  await card(page, p.title).getByRole("button", { name: "Details" }).click();
-  await dialog(page, p.title).getByRole("row", { name: new RegExp(`^${esc(label)}`) }).getByRole("link", { name: "Containers →" }).click();
-  await expect(page.getByRole("searchbox", { name: "Filter containers" })).toHaveValue(label);
+const FIGURE = { cpu: "cpuUsageMilli", memory: "memUsageBytes", restarts: "restarts" };
+
+test("every graph's details open the containers behind a line, the heaviest first", async ({ page, world }) => {
+  for (const p of world.config.panels) {
+    const behind = (label) => world.containers.filter((c) => c.platform === "Kubernetes" && c[p.by] === label && c[FIGURE[p.column]] != null);
+    const series = await world.get(`/api/metrics/${p.id}?range=${DEFAULT_RANGE}`);
+    const { label } = need(series, (s) => new Set(behind(s.label).map((c) => c[FIGURE[p.column]])).size > 1, `a line of ${p.id} with containers that differ`);
+    const most = Math.max(...behind(label).map((c) => c[FIGURE[p.column]]));
+    await page.goto("/#infra");
+    await card(page, p.title).getByRole("button", { name: "Details" }).click();
+    await dialog(page, p.title).getByRole("row", { name: new RegExp(`^${esc(label)}\\b`) }).getByRole("link", { name: "Containers →" }).click();
+    const rows = page.locator("main tbody tr");
+    await expect(rows).toHaveCount(world.containers.filter((c) => c.platform === "Kubernetes" && c[p.by] === label).length);
+    const first = await rows.first().locator(".pod-name").getAttribute("title");
+    expect(behind(label).filter((c) => c[FIGURE[p.column]] === most).map((c) => `${c.namespace}/${c.name}`), p.id).toContain(first);
+  }
 });
 
 test("the old address of the graphs still opens them, with its range", async ({ page }) => {
