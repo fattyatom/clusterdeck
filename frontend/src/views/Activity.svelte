@@ -8,13 +8,20 @@
   import { poll } from "../lib/poll.svelte.js";
   import { fmtAgo, releasesHref, shortTag } from "../lib/format.js";
   import { activityDelay, pullsText } from "../lib/activity.js";
+  import { severity } from "../lib/sort.js";
   import DataTable from "../components/DataTable.svelte";
 
   let { config } = $props();
   const page = poll(async () => (last = config.releases ? await api("/api/activity") : null), { every: activityDelay, start: last });
   const data = $derived(page.data);
   const error = $derived(page.error);
-
+  const head = [
+    { title: "State", by: (i) => severity(i.status) },
+    { title: "App", by: (i) => i.app },
+    { title: "Change", by: (i) => i.change },
+    "Detail",
+    { title: "When", by: (i) => i.at },
+  ];
 </script>
 
 <h2>Activity</h2>
@@ -27,8 +34,8 @@
     <p class="small muted" role="status">{pullsText(data)}</p>
     {#if data.lines.length}
       <div class="activity">
-        <DataTable head={["State", "App", "Change", "Detail", "When"]}>
-          {#each data.lines as i (i.key)}
+        <DataTable name="activity" {head} rows={data.lines}>
+          {#snippet children(rows)}{#each rows as i (i.key)}
             <tr aria-label={i.key}>
               <td class="nowrap release-state {i.status.tone}"><span aria-hidden="true">{i.status.icon}</span> {i.status.text}</td>
               <td>
@@ -46,7 +53,7 @@
               </td>
               <td class="nowrap muted">{i.at ? fmtAgo(i.at) : "–"}</td>
             </tr>
-          {/each}
+          {/each}{/snippet}
         </DataTable>
       </div>
     {:else if data.pullsAt || !data.refreshing}

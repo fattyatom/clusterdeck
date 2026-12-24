@@ -60,6 +60,9 @@ h2:first-child { margin-top: 4px; }
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
 th { color: var(--muted); font-weight: 600; font-size: 12px; }
+th button.sort { border: 0; background: none; color: inherit; font: inherit; padding: 0; white-space: nowrap; }
+th button.sort:hover, th[aria-sort] button.sort { color: var(--ink); }
+th button.sort span { display: inline-block; width: 1em; text-align: center; }
 .table-wrap { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
 button { font: inherit; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; }
 button:hover { border-color: var(--accent); }

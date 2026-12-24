@@ -1,0 +1,92 @@
+// Lists are sorted by a click on a column, and the choice is in the address.
+import { test, expect, need } from "./fixtures.js";
+import { appsHref } from "../src/lib/format.js";
+
+const column = (scope, name) => scope.getByRole("columnheader", { name, exact: true });
+const table = (page, name) => page.getByRole("table").filter({ has: column(page, name) });
+const cells = (list, name) =>
+  list.evaluate((t, name) => {
+    const at = [...t.tHead.rows[0].cells].findIndex((c) => c.innerText.startsWith(name));
+    return [...t.tBodies[0].rows].map((r) => r.cells[at].innerText);
+  }, name);
+
+test("a click sorts a list up, then down, then back to its own order", async ({ page, world }) => {
+  const pods = world.overview.pods.filter((p) => p.phase === "Running");
+  need(pods, (p) => p.restarts > 9, "a pod with a two-digit number of restarts");
+  await page.goto("/#overview?phase=Running");
+  const list = table(page, "Restarts");
+  const restarts = column(list, "Restarts");
+  const own = pods.map((p) => p.restarts);
+  const up = own.toSorted((a, b) => a - b);
+  const shown = () => cells(list, "Restarts").then((v) => v.map(Number));
+  await expect.poll(shown).toEqual(own);
+
+  await restarts.getByRole("button").click();
+  await expect.poll(shown).toEqual(up);
+  await expect(restarts).toHaveAttribute("aria-sort", "ascending");
+  await expect(page).toHaveURL(/#overview\?phase=Running&sort-pods=restarts$/);
+
+  await restarts.getByRole("button").click();
+  await expect.poll(shown).toEqual(up.toReversed());
+  await expect(restarts).toHaveAttribute("aria-sort", "descending");
+
+  await restarts.getByRole("button").click();
+  await expect.poll(shown).toEqual(own);
+  await expect(restarts).not.toHaveAttribute("aria-sort");
+  await expect(page).toHaveURL(/#overview\?phase=Running$/);
+});
+
+test("a sorted list can be linked to, stays sorted when it refreshes, and back undoes a click", async ({ page, world }) => {
+  need(world.overview.pods, (p) => p.phase === "Running", "a running pod");
+  await page.clock.install();
+  await page.goto("/#overview?phase=Running&sort-pods=-restarts");
+  const list = table(page, "Restarts");
+  await expect(column(list, "Restarts")).toHaveAttribute("aria-sort", "descending");
+  const before = await cells(list, "Pod");
+  const refreshed = page.waitForResponse("**/api/overview");
+  await page.clock.runFor(11_000);
+  await refreshed;
+  expect(await cells(list, "Pod")).toEqual(before);
+  await column(list, "Pod").getByRole("button").click();
+  await expect(column(list, "Pod")).toHaveAttribute("aria-sort", "ascending");
+  await page.goBack();
+  await expect.poll(() => cells(list, "Pod")).toEqual(before);
+});
+
+test("each list of a page is sorted on its own", async ({ page, world }) => {
+  const { apps, jobs } = await world.docker();
+  need(apps, () => true, "a Docker app");
+  need(jobs, () => true, "a scheduled Docker job");
+  await page.goto("/#docker?sort-apps=-app&sort-jobs=job");
+  await expect(column(table(page, "Services"), "App")).toHaveAttribute("aria-sort", "descending");
+  await expect(column(table(page, "Schedule"), "Job")).toHaveAttribute("aria-sort", "ascending");
+  await expect(table(page, "Trigger").locator("[aria-sort]")).toHaveCount(0);
+});
+
+test("sorting by health puts trouble first", async ({ page, world }) => {
+  const bad = need(world.jobs, (j) => j.status.tone === "bad", "a failed backup job");
+  need(world.jobs, (j) => j.status.tone === "good", "a backup job that is fine");
+  await page.goto("/#backups?sort-jobs=health");
+  await expect.poll(async () => (await cells(table(page, "Health"), "Health"))[0]).toBe(bad.status.text);
+});
+
+for (const [name, address, title, sorted] of [
+  ["Activity", "/#activity?sort-activity=-when", "Detail", "When"],
+  ["Overview's warnings", "/#overview?sort-warnings=object", "Message", "Object"],
+  ["Docker's runs", "/#docker?sort-runs=status", "Trigger", "Status"],
+]) {
+  test(`${name} can be sorted`, async ({ page }) => {
+    await page.goto(address);
+    await expect(column(table(page, title), sorted)).toHaveAttribute("aria-sort", address.includes("=-") ? "descending" : "ascending");
+  });
+}
+
+test("the pods of an app are sorted in every workload, and its jobs apart from them", async ({ page, world }) => {
+  const { env, group } = need(world.groups, ({ group: g }) => g.jobs?.length && g.apps.some((a) => a.workloads.some((w) => w.pods.length > 1)), "an app with several pods and a backup job");
+  const w = group.apps.flatMap((a) => a.workloads).find((w) => w.pods.length > 1);
+  await page.goto(`/${appsHref(env.id, group.key)}?sort-pods=-pod`);
+  const list = table(page, "Node").filter({ hasText: w.pods[0].name });
+  await expect.poll(() => cells(list, "Pod")).toEqual(w.pods.map((p) => p.name).sort().reverse());
+  for (const t of await table(page, "Node").all()) await expect(column(t, "Pod")).toHaveAttribute("aria-sort", "descending");
+  await expect(table(page, "Health").locator("[aria-sort]")).toHaveCount(0);
+});

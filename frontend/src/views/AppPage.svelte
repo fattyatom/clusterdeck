@@ -3,8 +3,10 @@
   import { fmtAgo, fmtAge, releasesHref, rolloutsHref, shortRev } from "../lib/format.js";
   import { argoNamespace, envLabel, plural, restartReport, restartTargets } from "../lib/catalog.js";
   import { confirmAction } from "../lib/notify.svelte.js";
+  import { severity } from "../lib/sort.js";
   import Badge from "../components/Badge.svelte";
   import DataTable from "../components/DataTable.svelte";
+  import JobTable from "../components/JobTable.svelte";
   import LogViewer from "../components/LogViewer.svelte";
   import RestoreDialog from "../components/RestoreDialog.svelte";
 
@@ -60,14 +62,14 @@
     });
   }
 
-  const runNow = (j) =>
-    confirm({
-      title: "Run backup now",
-      text: `Run ${j.namespace}/${j.name} now?`,
-      label: "Run now",
-      done: "Run now",
-      run: () => post(`/api/cronjobs/${j.namespace}/${j.name}/run`),
-    });
+  const podHead = [
+    { title: "Pod", by: (p) => p.name },
+    { title: "State", by: (p) => severity(p.status) },
+    { title: "Restarts", by: (p) => p.restarts },
+    { title: "Age", by: (p) => p.started && Date.now() - Date.parse(p.started) },
+    { title: "Node", by: (p) => p.node },
+    "",
+  ];
 
   let logsOpen = $state(false);
   let logTarget = $state({ namespace: "", pod: "", containers: [] });
@@ -84,7 +86,6 @@
     restoreTemplate = t;
     restoreOpen = true;
   }
-
 </script>
 
 <header class="app-head">
@@ -161,8 +162,8 @@
         </div>
         <div class="small muted mono clamp2" title={w.images.join("\n")}>{w.images.join(", ")}</div>
         {#if w.pods.length}
-          <DataTable head={["Pod", "State", "Restarts", "Age", "Node", ""]}>
-            {#each w.pods as p (p.name)}
+          <DataTable name="pods" head={podHead} rows={w.pods}>
+            {#snippet children(rows)}{#each rows as p (p.name)}
               <tr>
                 <td class="mono pod-name" title={p.name}>{p.name}</td>
                 <td><span class="state {p.status.tone}"><span class="dot" aria-hidden="true"></span>{p.status.text}</span></td>
@@ -178,7 +179,7 @@
                   </span>
                 </td>
               </tr>
-            {/each}
+            {/each}{/snippet}
           </DataTable>
         {:else}
           <p class="small muted">No pods.</p>
@@ -191,20 +192,7 @@
 <section class="panel">
   <h3>Backups</h3>
   {#if group.jobs?.length}
-    <DataTable head={["Job", "Kind", "Schedule", "Health", "Last success", "Next run", "Recent", ""]}>
-      {#each group.jobs as j (j.namespace + "/" + j.name)}
-        <tr>
-          <td><div class="mono">{j.name}</div>{#if j.description}<div class="small muted">{j.description}</div>{/if}</td>
-          <td>{j.role === "backup" ? "backup" : "restore check"}</td>
-          <td class="mono">{j.schedule}{j.timeZone ? ` (${j.timeZone})` : ""}</td>
-          <td><Badge status={j.status} /></td>
-          <td>{fmtAgo(j.lastSuccess)}</td>
-          <td>{j.nextRun ? fmtAgo(j.nextRun) : "–"}</td>
-          <td><span class="dots" title="newest first">{#each j.recent as r (r.name)}<span class="dot {r.status.tone}" title="{r.name}: {r.status.text}{r.manual ? ' (manual)' : ''}"></span>{/each}</span></td>
-          <td>{#if j.canAct}<button onclick={() => runNow(j)}>Run now</button>{/if}</td>
-        </tr>
-      {/each}
-    </DataTable>
+    <JobTable jobs={group.jobs} {reload} />
   {:else if group.jobs}
     <p class="small muted">No backup or restore-check CronJob in {group.namespaces.join(", ")}. Label one <span class="mono">clusterdeck.io/role=backup</span> to see it here.</p>
   {/if}

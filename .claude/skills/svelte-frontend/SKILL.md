@@ -18,7 +18,7 @@ skill) and unit tests for the logic behind it (here).
   backups) and `AppReleases` (releases, rollout history and rollback).
 - `src/components/*.svelte`:
   - shared by several pages: `Modal` (native `<dialog>`), `ActionDialog` (every
-    dialog that changes something), `DataTable`, `Badge`, `Output` (an action's
+    dialog that changes something), `DataTable`, `JobTable`, `Badge`, `Output` (an action's
     answer, with links), `RestoreDialog`
   - for one page: `Chart` (Load), `UsageBar` (Overview), `LogViewer` (AppPage),
     `Releases`, `Rollout` and `RollbackDialog` (AppReleases), `StackRollbackDialog` (Docker)
@@ -94,7 +94,8 @@ part of the contract:
   dialog that only shows something uses it directly. One that changes something
   goes through `confirmAction`, or `ActionDialog` when it has a form, so it stays
   open and locked while the request runs and shows the answer in place.
-- Tables use `DataTable` so rows and cells have roles.
+- Tables use `DataTable` so rows and cells have roles. Give it `rows`, a `name`
+  and `{ title, by }` columns, and it sorts them and keeps the choice in the address.
 - When you rename visible text, update the e2e spec in the same change: the
   text is what users see, so the spec is right to depend on it.
 
