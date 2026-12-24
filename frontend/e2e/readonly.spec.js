@@ -53,6 +53,12 @@ test("Tasks offers neither Run now nor Restore", async ({ page, world }) => {
   await expect(page.locator("main").getByRole("button", { name: ACTION_BUTTONS })).toHaveCount(0);
 });
 
+test("Containers offers logs and no restart", async ({ page }) => {
+  await page.goto("/#containers");
+  await expect(page.getByRole("button", { name: /^Logs/ }).first()).toBeVisible();
+  await expect(page.locator("main").getByRole("button", { name: ACTION_BUTTONS })).toHaveCount(0);
+});
+
 test("Docker shows its apps and offers no action", async ({ page, world }) => {
   const { apps, rollbacks } = await world.docker();
   const a = need(apps, (a) => rollbacks.includes(a.stack), "a Docker app that could be rolled back");

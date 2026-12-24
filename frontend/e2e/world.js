@@ -18,8 +18,8 @@ export async function loadWorld(request) {
     if (!res.ok()) throw new Error(`GET ${path} -> ${res.status()}`);
     return res.json();
   };
-  const [config, { environments }, { tasks }, templates, overview] = await Promise.all(
-    ["/api/config", "/api/apps", "/api/tasks", "/api/restores", "/api/overview"].map(get),
+  const [config, { environments }, { tasks }, templates, overview, { containers }] = await Promise.all(
+    ["/api/config", "/api/apps", "/api/tasks", "/api/restores", "/api/overview", "/api/containers"].map(get),
   );
   const catalog = environments.map((env) => ({ ...env, label: envLabel(env.id) }));
   const groups = catalog.flatMap((env) => env.groups.map((group) => ({ env, group })));
@@ -35,6 +35,7 @@ export async function loadWorld(request) {
     jobs: tasks.filter((t) => t.platform === "Kubernetes"),
     templates,
     overview,
+    containers,
     catalog,
     groups,
     allowed,

@@ -115,7 +115,7 @@ func describeCronJob(cj batchv1.CronJob, role string, jobs []batchv1.Job, now ti
 		app = cj.Labels[AppLabel]
 	}
 	sj := ScheduledJob{
-		Platform:    "Kubernetes",
+		Platform:    Platform,
 		Namespace:   cj.Namespace,
 		Name:        cj.Name,
 		App:         app,

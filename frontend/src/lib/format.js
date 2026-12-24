@@ -87,7 +87,7 @@ export function parseRoute(hash) {
   if (view === "releases" && parts.length === 2) return { view, application: parts[1] };
   if (view === "backups") return { view: "tasks" };
   if (view === "apps") return { view, env: parts[1] ?? "", group: parts[2] ?? "" };
-  if (["overview", "activity", "docker", "tasks", "load"].includes(view)) return { view };
+  if (["overview", "containers", "activity", "docker", "tasks", "load"].includes(view)) return { view };
   return { view: "overview" };
 }
 

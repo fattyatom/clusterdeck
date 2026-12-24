@@ -23,7 +23,7 @@ func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) error {
 		jobs, err := s.opts.Docker.Jobs(r.Context())
 		if err != nil {
 			s.opts.Logger.Error("docker tasks unavailable", "path", r.URL.Path, "error", err.Error())
-			out.Notices = append(out.Notices, "Docker: "+err.Error())
+			out.Notices = append(out.Notices, dockerPlatform+": "+err.Error())
 		}
 		for _, j := range jobs {
 			out.Tasks = append(out.Tasks, dockerTask(j))
@@ -36,7 +36,7 @@ func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) error {
 // dockerTask has no action: running one needs write access to doco-cd.
 func dockerTask(j doco.Job) kube.ScheduledJob {
 	t := kube.ScheduledJob{
-		Platform: "Docker", Namespace: j.Stack, Name: j.Name, Role: "job",
+		Platform: dockerPlatform, Namespace: j.Stack, Name: j.Name, Role: "job",
 		Schedule: j.Schedule, ScheduleError: j.ScheduleError, Suspended: !j.Enabled,
 		LastRun: j.LastRunAt, NextRun: j.NextRunAt, Status: j.Status, Recent: []kube.JobRun{},
 	}

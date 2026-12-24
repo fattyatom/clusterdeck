@@ -9,26 +9,26 @@ test("KPIs count ready nodes, pods by phase and namespaces", async ({ page, worl
   const ready = nodes.filter((n) => n.ready).length;
   await expect(page.getByRole("button", { name: `${ready}/${nodes.length} nodes ready` })).toBeVisible();
   for (const phase of ["Running", "Pending", "Failed"]) {
-    await expect(page.getByRole("button", { name: `${podPhases[phase] || 0} pods ${phase.toLowerCase()}` })).toBeVisible();
+    await expect(page.getByRole("link", { name: `${podPhases[phase] || 0} pods ${phase.toLowerCase()}` })).toBeVisible();
   }
   await expect(page.locator(".kpi", { hasText: "namespaces" })).toContainText(String(namespaces));
 });
 
-test("clicking a pod KPI lists exactly those pods, and Clear hides them", async ({ page, world }) => {
-  const phase = need(["Running", "Pending", "Failed"], (p) => world.overview.podPhases[p] > 0, "a pod in some phase");
-  const pods = world.overview.pods.filter((p) => p.phase === phase);
-  await page.getByRole("button", { name: `pods ${phase.toLowerCase()}` }).click();
-  const heading = page.getByRole("heading", { name: `${phase} pods (${pods.length})` });
-  await expect(heading).toBeVisible();
-  for (const p of pods) await expect(page.getByRole("cell", { name: `${p.namespace}/${p.name}`, exact: true })).toBeVisible();
-  await heading.getByRole("button", { name: "Clear" }).click();
-  await expect(heading).toBeHidden();
+test("a pod KPI opens exactly the pods it counted", async ({ page, world }) => {
+  const { podPhases } = world.overview;
+  const phase = need(["Running", "Pending", "Failed"], (p) => podPhases[p] > 0, "a pod in some phase");
+  await page.getByRole("link", { name: `pods ${phase.toLowerCase()}` }).click();
+  await expect(page.getByRole("heading", { level: 2, name: `Containers (${podPhases[phase]})` })).toBeVisible();
+  for (const p of world.containers.filter((c) => c.phase === phase && c.platform === "Kubernetes")) {
+    await expect(page.getByRole("row", { name: `${p.namespace}/${p.name}` })).toBeVisible();
+  }
 });
 
-test("a KPI with no pods says so", async ({ page, world }) => {
-  const phase = need(["Pending", "Failed", "Running"], (p) => !world.overview.podPhases[p], "a pod phase with no pods");
-  await page.getByRole("button", { name: `pods ${phase.toLowerCase()}` }).click();
-  await expect(page.getByText(`No ${phase.toLowerCase()} pods.`)).toBeVisible();
+test("a node opens the pods it runs", async ({ page, world }) => {
+  const n = need(world.overview.nodes, (n) => n.podCount > 0 && n.podCount < world.containers.length, "a node with some of the pods");
+  await page.locator(".card", { has: page.getByRole("heading", { level: 3, name: new RegExp(`^${n.name}\\b`) }) }).getByRole("link", { name: `${n.podCount} pods` }).click();
+  await expect(page.getByRole("searchbox", { name: "Filter containers" })).toHaveValue(n.name);
+  await expect(page.locator("main tbody tr")).toHaveCount(world.containers.filter((c) => c.node === n.name).length);
 });
 
 test("every node has a card with its roles, version and readiness", async ({ page, world }) => {

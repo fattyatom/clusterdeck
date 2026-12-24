@@ -42,6 +42,7 @@ type fakeCluster struct {
 	logQuery      kube.LogQuery
 	readErr       error
 	appsErr       error
+	podsErr       error
 	jobsErr       error
 	restoreErr    error
 	templateError string
@@ -49,7 +50,13 @@ type fakeCluster struct {
 }
 
 func (f *fakeCluster) Overview(context.Context) (*kube.Overview, error) {
-	return &kube.Overview{Namespaces: 3, Pods: []kube.PodBrief{{Namespace: "shop", Name: "a-1"}}}, f.readErr
+	return &kube.Overview{Namespaces: 3, Warnings: []kube.EventInfo{{Namespace: "shop", Object: "pod/a-1"}}}, f.readErr
+}
+func (f *fakeCluster) Pods(context.Context) ([]kube.Pod, error) {
+	return []kube.Pod{
+		{Namespace: "shop", Images: []string{"example/a:1"}, PodInfo: kube.PodInfo{Name: "a-1", Phase: "Running", Restarts: 2, Node: "n1", Containers: []string{"a"}}},
+		{Namespace: "shop", PodInfo: kube.PodInfo{Name: "db-backup-1", Phase: "Succeeded"}},
+	}, f.podsErr
 }
 func (f *fakeCluster) Apps(context.Context) ([]kube.App, error) {
 	return []kube.App{{Name: "a", Namespace: "shop", Env: "production", Group: "shop", Healthy: true,
@@ -688,6 +695,12 @@ func TestReleasesNotConfigured(t *testing.T) {
 
 type fakeDocker struct{ err error }
 
+func (f fakeDocker) Apps(context.Context) ([]doco.App, error) {
+	return []doco.App{{Stack: "testing-web", Services: []doco.Service{
+		{Name: "web", Container: "testing-web-web-1", Image: "example/web:2", State: "running"}, {Name: "migrate", Container: "testing-web-migrate-1", State: "exited"},
+	}}}, f.err
+}
+
 func (f fakeDocker) Jobs(context.Context) ([]doco.Job, error) {
 	at := time.Date(2026, 1, 1, 4, 0, 0, 0, time.UTC)
 	return []doco.Job{
@@ -848,15 +861,15 @@ func TestDockerNotConfigured(t *testing.T) {
 	}
 }
 
-func TestOverviewNamesTheApplicationOfAPod(t *testing.T) {
+func TestOverviewNamesTheApplicationOfAWarning(t *testing.T) {
 	s, fc, _, logs := newServer(Options{})
 	if rec := do(s, "GET", "/api/overview", "", nil); !strings.Contains(rec.Body.String(), `"owner":{"env":"production","group":"shop"`) {
 		t.Errorf("answer = %s", rec.Body)
 	}
 	fc.appsErr = errors.New("boom")
 	rec := do(s, "GET", "/api/overview", "", nil)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"name":"a-1"`) || !strings.Contains(rec.Body.String(), `"owner":null`) {
-		t.Errorf("without the apps = %d %s, want the pods without an application", rec.Code, rec.Body)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"object":"pod/a-1"`) || !strings.Contains(rec.Body.String(), `"owner":null`) {
+		t.Errorf("without the apps = %d %s, want the warnings without an application", rec.Code, rec.Body)
 	}
 	if !strings.Contains(logs.String(), "boom") {
 		t.Errorf("log = %q, want the reason", logs)

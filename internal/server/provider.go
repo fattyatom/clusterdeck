@@ -18,6 +18,7 @@ type Provider interface {
 type Inventory interface {
 	Overview(ctx context.Context) (*kube.Overview, error)
 	Apps(ctx context.Context) ([]kube.App, error)
+	Pods(ctx context.Context) ([]kube.Pod, error)
 }
 
 type Backups interface {

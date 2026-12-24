@@ -15,6 +15,7 @@ test("no view scrolls sideways", async ({ page, world }) => {
     ["#apps", ".app-tile"],
     [appPageHref(app), ".wl"],
     [`#rollouts/${app.namespace}/${app.name}`, "section.rollout"],
+    ["#containers", "main table"],
     ["#activity", ".activity"],
     ["#docker", "main table"],
     ["#tasks", "main table"],

@@ -31,7 +31,7 @@ func forbid(method, resource string) func(*http.Request) (int, any) {
 }
 
 func TestAClusterThatRefusesAReadIsNamedAndTheRestStillWorks(t *testing.T) {
-	pages := []string{"/api/overview", "/api/apps", "/api/tasks", "/api/restores"}
+	pages := []string{"/api/overview", "/api/apps", "/api/containers", "/api/tasks", "/api/restores"}
 	for _, tc := range []struct {
 		resource string
 		closed   []string
@@ -39,7 +39,7 @@ func TestAClusterThatRefusesAReadIsNamedAndTheRestStillWorks(t *testing.T) {
 		{"/nodes", []string{"/api/overview"}},
 		{"/namespaces", []string{"/api/overview"}},
 		{"/events", []string{"/api/overview"}},
-		{"/pods", []string{"/api/overview", "/api/apps"}},
+		{"/pods", []string{"/api/overview", "/api/apps", "/api/containers"}},
 		{"apps/deployments", []string{"/api/apps"}},
 		{"apps/statefulsets", []string{"/api/apps"}},
 		{"apps/daemonsets", []string{"/api/apps"}},

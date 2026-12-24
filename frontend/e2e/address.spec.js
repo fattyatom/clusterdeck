@@ -33,14 +33,14 @@ test("typing a filter is not a step for the back button", async ({ page }) => {
 
 test("a chosen pod phase can be linked to, and back undoes it", async ({ page, world }) => {
   const phase = need(["Running", "Pending", "Failed"], (p) => world.overview.podPhases[p] > 0, "a pod in some phase");
-  const heading = page.getByRole("heading", { name: new RegExp(`^${phase} pods`) });
-  await page.goto(`/#overview?phase=${phase}`);
-  await expect(heading).toBeVisible();
-  await page.getByRole("button", { name: `pods ${phase.toLowerCase()}` }).click();
-  await expect(heading).toBeHidden();
-  await expect(page).toHaveURL(/#overview$/);
+  const button = page.getByRole("group", { name: "phase" }).getByRole("button", { name: phase });
+  await page.goto(`/#containers?phase=${phase}`);
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await button.click();
+  await expect(button).toHaveAttribute("aria-pressed", "false");
+  await expect(page).toHaveURL(/#containers$/);
   await page.goBack();
-  await expect(heading).toBeVisible();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
 });
 
 test("the time range of the graphs can be linked to, and one that does not exist is ignored", async ({ page }) => {
