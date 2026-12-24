@@ -1,6 +1,6 @@
 <script>
   import { api } from "./lib/api.js";
-  import { parseRoute } from "./lib/format.js";
+  import { address, readAddress } from "./lib/address.svelte.js";
   import { notice, confirmation, settleConfirmation } from "./lib/notify.svelte.js";
   import ActionDialog from "./components/ActionDialog.svelte";
   import Modal from "./components/Modal.svelte";
@@ -15,7 +15,7 @@
 
   let config = $state(null);
   let error = $state("");
-  let route = $state(parseRoute(location.hash));
+  const route = $derived(address.route);
   let confirmBusy = $state(false);
 
   api("/api/config")
@@ -40,7 +40,7 @@
   onhashchange={() => {
     notice.open = false;
     if (!confirmBusy) confirmation.open = false;
-    route = parseRoute(location.hash);
+    readAddress();
   }}
 />
 

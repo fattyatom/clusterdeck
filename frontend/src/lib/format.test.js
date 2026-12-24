@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fmtBytes, fmtCores, fmtValue, fmtAgo, pct, bounds, linePath, parseRoute, rolloutsHref, releasesHref, appsHref, fmtAge, shortRev, autoRollbackText, linkify, matchesApp, pointAt, seriesStats, panelTarget, fmtDuration, shortTag } from "./format.js";
+import { fmtBytes, fmtCores, fmtValue, fmtAgo, pct, bounds, linePath, parseRoute, rolloutsHref, releasesHref, appsHref, fmtAge, shortRev, autoRollbackText, linkify, matchesApp, parseQuery, withQuery, pointAt, seriesStats, panelTarget, fmtDuration, shortTag } from "./format.js";
 
 test("fmtBytes picks a binary unit", () => {
   assert.equal(fmtBytes(512), "512 B");
@@ -60,6 +60,22 @@ test("parseRoute round-trips rollouts and apps links", () => {
   assert.deepEqual(parseRoute(appsHref()), { view: "apps", env: "", group: "" });
   assert.deepEqual(parseRoute(appsHref("testing")), { view: "apps", env: "testing", group: "" });
   assert.deepEqual(parseRoute(appsHref("production", "my app")), { view: "apps", env: "production", group: "my app" });
+});
+
+test("an address carries filters after its page", () => {
+  assert.deepEqual(parseRoute("#apps/testing/shop?q=web"), { view: "apps", env: "testing", group: "shop" });
+  assert.deepEqual(parseQuery("#apps/testing?q=web+shop&x=a%3Fb"), { q: "web shop", x: "a?b" });
+  assert.deepEqual(parseQuery("#load?range=1h?2"), { range: "1h?2" });
+  assert.deepEqual(parseQuery("#load"), {});
+  assert.deepEqual(parseQuery(""), {});
+  assert.deepEqual(parseQuery("#apps?q=%"), { q: "%" });
+});
+
+test("withQuery changes some filters and keeps the rest", () => {
+  assert.equal(withQuery("#apps/testing", { q: "a b&c" }), "#apps/testing?q=a+b%26c");
+  assert.equal(withQuery("#load?range=24h&x=1", { range: "1h" }), "#load?range=1h&x=1");
+  assert.equal(withQuery("#load?range=24h", { range: "" }), "#load");
+  assert.equal(withQuery("", { phase: "Failed" }), "#overview?phase=Failed");
 });
 
 test("parseRoute falls back to Overview for a link that is not valid percent-encoding", () => {
