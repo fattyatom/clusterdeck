@@ -80,6 +80,17 @@ export function zoomed({ from, to }) {
   return Number(from) < Number(to) ? { from: Number(from), to: Number(to) } : null;
 }
 
+export const RANGES = ["1h", "6h", "24h", "7d"];
+export const DEFAULT_RANGE = "6h";
+
+// timeOf is the time that the address names: as the server is asked for it, and as text.
+export function timeOf(query) {
+  const zoom = zoomed(query);
+  if (zoom) return { zoom, params: `from=${zoom.from}&to=${zoom.to}`, text: `${fmtTime(zoom.from, 86400000)} to ${fmtTime(zoom.to, 86400000)}` };
+  const range = RANGES.includes(query.range) ? query.range : DEFAULT_RANGE;
+  return { range, params: `range=${range}`, text: `last ${range}` };
+}
+
 export function parseRoute(hash) {
   let parts;
   try {
@@ -93,6 +104,7 @@ export function parseRoute(hash) {
   if (view === "backups") return { view: "tasks" };
   if (view === "docker") return { view: "activity" };
   if (view === "load") return { view: "infra" };
+  if (view === "logs" && parts.length === 3) return { view, env: parts[1], group: parts[2] };
   if (view === "apps") return { view, env: parts[1] ?? "", group: parts[2] ?? "" };
   if (["overview", "containers", "activity", "tasks", "infra"].includes(view)) return { view };
   return { view: "overview" };
@@ -126,6 +138,11 @@ export function containersHref(filters) {
 export function appsHref(env, group) {
   if (!env) return "#apps";
   return group ? `#apps/${encodeURIComponent(env)}/${encodeURIComponent(group)}` : `#apps/${encodeURIComponent(env)}`;
+}
+
+// logsHref opens the logs of an application in one environment.
+export function logsHref(env, group, filters = {}) {
+  return withQuery(`#logs/${encodeURIComponent(env)}/${encodeURIComponent(group)}`, filters);
 }
 
 export function fmtAge(iso, now = Date.now()) {

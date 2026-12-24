@@ -101,41 +101,53 @@ func (s *SigNoz) queryRange(ctx context.Context, requestType string, start, end 
 	return raw, nil
 }
 
-type signozResponse struct {
-	Status string `json:"status"`
-	Data   struct {
-		Data struct {
-			Results []struct {
-				QueryName    string `json:"queryName"`
-				Aggregations []struct {
-					Series []struct {
-						Labels []struct {
-							Key struct {
-								Name string `json:"name"`
-							} `json:"key"`
-							Value any `json:"value"`
-						} `json:"labels"`
-						Values []struct {
-							Timestamp int64   `json:"timestamp"`
-							Value     float64 `json:"value"`
-						} `json:"values"`
-					} `json:"series"`
-				} `json:"aggregations"`
-			} `json:"results"`
+type signozSeries struct {
+	Results []struct {
+		QueryName    string `json:"queryName"`
+		Aggregations []struct {
+			Series []struct {
+				Labels []struct {
+					Key struct {
+						Name string `json:"name"`
+					} `json:"key"`
+					Value any `json:"value"`
+				} `json:"labels"`
+				Values []struct {
+					Timestamp int64   `json:"timestamp"`
+					Value     float64 `json:"value"`
+				} `json:"values"`
+			} `json:"series"`
+		} `json:"aggregations"`
+	} `json:"results"`
+}
+
+// signozData reads the data of an answer, unless that says it failed.
+func signozData(raw []byte, into any) error {
+	var r struct {
+		Status string `json:"status"`
+		Data   struct {
+			Data json.RawMessage `json:"data"`
 		} `json:"data"`
-	} `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return fmt.Errorf("signoz: decode: %w", err)
+	}
+	if r.Status != "success" {
+		return fmt.Errorf("signoz: status %q: %s", r.Status, truncate(string(raw), 300))
+	}
+	if err := json.Unmarshal(r.Data.Data, into); err != nil {
+		return fmt.Errorf("signoz: decode: %w", err)
+	}
+	return nil
 }
 
 func parseSigNoz(raw []byte) ([]Series, error) {
-	var r signozResponse
-	if err := json.Unmarshal(raw, &r); err != nil {
-		return nil, fmt.Errorf("signoz: decode: %w", err)
-	}
-	if r.Status != "success" {
-		return nil, fmt.Errorf("signoz: status %q: %s", r.Status, truncate(string(raw), 300))
+	var r signozSeries
+	if err := signozData(raw, &r); err != nil {
+		return nil, err
 	}
 	out := []Series{}
-	for _, res := range r.Data.Data.Results {
+	for _, res := range r.Results {
 		for _, agg := range res.Aggregations {
 			for _, s := range agg.Series {
 				var parts []string

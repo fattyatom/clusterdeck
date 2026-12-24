@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -45,6 +46,43 @@ func (wave) Machines(_ context.Context, now time.Time) ([]metrics.Machine, error
 		{Name: "server-1", Kind: "VM", On: "hyper-1", Status: running, CPUUsageMilli: n(2300), CPUTotalMilli: n(4000), MemUsageBytes: n(6 << 30), MemTotalBytes: n(8 << 30), Started: up(15)},
 		{Name: "spare", Kind: "VM", On: "hyper-1", Status: platform.Status{Text: "stopped", Tone: platform.Muted}, CPUUsageMilli: n(0), CPUTotalMilli: n(2000), MemUsageBytes: n(0), MemTotalBytes: n(4 << 30)},
 	}, nil
+}
+
+// SearchLogs has a line of every source each few minutes, some of them trouble.
+func (wave) SearchLogs(_ context.Context, q metrics.LogSearch) (*metrics.FoundLogs, error) {
+	out := &metrics.FoundLogs{Lines: []metrics.FoundLine{}, Series: []metrics.Series{{Label: "Errors"}, {Label: "Warnings"}}}
+	step := metrics.StepFor(q.End.Sub(q.Start))
+	texts := map[string]string{"error": "ERROR payment provider answered 503", "warn": "WARN slow query took 2.4s", "info": `{"level":"info","msg":"GET /health","status":200}`}
+	for t := q.End.Truncate(step); t.After(q.Start); t = t.Add(-step) {
+		minute := t.Unix() / 60
+		level := "info"
+		switch {
+		case minute%11 == 0:
+			level = "error"
+		case minute%5 == 0:
+			level = "warn"
+		}
+		source := q.Sources[int(minute)%len(q.Sources)]
+		name := source.Service
+		if name == "" {
+			name = source.Workloads[0] + "-7d9f-gone"
+		}
+		found := strings.Contains(strings.ToLower(texts[level]), strings.ToLower(q.Text))
+		for i, l := range []string{"error", "warn"} {
+			n := 0.0
+			if found && l == level {
+				n = 1
+			}
+			out.Series[i].Points = append(out.Series[i].Points, metrics.Point{T: t.UnixMilli(), V: n})
+		}
+		if found && (q.Level == "" || q.Level == level) {
+			out.Lines = append(out.Lines, metrics.FoundLine{Time: t, Level: level, Text: texts[level], Source: name, Fields: map[string]string{"service.name": name, "stream": "stdout"}})
+		}
+	}
+	for i := range out.Series {
+		slices.Reverse(out.Series[i].Points)
+	}
+	return out, nil
 }
 
 func (wave) Name() string { return "demo" }

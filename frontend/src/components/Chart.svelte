@@ -5,14 +5,14 @@
   // highlight: a label to bring forward; onpick(label): a series was clicked;
   // onhover(label|null): the series under the pointer or legend changed;
   // only: the label to draw alone, on a scale of its own; onzoom({from, to}): a
-  // part of the time was dragged over.
-  let { series, unit, limit = 6, height = 160, highlight = null, only = null, onpick, onhover, onzoom } = $props();
+  // part of the time was dragged over; colors: a class for each series.
+  let { series, unit, limit = 6, height = 160, highlight = null, only = null, colors = [], onpick, onhover, onzoom } = $props();
   const W = 300;
   const H = 150;
   const alone = $derived(series.filter((s) => s.label === only));
   const shown = $derived(alone.length ? alone : limit ? series.slice(0, limit) : series);
   const b = $derived(bounds(shown));
-  const colorOf = (s) => `c${(series.indexOf(s) % 6) + 1}`;
+  const colorOf = (s) => colors[series.indexOf(s)] ?? `c${(series.indexOf(s) % 6) + 1}`;
   const latest = (s) => (s.points.length ? s.points[s.points.length - 1].v : null);
 
   let hoverT = $state(null); // time under the pointer

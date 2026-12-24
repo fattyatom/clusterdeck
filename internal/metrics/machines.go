@@ -2,7 +2,6 @@ package metrics
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -216,15 +215,12 @@ func (s *SigNoz) readings(ctx context.Context, now time.Time) (map[string][]read
 	if err != nil {
 		return nil, err
 	}
-	var r signozResponse
-	if err := json.Unmarshal(raw, &r); err != nil {
-		return nil, fmt.Errorf("signoz: decode: %w", err)
-	}
-	if r.Status != "success" {
-		return nil, fmt.Errorf("signoz: status %q: %s", r.Status, truncate(string(raw), 300))
+	var r signozSeries
+	if err := signozData(raw, &r); err != nil {
+		return nil, err
 	}
 	out := map[string][]reading{}
-	for _, res := range r.Data.Data.Results {
+	for _, res := range r.Results {
 		i := slices.IndexFunc(machineQueries, func(q machineQuery) bool { return q.name == res.QueryName })
 		if i < 0 {
 			continue
