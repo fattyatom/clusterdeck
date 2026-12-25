@@ -16,13 +16,17 @@ type Owner struct {
 	Restarts int32           `json:"restarts"`
 }
 
+func OwnerOf(env string, g Group) *Owner {
+	return &Owner{Env: env, Group: g.Key, Status: g.Status, Ready: g.Ready, Desired: g.Desired, Restarts: g.Restarts}
+}
+
 // Owners gives the application of every workload and pod that has one, by
 // namespace, kind and name: "shop/pod/web-1".
 func Owners(apps []App) map[string]*Owner {
 	owners := map[string]*Owner{}
 	for _, env := range Catalog(apps, nil, nil) {
 		for _, g := range env.Groups {
-			o := &Owner{Env: env.ID, Group: g.Key, Status: g.Status, Ready: g.Ready, Desired: g.Desired, Restarts: g.Restarts}
+			o := OwnerOf(env.ID, g)
 			for _, a := range g.Apps {
 				for _, w := range a.Workloads {
 					owners[a.Namespace+"/"+strings.ToLower(w.Kind)+"/"+w.Name] = o

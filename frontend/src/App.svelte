@@ -61,7 +61,7 @@
   {#if error}
     <p class="err">{error}</p>
   {:else if config}
-    {#if route.view === "overview"}<Overview />
+    {#if route.view === "overview"}<Overview {config} />
     {:else if route.view === "apps"}<Apps {config} env={route.env} group={route.group} />
     {:else if route.view === "app" || route.view === "releases"}{#key JSON.stringify(route)}<AppReleases {config} target={route} />{/key}
     {:else if route.view === "logs"}{#key `${route.env}/${route.group}`}<AppLogs env={route.env} group={route.group} />{/key}

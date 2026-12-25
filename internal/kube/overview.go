@@ -44,7 +44,8 @@ type Overview struct {
 	LiveUsage  bool           `json:"liveUsage"`
 }
 
-const maxWarnings = 15
+// maxWarnings leaves enough of them when a reader has dismissed some.
+const maxWarnings = 100
 
 func (c *Client) Overview(ctx context.Context) (*Overview, error) {
 	nodes, err := c.Core.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
