@@ -3,6 +3,7 @@ package kube
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -239,6 +240,19 @@ func TestAppsGroupsWorkloadsAndPods(t *testing.T) {
 	}
 	if web, worker := shop.Workloads[0], shop.Workloads[1]; web.Status.Text != "1/1 ready" || worker.Status.Tone != "bad" || web.Pods[0].Status.Text != "Running" {
 		t.Fatalf("statuses = %+v", shop.Workloads)
+	}
+}
+
+func TestWarningsAreTheNewestOnesAndNotEndless(t *testing.T) {
+	var events []runtime.Object
+	for i := range maxWarnings + 5 {
+		events = append(events, &corev1.Event{ObjectMeta: metav1.ObjectMeta{Name: fmt.Sprint(i), Namespace: "a"}, Type: corev1.EventTypeWarning,
+			Reason: fmt.Sprint(i), LastTimestamp: metav1.NewTime(now.Add(-time.Duration(i) * time.Minute))})
+	}
+	c, _ := newClient(t, nil, events...)
+	got, err := c.warnings(context.Background())
+	if err != nil || len(got) != maxWarnings || got[0].Reason != "0" || got[maxWarnings-1].Reason != fmt.Sprint(maxWarnings-1) {
+		t.Fatalf("%d warnings (%v)", len(got), err)
 	}
 }
 

@@ -3,8 +3,10 @@
   import { poll } from "../lib/poll.svelte.js";
   import { fmtAgo, containersHref } from "../lib/format.js";
   import ItemLink from "../components/ItemLink.svelte";
-  import DataTable from "../components/DataTable.svelte";
+  import AppErrors from "../components/AppErrors.svelte";
+  import DismissTable from "../components/DismissTable.svelte";
 
+  let { config } = $props();
   const page = poll(() => api("/api/overview"));
   const ov = $derived(page.data);
 
@@ -32,12 +34,13 @@
     <div class="card kpi"><div class="v">{ov.namespaces}</div><div class="l">namespaces</div></div>
   </div>
 
+  {#if config.appLogs}<AppErrors />{/if}
+
   <h2>Recent warnings</h2>
-  {#if ov.warnings.length}
-    <DataTable name="warnings" head={warningHead} rows={ov.warnings}>
-      {#snippet children(rows)}{#each rows as e}
-        <tr><td>{fmtAgo(e.time)}</td><td class="mono"><ItemLink owner={e.owner}>{e.namespace}/{e.object}</ItemLink></td><td>{e.reason}</td><td>{e.message}</td></tr>
-      {/each}{/snippet}
-    </DataTable>
-  {:else}<p class="muted">No warning events.</p>{/if}
+  <p class="small muted">From Kubernetes, which keeps them for an hour unless it is set otherwise.</p>
+  <DismissTable name="warnings" head={warningHead} rows={ov.warnings} keyOf={(e) => `${e.namespace}/${e.object} ${e.reason}`} timeOf={(e) => e.time} empty="No warning events.">
+    {#snippet cells(e)}
+      <td>{fmtAgo(e.time)}</td><td class="mono"><ItemLink owner={e.owner}>{e.namespace}/{e.object}</ItemLink></td><td>{e.reason}</td><td>{e.message}</td>
+    {/snippet}
+  </DismissTable>
 {/if}

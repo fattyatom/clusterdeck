@@ -48,6 +48,16 @@ func (wave) Machines(_ context.Context, now time.Time) ([]metrics.Machine, error
 	}, nil
 }
 
+func (wave) CountErrors(_ context.Context, start, end time.Time) ([]metrics.ErrorCount, error) {
+	hours := int64(end.Sub(start).Hours())
+	out := []metrics.ErrorCount{{Namespace: "shop", Pod: "web-7d9f-gone", Count: 5 * hours, Last: end.Add(-4 * time.Minute)}}
+	if hours > 1 {
+		out = append(out, metrics.ErrorCount{Namespace: "photos", Pod: "server-6b8-pqrst", Count: hours, Last: end.Add(-3 * time.Hour)},
+			metrics.ErrorCount{Service: "status", Env: "production", Count: 3, Last: end.Add(-9 * time.Hour)})
+	}
+	return out, nil
+}
+
 // SearchLogs has a line of every source each few minutes, some of them trouble.
 func (wave) SearchLogs(_ context.Context, q metrics.LogSearch) (*metrics.FoundLogs, error) {
 	out := &metrics.FoundLogs{Lines: []metrics.FoundLine{}, Series: []metrics.Series{{Label: "Errors"}, {Label: "Warnings"}}}

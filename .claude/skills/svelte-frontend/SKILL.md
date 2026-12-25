@@ -23,7 +23,7 @@ skill) and unit tests for the logic behind it (here).
     of something that belongs to an app, with its status card), `Badge`, `Chart` and `TimeRange` (Infra, `AppLogs`), `Output` (an action's
     answer, with links), `RestoreDialog`, `RollbackDialog` (every app, of either platform: the server
     sends the versions, the data to choose from and the warnings)
-  - for one page: `Machines`, `Load`, and `UsageBar` (Infra), `LogViewer` (ContainerTable),
+  - for one page: `AppErrors` and `DismissTable` (Overview), `Machines`, `Load`, and `UsageBar` (Infra), `LogViewer` (ContainerTable),
     `Releases` and `Rollout` (AppReleases)
 - `src/lib/*.js`: all logic, each with a `*.test.js` beside it.
   - `api.js`: `api(path)` and `post(path, body)`. They always send

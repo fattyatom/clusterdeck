@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -22,6 +24,47 @@ type fakeLogs struct {
 func (f *fakeLogs) SearchLogs(_ context.Context, q metrics.LogSearch) (*metrics.FoundLogs, error) {
 	f.asked = q
 	return &metrics.FoundLogs{Lines: []metrics.FoundLine{{Text: "hello"}}}, f.err
+}
+
+// CountErrors answers with one more error for each hour asked about.
+func (f *fakeLogs) CountErrors(_ context.Context, start, end time.Time) ([]metrics.ErrorCount, error) {
+	n := int64(end.Sub(start).Hours())
+	out := []metrics.ErrorCount{{Namespace: "shop", Pod: "a-gone", Count: n, Last: end.Add(-10 * time.Minute)}, {Namespace: "shop", Pod: "a-1", Count: 1, Last: end.Add(-time.Hour)}, {Namespace: "elsewhere", Pod: "a-1", Count: 9, Last: end}}
+	if n > 24 {
+		out = append(out, metrics.ErrorCount{Service: "web", Env: "testing", Count: 7, Last: end.Add(-48 * time.Hour)})
+	}
+	return out, f.err
+}
+
+func TestErrorsAreThoseOfAppsInThePastHourDayAndWeek(t *testing.T) {
+	at := time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)
+	answer := func(cluster *fakeCluster, backend metrics.Provider) (int, []appErrors) {
+		s := New(cluster, backend, Options{Docker: fakeDocker{}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return at }})
+		rec := do(s, "GET", "/api/errors", "", nil)
+		var got []appErrors
+		json.Unmarshal(rec.Body.Bytes(), &got)
+		return rec.Code, got
+	}
+	code, got := answer(&fakeCluster{}, &fakeLogs{})
+	if code != http.StatusOK || len(got) != 2 {
+		t.Fatalf("errors: %d %+v, want the two apps that logged some", code, got)
+	}
+	shop, web := got[0], got[1]
+	if shop.Owner.Group != "shop" || shop.Hour != 2 || shop.Day != 25 || shop.Week != 169 || !shop.Last.Equal(at.Add(-10*time.Minute)) {
+		t.Errorf("shop = %+v", shop)
+	}
+	if web.Owner.Group != "web" || web.Owner.Env != "testing" || web.Hour != 0 || web.Day != 0 || web.Week != 7 {
+		t.Errorf("web = %+v", web)
+	}
+	if code, got := answer(&fakeCluster{}, &fakeMetrics{}); code != http.StatusOK || got == nil || len(got) != 0 {
+		t.Errorf("without logs: %d %+v, want an empty list", code, got)
+	}
+	if code, _ := answer(&fakeCluster{}, &fakeLogs{err: metrics.ErrNoAnswer}); code < 500 {
+		t.Errorf("a backend that fails: %d", code)
+	}
+	if code, _ := answer(&fakeCluster{appsErr: errors.New("no apps")}, &fakeLogs{}); code < 500 {
+		t.Errorf("without apps: %d", code)
+	}
 }
 
 func TestAppLogs(t *testing.T) {
