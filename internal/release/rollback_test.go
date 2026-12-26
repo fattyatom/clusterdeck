@@ -107,6 +107,10 @@ func TestPlanForADataRestore(t *testing.T) {
 	if err != nil || p.Kind != PlanRestore || p.To.ID != rolled.ID || p.from != rev3 || p.Snapshot.File != "b" || !p.WithData || p.Release != reverted.ID {
 		t.Fatalf("plan = %+v, %v", p, err)
 	}
+	starting := with(with(rolled, saved("c")), func(r *Release) { r.State, r.Message = StateRollingOut, notHealthyYet+"Progressing" })
+	if p, err := planFor([]Release{good, reverted, starting}, 1); err != nil || p.Snapshot.File != "b" {
+		t.Fatalf("an older version that does not start must not have to time out first: %+v, %v", p, err)
+	}
 	skipped := with(rel("4444444", StateFailed, 150*time.Minute, nil), saved("skipped"))
 	for name, tc := range map[string]struct {
 		backTo string
@@ -136,14 +140,17 @@ func TestPlanForADataRestore(t *testing.T) {
 	}
 
 	for name, list := range map[string][]Release{
-		"restored already":     {good, with(reverted, func(r *Release) { r.Restored = &Restored{} }), rolled},
-		"restored by rollback": {good, reverted, with(rolled, backup(BackupReplaced))},
-		"no snapshot":          {good, with(reverted, backup(BackupNotNeeded)), rolled},
-		"nothing known":        {good, with(reverted, func(r *Release) { r.Backup = nil }), rolled},
-		"still rolling back":   {good, reverted, with(rolled, func(r *Release) { r.State = StateRollingOut })},
-		"not a rollback":       {good, reverted, with(rolled, func(r *Release) { r.Merged = nil })},
-		"rolled back earlier":  {good, reverted, rel("4444444", StateReverted, 90*time.Minute, nil), rolled},
-		"a release since":      {good, reverted, rolled, rel("4444444", StateApplied, time.Minute, nil)},
+		"restored already":      {good, with(reverted, func(r *Release) { r.Restored = &Restored{} }), rolled},
+		"restored by rollback":  {good, reverted, with(rolled, backup(BackupReplaced))},
+		"no snapshot":           {good, with(reverted, backup(BackupNotNeeded)), rolled},
+		"nothing known":         {good, with(reverted, func(r *Release) { r.Backup = nil }), rolled},
+		"still rolling back":    {good, reverted, with(rolled, func(r *Release) { r.State = StateRollingOut })},
+		"still syncing":         {good, reverted, with(with(rolled, saved("c")), func(r *Release) { r.State = StateRollingOut })},
+		"its copy not read yet": {good, reverted, with(rolled, func(r *Release) { r.State, r.Message = StateRollingOut, notHealthyYet+"Progressing" })},
+		"brought data back":     {good, reverted, with(with(rolled, backup(BackupReplaced)), func(r *Release) { r.State, r.Message = StateRollingOut, notHealthyYet+"Progressing" })},
+		"not a rollback":        {good, reverted, with(rolled, func(r *Release) { r.Merged = nil })},
+		"rolled back earlier":   {good, reverted, rel("4444444", StateReverted, 90*time.Minute, nil), rolled},
+		"a release since":       {good, reverted, rolled, rel("4444444", StateApplied, time.Minute, nil)},
 	} {
 		if p, err := planFor(list, 1); !errors.Is(err, kube.ErrInvalid) {
 			t.Errorf("%s: %+v, %v", name, p, err)

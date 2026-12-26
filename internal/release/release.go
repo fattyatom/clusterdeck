@@ -276,6 +276,9 @@ func (r *Release) enter(state State, detail string, at time.Time, op kube.ArgoOp
 	r.State, r.Message, r.Retry = state, detail, retry
 }
 
+// notHealthyYet starts the message of a release that is synced and still starting.
+const notHealthyYet = "synced, Argo CD reports "
+
 // judge says what state Argo CD's operation puts its release in, why, and when.
 func judge(a kube.ArgoApplication, op kube.ArgoOperation, now time.Time) (State, string, time.Time) {
 	finished := now
@@ -306,7 +309,7 @@ func judge(a kube.ArgoApplication, op kube.ArgoOperation, now time.Time) (State,
 	case since > RolloutTimeout:
 		return StateFailed, fmt.Sprintf("still %s %d minutes after the sync", a.Health, int(RolloutTimeout/time.Minute)), now
 	}
-	return StateRollingOut, "synced, Argo CD reports " + a.Health, now
+	return StateRollingOut, notHealthyYet + a.Health, now
 }
 
 // Fold joins a release to the one before it when both come from the same
