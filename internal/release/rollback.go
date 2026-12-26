@@ -350,7 +350,14 @@ func (r *Recorder) nothingElseMoves(ctx context.Context, a kube.ArgoApplication,
 	if err != nil {
 		return fmt.Errorf("the newest change could not be read: %w", err)
 	}
-	if newest == nil || newest.SHA != current.Merged.SHA {
+	seen := current.Merged
+	if (newest == nil || newest.SHA != seen.SHA) && a.Sync == "Synced" {
+		// In sync without a release: what was merged since changes nothing in the cluster.
+		if seen, err = r.Promotions.MergeFor(ctx, *a.Source, a.Revision); err != nil {
+			return fmt.Errorf("the change Argo CD is in sync with could not be read: %w", err)
+		}
+	}
+	if newest == nil || seen == nil || newest.SHA != seen.SHA {
 		return refuse("git has a newer change to this app that is not a release yet; wait for Argo CD to apply it")
 	}
 	open, err := r.Promotions.OpenRollback(ctx, a.Name, current.App, current.Env)
