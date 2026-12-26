@@ -58,10 +58,8 @@ type Options struct {
 	ViewOnlyUsers    []string
 	ActionsEnabled   bool
 	ActionNamespaces []string
-	AutoRollback     bool
 	// AutoRollbackApps are rolled back in git without a person.
 	AutoRollbackApps []string
-	GitRollback      bool
 	Releases         Releases
 	Docker           Docker
 	Stacks           Stacks
@@ -130,7 +128,6 @@ func New(cluster Provider, provider metrics.Provider, opts Options) *Server {
 	s.mux.Handle("GET /api/releases/{id}/rollback", s.read(s.handleRollbackPlan))
 	s.mux.Handle("POST /api/releases/{id}/rollback", s.action(s.handleReleaseRollback))
 	s.mux.Handle("GET /api/activity", s.read(s.handleActivity))
-	s.mux.Handle("POST /api/deployments/{ns}/{name}/rollback", s.action(s.handleRollback))
 	s.mux.Handle("POST /api/argo/{ns}/{app}/rollback-pr", s.action(s.handleRollbackPR))
 	s.mux.Handle("POST /api/cronjobs/{ns}/{name}/run", s.action(s.handleRunCronJob))
 	s.mux.Handle("POST /api/restores/{ns}/{name}/run", s.action(s.handleRunRestore))
@@ -315,9 +312,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) error {
 		"actionsEnabled":   s.actionsOn(userFrom(r)),
 		"actionNamespaces": s.actionNamespaces(),
 		"metricsProvider":  s.metrics.Name(),
-		"autoRollback":     s.opts.AutoRollback,
 		"autoRollbackApps": append([]string{}, s.opts.AutoRollbackApps...),
-		"gitRollback":      s.opts.GitRollback,
 		"releases":         s.opts.Releases != nil,
 		"docker":           s.opts.Docker != nil,
 		"panels":           metrics.Panels,
@@ -471,23 +466,6 @@ func (s *Server) handleRollouts(w http.ResponseWriter, r *http.Request) error {
 	}
 	writeJSON(w, http.StatusOK, rollouts)
 	return nil
-}
-
-func (s *Server) handleRollback(_ http.ResponseWriter, r *http.Request) (string, error) {
-	var body struct {
-		Revision int64 `json:"revision"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		return "", errors.Join(kube.ErrInvalid, err)
-	}
-	if body.Revision < 0 {
-		return "", errors.Join(kube.ErrInvalid, errors.New("revision must be 0 (previous) or a revision number"))
-	}
-	extras, err := s.extras()
-	if err != nil {
-		return "", err
-	}
-	return extras.Rollback(r.Context(), r.PathValue("ns"), r.PathValue("name"), body.Revision, userFrom(r))
 }
 
 func (s *Server) handleRollbackPR(_ http.ResponseWriter, r *http.Request) (string, error) {

@@ -80,12 +80,11 @@ func run(logger *slog.Logger) error {
 	}
 	switch {
 	case cfg.RollbackServiceURL != "":
-		service := &rollback.Client{Reader: github, URL: cfg.RollbackServiceURL, TokenFile: cfg.RollbackServiceTokenFile, Logger: logger}
+		service := &rollback.Client{URL: cfg.RollbackServiceURL, TokenFile: cfg.RollbackServiceTokenFile, Logger: logger}
 		cluster.Git, rollbacks = service, service
 	case github != nil:
 		cluster.Git, rollbacks = github, github
 	}
-	cluster.ReleasedApps = cfg.AutoRollbackApps
 	if github != nil {
 		logger.Info("GitHub access", "app_id", cfg.GitHubAppID, "rollback_service", cfg.RollbackServiceURL)
 	}
@@ -107,9 +106,7 @@ func run(logger *slog.Logger) error {
 		ViewOnlyUsers:    cfg.ViewOnlyUsers,
 		ActionsEnabled:   cfg.ActionsEnabled,
 		ActionNamespaces: cfg.ActionsNamespaces,
-		AutoRollback:     cfg.AutoRollback,
 		AutoRollbackApps: cfg.AutoRollbackApps,
-		GitRollback:      cluster.Git != nil,
 		Static:           web.FS(),
 		Logger:           logger,
 	}
@@ -203,33 +200,11 @@ func run(logger *slog.Logger) error {
 	if watcher != nil && len(watcher.Stacks) > 0 {
 		go watcher.Watch(ctx, cfg.AutoRollbackInterval)
 	}
-	if cfg.AutoRollback {
-		go autoRollback(ctx, cluster, cfg.ActionsNamespaces, cfg.AutoRollbackInterval, logger)
-	}
 	logger.Info("listening", "addr", cfg.ListenAddr, "metrics", provider.Name(), "actions", cfg.ActionsEnabled, "oidc", cfg.OIDC())
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil
-}
-
-func autoRollback(ctx context.Context, cluster *kube.Client, namespaces []string, every time.Duration, logger *slog.Logger) {
-	ticker := time.NewTicker(every)
-	defer ticker.Stop()
-	for {
-		results, err := cluster.AutoRollback(ctx, namespaces)
-		for _, r := range results {
-			logger.Warn("auto rollback", "user", "clusterdeck", "namespace", r.Namespace, "deployment", r.Name, "from", r.From, "to", r.To, "pull_request", r.PullRequest, "reason", r.Reason)
-		}
-		if err != nil {
-			logger.Error("auto rollback check failed", "error", err.Error())
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-	}
 }
 
 func restConfig(kubeconfig string) (*rest.Config, error) {

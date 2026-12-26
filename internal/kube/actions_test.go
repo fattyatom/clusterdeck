@@ -145,7 +145,6 @@ func TestBackupsRestoresAndRollbackStayInsideActionNamespaces(t *testing.T) {
 			_, err := c.RunRestore(ctx, "shop", "restore-db", nil, "shop/restore-db", "me")
 			return err
 		},
-		"rollback": func(c *Client) error { _, err := c.Rollback(ctx, "shop", "web", 0, "me"); return err },
 	}
 	for name, act := range actions {
 		t.Run(name+" outside scope is refused and changes nothing", func(t *testing.T) {
@@ -177,7 +176,8 @@ func TestBackupsRestoresAndRollbackStayInsideActionNamespaces(t *testing.T) {
 
 func TestRolloutsReportRollbackRefusedOutsideActionNamespaces(t *testing.T) {
 	ctx := context.Background()
-	c, _ := newClient(t, nil, rolloutDeployment(3, nil), rs(1, "web:1", 72*time.Hour), rs(2, "web:2", 48*time.Hour), rs(3, "web:3", time.Hour))
+	c, _ := newClient(t, argoDyn(t, gitApp(gitSource, nil)), rolloutDeployment(3, nil), rs(3, "web:3", time.Hour))
+	c.Git = &fakeGit{}
 	c.ActionNamespaces = []string{"shop-testing"}
 	r, err := c.Rollouts(ctx, "shop", "shop")
 	if err != nil || len(r) != 1 {

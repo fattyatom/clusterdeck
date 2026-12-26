@@ -1,11 +1,11 @@
 <script>
   import { post } from "../lib/api.js";
-  import { fmtAgo, shortRev, autoRollbackText } from "../lib/format.js";
+  import { fmtAgo, shortRev } from "../lib/format.js";
   import { confirmAction } from "../lib/notify.svelte.js";
   import Badge from "./Badge.svelte";
   import DataTable from "./DataTable.svelte";
 
-  let { config, r, reload } = $props();
+  let { config, r } = $props();
 
   function rollbackPR(r, revision) {
     const src = r.manager.source;
@@ -18,22 +18,8 @@
     });
   }
 
-  async function rollback(r, revision) {
-    const target = revision ? `revision ${revision}` : "the previous revision";
-    const ran = await confirmAction({
-      title: "Roll back",
-      text: `Roll back ${r.namespace}/${r.name} from revision ${r.revision} to ${target}?`,
-      label: "Roll back",
-      done: "Rollback",
-      run: () => post(`/api/deployments/${r.namespace}/${r.name}/rollback`, { revision: revision || 0 }),
-    });
-    if (ran !== null) reload();
-  }
-
   const icon = { done: "✓", active: "●", failed: "✕", pending: "○" };
-  const canAct = (r) => config.actionsEnabled && r.rollback.allowed;
-  const prMode = (r) => r.rollback.mode === "pull-request";
-  const canPR = (r) => config.actionsEnabled && config.gitRollback && r.manager.source;
+  const canAct = $derived(config.actionsEnabled && r.rollback.allowed);
 </script>
 
 <section class="card rollout">
@@ -67,35 +53,20 @@
   <div class="rollback-box">
     <div class="row">
       <strong>Rollback</strong>
-      {#if config.actionsEnabled}
-        {#if prMode(r)}
-          <button class="danger" disabled={!canAct(r)} onclick={() => rollbackPR(r, r.manager.previousRevision)}>Open rollback PR to {shortRev(r.manager.previousRevision)}</button>
-        {:else}
-          <button class="danger" disabled={!canAct(r)} onclick={() => rollback(r, 0)}>Roll back to previous</button>
-        {/if}
-      {/if}
+      {#if canAct}<button class="danger" onclick={() => rollbackPR(r, r.manager.previousRevision)}>Open rollback PR to {shortRev(r.manager.previousRevision)}</button>{/if}
     </div>
-    {#if !r.rollback.allowed}
-      <p class="small warn">{r.rollback.reason}</p>
-    {:else if r.rollback.reason}
-      <p class="small muted">{r.rollback.reason}</p>
-    {/if}
+    <p class="small {r.rollback.allowed ? "muted" : "warn"}">{r.rollback.reason}</p>
     {#if !config.actionsEnabled}<p class="small muted">Actions are off, so rollback is read-only here.</p>{/if}
-    <p class="small muted">{autoRollbackText(r, config.autoRollback, config.autoRollbackApps)}</p>
-    {#if r.lastAutoRollback}
-      <p class="small warn">Auto-rolled back {fmtAgo(r.lastAutoRollback.at)}: revision {r.lastAutoRollback.from} failed and the previous template was restored as revision {r.lastAutoRollback.to}.</p>
-    {/if}
   </div>
 
   <h4>Revisions</h4>
-  <DataTable head={["Rev", "Image", "Created", "Pods", ""]}>
+  <DataTable head={["Rev", "Image", "Created", "Pods"]}>
     {#each r.history as h (h.revision)}
       <tr class:current={h.current}>
         <td class="rev">{h.revision}{#if h.current}<Badge status={{ text: "current", tone: "good" }} />{/if}</td>
         <td class="mono small">{h.images.join(", ")}{#if h.changeCause}<div class="muted">{h.changeCause}</div>{/if}</td>
         <td>{fmtAgo(h.created)}</td>
         <td>{h.ready}/{h.replicas}</td>
-        <td>{#if config.actionsEnabled && !h.current && r.rollback.mode === "cluster"}<button disabled={!canAct(r)} onclick={() => rollback(r, h.revision)}>Roll back here</button>{/if}</td>
       </tr>
     {/each}
   </DataTable>
@@ -108,7 +79,7 @@
           <td>{s.id}</td>
           <td class="mono">{shortRev(s.revision)}</td>
           <td>{fmtAgo(s.deployedAt)}</td>
-          <td>{#if canPR(r) && s.revision && s.revision !== r.manager.syncRevision}<button onclick={() => rollbackPR(r, s.revision)}>Rollback PR to this</button>{/if}</td>
+          <td>{#if canAct && s.revision && s.revision !== r.manager.syncRevision}<button onclick={() => rollbackPR(r, s.revision)}>Rollback PR to this</button>{/if}</td>
         </tr>
       {/each}
     </DataTable>

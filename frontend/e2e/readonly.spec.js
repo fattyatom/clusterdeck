@@ -71,7 +71,6 @@ test("the API refuses every kind of action", async ({ request, world }) => {
   const app = need(world.apps, (a) => !a.stack && a.workloads.some((w) => w.pods.length), "an app with a pod");
   const w = app.workloads.find((w) => w.pods.length);
   const argo = need(world.apps.flatMap((a) => a.argo), () => true, "an Argo CD application");
-  const deployment = need(world.apps.flatMap((a) => a.workloads.filter((w) => w.kind === "Deployment").map((w) => [a.namespace, w.name])), () => true, "a Deployment");
   const job = need(world.jobs, () => true, "a backup job");
   const tmpl = need(world.templates, () => true, "a restore template");
   const r = need((await world.activity()).releases, (r) => r.env === "testing" && r.state === "applied", "an applied release");
@@ -85,7 +84,6 @@ test("the API refuses every kind of action", async ({ request, world }) => {
     [`/api/argo/${argo.namespace}/${argo.application}/rollback-pr`, { revision: argo.revision }],
     [`/api/workloads/${app.namespace}/${w.kind.toLowerCase()}/${w.name}/restart`, {}],
     [`/api/pods/${app.namespace}/${w.pods[0].name}/restart`, {}],
-    [`/api/deployments/${deployment[0]}/${deployment[1]}/rollback`, { revision: 0 }],
   ];
   for (const [path, data] of posts) {
     const res = await request.post(path, { headers: { "X-Requested-With": "clusterdeck" }, data });

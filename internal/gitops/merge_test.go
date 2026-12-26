@@ -57,7 +57,7 @@ func TestMergeRollbackMergesOnlyWhatItOpened(t *testing.T) {
 	if got["sha"] != "newcommit" || got["merge_method"] != "squash" || got["commit_title"] != "Roll back shop-testing to old1111 and restore its data (#7)" {
 		t.Fatalf("merge = %v, want the commit it wrote pinned", got)
 	}
-	if body := got["commit_message"].(string); !hasTrailer(body, "shop-testing") || strings.HasPrefix(body, "Roll back") {
+	if body := got["commit_message"].(string); !strings.Contains(body, TrailerFor("shop-testing")) || strings.HasPrefix(body, "Roll back") {
 		t.Fatalf("message = %q, want the trailer that marks a rollback kept, and no second title", body)
 	}
 }

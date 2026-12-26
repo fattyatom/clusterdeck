@@ -39,7 +39,7 @@
   {/if}
   <h3>Deployments{found ? ` in ${envLabel(found.env.id).toLowerCase()}` : ""}</h3>
   {#each rollouts as r (r.namespace + "/" + r.name)}
-    <Rollout {config} {r} reload={page.reload} />
+    <Rollout {config} {r} />
   {:else}
     <p class="muted">This app has no Deployments, so there is no rollout history to show.</p>
   {/each}

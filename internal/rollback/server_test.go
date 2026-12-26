@@ -203,12 +203,12 @@ func TestTheClientSendsNothingAboutWhereToWrite(t *testing.T) {
 	}
 	auto := base
 	auto.Auto, auto.User, auto.Reason = true, "clusterdeck", "CrashLoopBackOff"
-	if _, err := c.OpenRollback(ctx, auto); err != nil {
+	if _, err := c.RollBack(ctx, gitops.RestoreRequest{Request: auto}); err != nil {
 		t.Fatal(err)
 	}
 	want := []Request{askData(), askData(), ask(), ask()}
 	want[1].Release, want[1].DataOnly = "r", true
-	want[2].Merge, want[3].Merge = false, false
+	want[2].Merge = false
 	want[3].Auto, want[3].User, want[3].Reason = true, "clusterdeck", "CrashLoopBackOff"
 	if fmt.Sprint(service.asked) != fmt.Sprint(want) {
 		t.Fatalf("asked\n%+v, want\n%+v", service.asked, want)

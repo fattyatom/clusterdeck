@@ -15,36 +15,15 @@ test("an Argo CD app shows its pipeline, revisions and syncs", async ({ page, wo
   await expect(sec.getByRole("heading", { name: "Argo CD syncs" })).toBeVisible();
 });
 
-test("a cluster rollback sends the chosen revision after confirming", async ({ page, world }) => {
+test("a rollback opens a pull request to the commit before", async ({ page, world }) => {
   const { app, r } = need(
     await world.allRollouts(),
-    ({ r }) => r.rollback.mode === "cluster" && r.rollback.allowed && r.history.some((h) => !h.current),
-    "a Deployment that may roll back in the cluster to an older revision",
-  );
-  const target = r.history.find((h) => !h.current);
-  await page.goto(`/#rollouts/${app.namespace}/${app.name}`);
-  const sec = section(page, r);
-  if (r.lastAutoRollback) await expect(sec).toContainText(`revision ${r.lastAutoRollback.from} failed`);
-  await historyRow(sec, target).getByRole("button", { name: "Roll back here" }).click();
-  const req = page.waitForRequest((q) => q.method() === "POST" && q.url().endsWith(`/api/deployments/${r.namespace}/${r.name}/rollback`));
-  await answer(page, { title: "Roll back", text: `Roll back ${r.namespace}/${r.name} from revision ${r.revision} to revision ${target.revision}?`, button: "Roll back" });
-  const sent = await req;
-  expect(sent.postDataJSON()).toEqual({ revision: target.revision });
-  expect((await sent.response()).status()).toBe(200);
-  await expect(dialog(page, "Rollback")).toBeVisible();
-});
-
-test("a self-healing Argo app opens a rollback pull request instead", async ({ page, world }) => {
-  const { app, r } = need(
-    await world.allRollouts(),
-    ({ r }) => r.rollback.mode === "pull-request" && r.rollback.allowed && r.manager.previousRevision && r.manager.source,
-    "a self-healing Argo CD Deployment that rolls back by pull request",
+    ({ r }) => r.rollback.allowed,
+    "a Deployment that may be rolled back",
   );
   const m = r.manager;
   await page.goto(`/#rollouts/${app.namespace}/${app.name}`);
   const sec = section(page, r);
-  await expect(sec).toContainText("self-heal");
-  await expect(sec.getByRole("button", { name: "Roll back here" })).toHaveCount(0);
   await sec.getByRole("button", { name: `Open rollback PR to ${shortRev(m.previousRevision)}` }).click();
   const req = page.waitForRequest((q) => q.method() === "POST" && q.url().endsWith(`/api/argo/${m.namespace}/${m.application}/rollback-pr`));
   await answer(page, { title: "Open rollback PR", text: m.source.path, button: "Open PR" });
@@ -59,38 +38,24 @@ test("an app without Deployments says there is no history", async ({ page }) => 
   await expect(page.getByText("This app has no Deployments")).toBeVisible();
 });
 
-test("a Deployment outside the action namespaces cannot be rolled back", async ({ page, world }) => {
-  const { app, r } = need(await world.allRollouts(), ({ r }) => !world.allowed(r.namespace) && r.rollback.mode === "cluster", "a Deployment outside the action namespaces");
-  await page.goto(`/#rollouts/${app.namespace}/${app.name}`);
-  const sec = section(page, r);
-  await expect(sec).toContainText(`Actions are not enabled in namespace ${r.namespace}, so rollback is read-only here.`);
-  await expect(sec.getByRole("button", { name: "Roll back to previous" })).toBeDisabled();
-  for (const b of await sec.getByRole("button", { name: "Roll back here" }).all()) await expect(b).toBeDisabled();
-});
-
-test("Roll back to previous sends no revision, and Cancel sends nothing", async ({ page, world }) => {
-  const { app, r } = need(await world.allRollouts(), ({ r }) => r.rollback.mode === "cluster" && r.rollback.allowed, "a Deployment that may roll back in the cluster");
-  const path = `/api/deployments/${r.namespace}/${r.name}/rollback`;
-  const sent = [];
-  await page.route(`**${path}`, (route) => {
-    sent.push(route.request().postDataJSON());
-    return route.fulfill({ json: { result: "rolled-back-e2e" } });
+for (const [name, find, reason] of [
+  ["outside the action namespaces", (world, r) => !world.allowed(r.namespace) && r.manager.source, "so rollback is read-only here"],
+  ["that Argo CD does not manage", (world, r) => world.allowed(r.namespace) && r.manager.kind === "none", "Argo CD does not manage this Deployment"],
+]) {
+  test(`a Deployment ${name} offers no rollback and says why`, async ({ page, world }) => {
+    const { app, r } = need(await world.allRollouts(), ({ r }) => find(world, r), `a Deployment ${name}`);
+    await page.goto(`/#rollouts/${app.namespace}/${app.name}`);
+    const sec = section(page, r);
+    await expect(sec).toContainText(reason);
+    await expect(sec.getByRole("heading", { name: "Revisions" })).toBeVisible();
+    await expect(sec.getByRole("button")).toHaveCount(0);
   });
-  await page.goto(`/#rollouts/${app.namespace}/${app.name}`);
-  const go = section(page, r).getByRole("button", { name: "Roll back to previous" });
-  await go.click();
-  await answer(page, { title: "Roll back", text: "to the previous revision?", button: "Cancel" });
-  expect(sent).toEqual([]);
-  await go.click();
-  await answer(page, { title: "Roll back", button: "Roll back" });
-  await expect(dialog(page, "Rollback")).toContainText("rolled-back-e2e");
-  expect(sent).toEqual([{ revision: 0 }]);
-});
+}
 
 test("an older Argo CD sync can be chosen for the rollback pull request", async ({ page, world }) => {
   const { app, r } = need(
     await world.allRollouts(),
-    ({ r }) => r.manager.source && r.manager.history.some((s) => s.revision && s.revision !== r.manager.syncRevision),
+    ({ r }) => r.rollback.allowed && r.manager.history.some((s) => s.revision && s.revision !== r.manager.syncRevision),
     "an Argo CD Deployment with an older sync",
   );
   const m = r.manager;

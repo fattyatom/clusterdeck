@@ -14,7 +14,7 @@ undo it. Where it would, the rollback is a pull request.
 |---|---|---|
 | Overview | Nodes ready, pod phases, the errors each app logged in the past hour, day and week, each count a link to those lines, and recent warning events. **Dismiss** hides one in your browser until it happens again | Kubernetes API, SigNoz (optional) |
 | Apps | A sidebar per environment (Testing, Production, Platform) listing each application by name. An application's page has its Argo CD sync and health with **Deploy**, every workload and pod with state, restarts, age, node and logs, **Restart** per pod, **Rolling restart** per workload and **Restart all**, and its namespace's backups with **Run now** and **Restore**. **Logs** opens [the logs of the whole app](#logs). An app that [doco-cd](https://github.com/kimdre/doco-cd) deploys has the same page, with its health, commit, services and jobs, and **Roll back** to an earlier version, a backup of its data, or both, by pull request | Kubernetes API, Argo CD `Application`s (optional), backup CronJobs, doco-cd (optional) |
-| App → Releases | Every release of the application in testing and production, side by side: what was merged, by whom, and a timeline of what Argo CD did with it. Below it, per Deployment: a Synced → Rolled out → Available → Healthy pipeline, the last 10 revisions with their images, Argo CD sync history, **Roll back** to any revision, and opt-in **auto-rollback** | Release records (below), Deployments, ReplicaSets, pods, Argo CD `Application`s |
+| App → Releases | Every release of the application in testing and production, side by side: what was merged, by whom, and a timeline of what Argo CD did with it. Below it, per Deployment: a Synced → Rolled out → Available → Healthy pipeline, the last 10 revisions with their images, Argo CD sync history with a **rollback pull request** to any earlier one | Release records (below), Deployments, ReplicaSets, pods, Argo CD `Application`s |
 | Containers | Every pod and every container of a Docker app in one list to sort and filter: state, restarts, age, node, images, a link to its app, logs, and **Restart** for the pods of an app; CPU and memory of a pod | Kubernetes API, metrics-server (optional), doco-cd (optional) |
 | Activity | Releases under way or in trouble, Argo CD applications not synced or not healthy, promotion and rollback pull requests that have not reached the cluster with what each waits on, everything released in the last day, and doco-cd's newest deployment run and those that failed, for both environments | Release records (below), GitHub (optional), doco-cd (optional) |
 | Tasks | Every backup and restore-check CronJob, and every scheduled job of a Docker app, in one list to sort and filter: health, last run and success, next run. For a CronJob also its last 5 runs and **Run now** | CronJobs and Jobs you label, doco-cd (optional) |
@@ -183,17 +183,9 @@ Each Deployment of an app gets a pipeline:
 | Available | Every replica is available | the rollout failed |
 | Healthy | No new pod has a problem, and Argo CD (if any) reports `Healthy` | a new pod has one of the problems above |
 
-**Roll back** does what `kubectl rollout undo` does: it puts an earlier
-ReplicaSet's pod template back on the Deployment, and records a Kubernetes
-Event saying who did it. Whether it is offered depends on who owns the
-Deployment:
-
-| Owner | Rollback |
-|---|---|
-| Nothing (plain `kubectl`, Helm) | Offered |
-| Argo CD, manual sync | Offered |
-| Argo CD, auto-sync without self-heal | Offered, with a warning: Argo CD shows the app `OutOfSync` and re-applies git on the next change |
-| Argo CD, auto-sync **with self-heal** | **By pull request** when a GitHub token is configured (below); otherwise refused, because Argo CD would undo it within seconds |
+Every rollback goes through git, so clusterdeck never puts an earlier version on the
+cluster by itself. A Deployment that no Argo CD Application manages can only be rolled
+back with the tool that deployed it.
 
 clusterdeck finds the owning Argo CD Application from the
 `argocd.argoproj.io/tracking-id` annotation, then the
@@ -202,10 +194,9 @@ Deployment's namespace.
 
 ### Rollback by pull request
 
-With self-heal on, only git can roll an app back. When `gitops.github` is
-configured, the rollback button on a self-healed app opens a pull request
-instead of touching the cluster, and each earlier entry in the Argo CD sync
-history gets a **Rollback PR to this** button.
+When `gitops.github` is configured, the **Open rollback PR** button on an app's rollouts
+goes back to the commit before, and each earlier entry in the Argo CD sync history gets a
+**Rollback PR to this** button.
 
 The pull request restores the Application's `spec.source.path` to exactly what
 it was at the chosen synced commit: changed files go back, files added since
@@ -276,37 +267,6 @@ The pod also needs outbound HTTPS to `api.github.com` (or your
 RBAC cannot scope a pull request, so with `actions.namespaces` set,
 clusterdeck itself refuses a rollback pull request for an Application whose
 destination namespace is not in that list.
-
-### Auto-rollback
-
-This looks at single Deployments. For whole releases, with their data, see [Rolling back
-without a person](#rolling-back-without-a-person); the applications listed there are left out here.
-
-**Auto-rollback** is opt-in twice: the install needs
-`actions.autoRollback.enabled: true`, and each Deployment needs
-
-```yaml
-metadata:
-  annotations:
-    clusterdeck.io/auto-rollback: "true"
-    clusterdeck.io/rollback-grace: 5m
-```
-
-Every 30 s, clusterdeck rolls a Deployment back to its previous revision when
-the newest revision has failed (see the table above) for longer than the grace
-period (default 5m), or at once when its progress deadline has passed. It never
-rolls back a revision that is itself an auto-rollback, so a bad previous
-revision cannot cause a loop: it stops and waits for a person. It records what
-it did in `clusterdeck.io/auto-rollback-from`, `-to` and `-at` annotations, a
-Warning Event and a log line.
-
-For a self-healed app in pull-request mode, auto-rollback **opens** the
-pull request to the previous synced commit and leaves merging to you. It opens
-at most one per failing commit (the branch name carries that commit), and none
-at all once a clusterdeck rollback of the app has landed after the previous
-commit, so a rollback that still fails stops for a person rather than rolling
-"back" to the bad commit. Only Deployments are covered; StatefulSets and
-DaemonSets are not.
 
 ## Health of a backup
 
@@ -682,7 +642,7 @@ The binary reads environment variables; the chart sets them from values.
 | `OIDC_USER_CLAIM`, `OIDC_SCOPES` | `email`, `openid,email,profile` |
 | `SESSION_SECRET`, `SESSION_TTL`, `SESSION_MAX_AGE` | random per start, `168h` idle, `720h` absolute (at least `SESSION_TTL`) |
 | `ACTIONS_ENABLED` | `false`; needs `AUTH_HEADER` or OIDC login |
-| `ACTIONS_NAMESPACES` | empty: all namespaces (every action: run backup, restore, restart, rollback and deploy; auto-rollback scope; and the Applications a rollback pull request or deploy may target, by destination namespace. The chart also scopes RBAC to it) |
+| `ACTIONS_NAMESPACES` | empty: all namespaces (every action: run backup, restore, restart, rollback and deploy; and the Applications a rollback pull request or deploy may target, by destination namespace. The chart also scopes RBAC to it) |
 | `AUTO_ROLLBACK_ENABLED`, `AUTO_ROLLBACK_INTERVAL` | `false`, `30s`; needs `ACTIONS_ENABLED` |
 | `AUTO_ROLLBACK_APPS` | empty; the apps that are [rolled back without a person](#rolling-back-without-a-person), comma-separated: Argo CD applications, and stacks as `docker/<stack>`. Needs `AUTO_ROLLBACK_ENABLED`, `ROLLBACK_SERVICE_URL`, `RELEASES_REPO` and `RELEASES_ENV=testing`, and for stacks `DOCO_CD_DEPLOY_CONFIG` |
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` | empty; both or neither; the App wins over `GITHUB_TOKEN` |
@@ -714,8 +674,8 @@ make demo
 ```
 
 `make demo` serves the real UI against a fake cluster on `:8099` with actions
-on, including a failing rollout, an Argo CD self-healed app and an
-auto-rollback record. For UI work, run it and `npm run dev` in `frontend/`
+on, including a failing rollout and an Argo CD self-healed app. For UI
+work, run it and `npm run dev` in `frontend/`
 (Vite proxies `/api` to the demo).
 
 ### Tests

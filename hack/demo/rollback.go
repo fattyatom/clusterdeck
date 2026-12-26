@@ -86,10 +86,6 @@ func (g *demoGit) StackVersions(_ context.Context, _ gitops.Stacks, name, _ stri
 	}, nil
 }
 
-func (g *demoGit) RolledBackSince(context.Context, gitops.Source, string, string) (bool, error) {
-	return false, nil
-}
-
 // demoRollbackService runs the real rollback service on a port of its own, and
 // returns the client clusterdeck asks it with.
 func demoRollbackService(cs *fake.Clientset, cluster *kube.Client) *rollback.Client {
@@ -121,5 +117,5 @@ func demoRollbackService(cs *fake.Clientset, cluster *kube.Client) *rollback.Cli
 		log.Fatal(err)
 	}
 	go func() { log.Fatal(http.Serve(listener, rollback.Handler(callers, service))) }()
-	return &rollback.Client{Reader: git, URL: "http://" + listener.Addr().String(), TokenFile: tokenFile, Logger: logger}
+	return &rollback.Client{URL: "http://" + listener.Addr().String(), TokenFile: tokenFile, Logger: logger}
 }

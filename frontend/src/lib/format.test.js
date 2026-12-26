@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { containersHref, fmtBytes, fmtCores, fmtValue, fmtAgo, pct, bounds, linePath, parseRoute, rolloutsHref, releasesHref, appsHref, fmtAge, shortRev, autoRollbackText, linkify, matchesApp, parseQuery, withQuery, pointAt, seriesStats, zoomed, timeOf, logsHref, shortTag } from "./format.js";
+import { containersHref, fmtBytes, fmtCores, fmtValue, fmtAgo, pct, bounds, linePath, parseRoute, rolloutsHref, releasesHref, appsHref, fmtAge, shortRev, linkify, matchesApp, parseQuery, withQuery, pointAt, seriesStats, zoomed, timeOf, logsHref, shortTag } from "./format.js";
 
 test("containersHref keeps only the filters that are set, safe for an address", () => {
   assert.equal(containersHref({ q: "node a&b", phase: "" }), "#containers?q=node+a%26b");
@@ -115,20 +115,6 @@ test("fmtAge drops the ago and tolerates missing times", () => {
 test("shortRev", () => {
   assert.equal(shortRev("abcdef1234"), "abcdef1");
   assert.equal(shortRev(""), "–");
-});
-
-test("autoRollbackText explains each state", () => {
-  const r = (auto, allowed, reason = "") => ({ rollback: { auto, allowed, reason, grace: "5m0s" } });
-  const covered = { ...r(false, true), manager: { application: "shop-testing" } };
-  assert.match(autoRollbackText(covered, true, ["shop-testing"]), /^A release that fails is rolled back in git without asking/);
-  assert.match(autoRollbackText(covered, true, ["blog-testing"]), /Annotate/);
-  assert.match(autoRollbackText(covered, false, ["shop-testing"]), /off for this clusterdeck install/);
-  assert.match(autoRollbackText(r(true, true), false), /off for this clusterdeck install/);
-  assert.match(autoRollbackText(r(false, true), true), /Annotate/);
-  assert.match(autoRollbackText(r(true, false, "self-heals"), true), /cannot act, for the reason above/);
-  assert.match(autoRollbackText(r(true, true), true), /after 5m0s/);
-  const pr = { rollback: { auto: true, allowed: true, mode: "pull-request", grace: "5m0s" } };
-  assert.match(autoRollbackText(pr, true), /opens a rollback pull request after 5m0s/);
 });
 
 test("linkify splits out https links only", () => {

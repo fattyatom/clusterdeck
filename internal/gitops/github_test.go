@@ -364,32 +364,6 @@ func TestOpenRollbackRefusals(t *testing.T) {
 	}
 }
 
-func TestRolledBackSince(t *testing.T) {
-	ctx := context.Background()
-	src := request().Source
-	f := newFake()
-	g := client(t, f)
-	if landed, err := g.RolledBackSince(ctx, src, "shop", "old1111aaaa"); err != nil || landed {
-		t.Fatalf("landed = %v err = %v", landed, err)
-	}
-	for _, msg := range []string{"Roll back shop to old1111 (#7)", "Merge pull request #7\n\n" + TrailerFor("shop")} {
-		f.compare = map[string]any{"commits": []any{map[string]any{"sha": "x", "commit": map[string]any{"message": msg}}}}
-		if landed, _ := g.RolledBackSince(ctx, src, "shop", "old1111aaaa"); !landed {
-			t.Fatalf("%q should count as a landed rollback", msg)
-		}
-	}
-	for _, msg := range []string{
-		"Roll back shopfront to abc",
-		"Roll back shop-testing to abc1234\n\nRestores apps/shop.\n\nClusterdeck-Rollback: shop-testing\n",
-		"Roll back shop-testing to abc1234\n\nClusterdeck-Rollback: shop-testing\n",
-	} {
-		f.compare = map[string]any{"commits": []any{map[string]any{"sha": "x", "commit": map[string]any{"message": msg}}}}
-		if landed, _ := g.RolledBackSince(ctx, src, "shop", "old1111aaaa"); landed {
-			t.Fatalf("another app's rollback must not count: %q", msg)
-		}
-	}
-}
-
 func TestOpenRollbackDeletesBranchWhenPullFails(t *testing.T) {
 	f := newFake()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
