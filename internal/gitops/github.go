@@ -158,16 +158,6 @@ func TrailerFor(app string) string {
 	return TrailerKey + app
 }
 
-func hasTrailer(message, app string) bool {
-	want := TrailerFor(app)
-	for _, line := range strings.Split(message, "\n") {
-		if strings.TrimSpace(line) == want {
-			return true
-		}
-	}
-	return false
-}
-
 type apiError struct {
 	Status int
 	Body   string
@@ -352,35 +342,6 @@ func (g *GitHub) baseBranch(ctx context.Context, repo string, src Source) (strin
 
 func TitleFor(app, to string) string {
 	return fmt.Sprintf("Roll back %s to %s", app, short(to))
-}
-
-func (g *GitHub) RolledBackSince(ctx context.Context, src Source, app, since string) (bool, error) {
-	owner, name, ok := ParseRepo(src.RepoURL)
-	if !ok {
-		return false, ErrUnsupported
-	}
-	repo := "/repos/" + owner + "/" + name
-	base, err := g.baseBranch(ctx, repo, src)
-	if err != nil {
-		return false, err
-	}
-	var cmp struct {
-		Commits []struct {
-			Commit struct {
-				Message string `json:"message"`
-			} `json:"commit"`
-		} `json:"commits"`
-	}
-	if err := g.do(ctx, http.MethodGet, repo+"/compare/"+url.PathEscape(since)+"..."+url.PathEscape(base), nil, &cmp); err != nil {
-		return false, err
-	}
-	prefix := fmt.Sprintf("Roll back %s to ", app)
-	for _, c := range cmp.Commits {
-		if strings.HasPrefix(c.Commit.Message, prefix) || hasTrailer(c.Commit.Message, app) {
-			return true, nil
-		}
-	}
-	return false, nil
 }
 
 func (g *GitHub) OpenRollback(ctx context.Context, req Request) (*PullRequest, error) {

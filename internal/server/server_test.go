@@ -36,7 +36,6 @@ type fakeCluster struct {
 	restarted     string
 	podRestart    string
 	synced        string
-	rolledBack    string
 	rollbackPR    string
 	logQuery      kube.LogQuery
 	readErr       error
@@ -111,14 +110,6 @@ func (f *fakeCluster) SyncArgo(_ context.Context, ns, name, user string) (string
 func (f *fakeCluster) Rollouts(_ context.Context, ns, app string) ([]kube.Rollout, error) {
 	return []kube.Rollout{{Namespace: ns, Name: app + "-web", Phase: "complete"}}, nil
 }
-func (f *fakeCluster) Rollback(_ context.Context, ns, name string, rev int64, user string) (string, error) {
-	if ns == f.forbidNS {
-		return "", fmt.Errorf("%w: actions are not enabled in namespace %s", kube.ErrForbidden, ns)
-	}
-	f.rolledBack = fmt.Sprintf("%s/%s@%d by %s", ns, name, rev, user)
-	return "ok", nil
-}
-
 func (f *fakeCluster) RollbackPR(_ context.Context, ns, app, rev, user string) (string, error) {
 	f.rollbackPR = fmt.Sprintf("%s/%s@%s by %s", ns, app, rev, user)
 	return "opened pull request #1: https://example.com/1", nil
@@ -232,7 +223,7 @@ func TestViewOnlyUserSeesEverythingAndActsOnNothing(t *testing.T) {
 				t.Fatalf("config = %v", cfg)
 			}
 			for _, path := range []string{
-				"/api/releases/r1/rollback", "/api/deployments/shop/web/rollback", "/api/argo/argocd/shop/rollback-pr",
+				"/api/releases/r1/rollback", "/api/argo/argocd/shop/rollback-pr",
 				"/api/cronjobs/shop/db-backup/run", "/api/restores/shop/restore-db/run", "/api/workloads/shop/deployment/web/restart",
 				"/api/pods/shop/web-1/restart", "/api/argo/argocd/shop/sync",
 			} {
@@ -241,7 +232,7 @@ func TestViewOnlyUserSeesEverythingAndActsOnNothing(t *testing.T) {
 					t.Errorf("%s: %d %s", path, rec.Code, rec.Body)
 				}
 			}
-			if fc.ranCronJob != "" || fc.restarted != "" || fc.podRestart != "" || fc.synced != "" || fc.rolledBack != "" || fc.rollbackPR != "" || fc.restore.user != "" {
+			if fc.ranCronJob != "" || fc.restarted != "" || fc.podRestart != "" || fc.synced != "" || fc.rollbackPR != "" || fc.restore.user != "" {
 				t.Fatalf("a view-only user changed the cluster: %+v", fc)
 			}
 		})
@@ -421,26 +412,18 @@ func TestLogsEndpoint(t *testing.T) {
 }
 
 func TestRollouts(t *testing.T) {
-	s, fc, _, _ := newServer(Options{AuthHeader: "X-Forwarded-Email", ActionsEnabled: true})
+	s, _, _, _ := newServer(Options{AuthHeader: "X-Forwarded-Email", ActionsEnabled: true})
 	rec := do(s, "GET", "/api/rollouts/shop/shop", "", authed)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"name":"shop-web"`) {
 		t.Fatalf("rollouts: %d %s", rec.Code, rec.Body)
 	}
-	rec = do(s, "POST", "/api/deployments/shop/web/rollback", `{"revision":4}`, authed)
-	if rec.Code != http.StatusOK || fc.rolledBack != "shop/web@4 by me@example.com" {
-		t.Fatalf("rollback: %d %q", rec.Code, fc.rolledBack)
-	}
-	if rec := do(s, "POST", "/api/deployments/shop/web/rollback", `{"revision":-1}`, authed); rec.Code != http.StatusBadRequest {
-		t.Fatalf("negative revision: %d", rec.Code)
-	}
-	ro, fc2, _, _ := newServer(Options{AuthHeader: "X-Forwarded-Email"})
-	if rec := do(ro, "POST", "/api/deployments/shop/web/rollback", `{}`, authed); rec.Code != http.StatusForbidden || fc2.rolledBack != "" {
-		t.Fatalf("read-only rollback: %d", rec.Code)
+	if rec := do(s, "POST", "/api/deployments/shop/web/rollback", `{"revision":0}`, authed); rec.Code != http.StatusNotFound && rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("a rollback that only changes the cluster must not exist: %d %s", rec.Code, rec.Body)
 	}
 }
 
 func TestRollbackPR(t *testing.T) {
-	s, fc, _, logs := newServer(Options{AuthHeader: "X-Forwarded-Email", ActionsEnabled: true, GitRollback: true})
+	s, fc, _, logs := newServer(Options{AuthHeader: "X-Forwarded-Email", ActionsEnabled: true})
 	rec := do(s, "POST", "/api/argo/argocd/shop/rollback-pr", `{"revision":"abc1234"}`, authed)
 	if rec.Code != http.StatusOK || fc.rollbackPR != "argocd/shop@abc1234 by me@example.com" || !strings.Contains(rec.Body.String(), "pull request #1") {
 		t.Fatalf("rollback pr: %d %s %q", rec.Code, rec.Body, fc.rollbackPR)
@@ -448,12 +431,7 @@ func TestRollbackPR(t *testing.T) {
 	if !strings.Contains(logs.String(), "rollback-pr") {
 		t.Fatal("rollback PRs must be audited")
 	}
-	var cfg map[string]any
-	json.Unmarshal(do(s, "GET", "/api/config", "", authed).Body.Bytes(), &cfg)
-	if cfg["gitRollback"] != true {
-		t.Fatalf("config = %v", cfg)
-	}
-	ro, fc2, _, _ := newServer(Options{AuthHeader: "X-Forwarded-Email", GitRollback: true})
+	ro, fc2, _, _ := newServer(Options{AuthHeader: "X-Forwarded-Email"})
 	if rec := do(ro, "POST", "/api/argo/argocd/shop/rollback-pr", `{}`, authed); rec.Code != http.StatusForbidden || fc2.rollbackPR != "" {
 		t.Fatalf("read-only: %d", rec.Code)
 	}
@@ -529,18 +507,17 @@ func TestActionsOutsideActionNamespacesAreForbidden(t *testing.T) {
 	for _, tc := range []struct{ path, body string }{
 		{"/api/cronjobs/shop/db-backup/run", ""},
 		{"/api/restores/shop/restore-db/run", `{"confirm":"shop/restore-db"}`},
-		{"/api/deployments/shop/web/rollback", `{"revision":0}`},
 	} {
 		rec := do(s, "POST", tc.path, tc.body, authed)
 		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "actions are not enabled in namespace shop") {
 			t.Fatalf("%s: %d %s", tc.path, rec.Code, rec.Body)
 		}
 	}
-	if fc.ranCronJob != "" || fc.rolledBack != "" || fc.restore.user != "" {
-		t.Fatalf("refused actions must not run: %q %q %q", fc.ranCronJob, fc.rolledBack, fc.restore.user)
+	if fc.ranCronJob != "" || fc.restore.user != "" {
+		t.Fatalf("refused actions must not run: %q %q", fc.ranCronJob, fc.restore.user)
 	}
-	if n := strings.Count(logs.String(), "action refused or failed"); n != 3 {
-		t.Fatalf("want 3 refusals logged, got %d:\n%s", n, logs)
+	if n := strings.Count(logs.String(), "action refused or failed"); n != 2 {
+		t.Fatalf("want 2 refusals logged, got %d:\n%s", n, logs)
 	}
 }
 

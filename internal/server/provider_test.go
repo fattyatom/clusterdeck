@@ -24,7 +24,6 @@ func TestProviderWithoutKubeExtras(t *testing.T) {
 		{"logs", "GET", "/api/pods/shop/web-1/logs", ""},
 		{"rollouts", "GET", "/api/rollouts/shop/shop", ""},
 		{"pod restart", "POST", "/api/pods/shop/web-1/restart", ""},
-		{"cluster rollback", "POST", "/api/deployments/shop/web/rollback", `{"revision":1}`},
 		{"rollback pull request", "POST", "/api/argo/argocd/shop/rollback-pr", `{"revision":"abc"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -34,7 +33,7 @@ func TestProviderWithoutKubeExtras(t *testing.T) {
 			}
 		})
 	}
-	if fc.podRestart != "" || fc.rolledBack != "" || fc.rollbackPR != "" {
+	if fc.podRestart != "" || fc.rollbackPR != "" {
 		t.Fatalf("an unsupported action ran: %+v", fc)
 	}
 	if strings.Contains(logs.String(), `"msg":"request failed"`) {

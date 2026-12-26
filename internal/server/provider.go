@@ -39,7 +39,6 @@ type KubeExtras interface {
 	PodLogs(ctx context.Context, ns, pod string, q kube.LogQuery) (*kube.Logs, error)
 	RestartPod(ctx context.Context, ns, name string) error
 	Rollouts(ctx context.Context, ns, app string) ([]kube.Rollout, error)
-	Rollback(ctx context.Context, ns, name string, toRevision int64, user string) (string, error)
 	RollbackPR(ctx context.Context, appNS, app, toRevision, user string) (string, error)
 }
 

@@ -292,7 +292,7 @@ func TestRestoreRollbackSaysWhatIsLost(t *testing.T) {
 			t.Errorf("body lacks %q:\n%s", s, body)
 		}
 	}
-	if !strings.HasPrefix(msg, "Roll back shop-testing to old1111 and restore its data\n") || !hasTrailer(msg, "shop-testing") || !strings.Contains(msg, "testing-shop-head222") {
+	if !strings.HasPrefix(msg, "Roll back shop-testing to old1111 and restore its data\n") || !strings.Contains(msg, TrailerFor("shop-testing")) || !strings.Contains(msg, "testing-shop-head222") {
 		t.Errorf("message = %q", msg)
 	}
 }
@@ -432,20 +432,6 @@ func TestHookFolderMayUseAnyKustomizationName(t *testing.T) {
 	head["clusterdeck/kustomization.yml"] = head["clusterdeck/kustomization.yaml"]
 	delete(head, "clusterdeck/kustomization.yaml")
 	openRestore(t, restoreFake(unhookedTarget(), head), restoreRequest())
-}
-
-func TestLandedRestoreCountsAsARollback(t *testing.T) {
-	for _, dataOnly := range []bool{false, true} {
-		f := restoreFake(unhookedTarget(), hookedHead())
-		req := restoreRequest()
-		req.DataOnly = dataOnly
-		openRestore(t, f, req)
-		f.compare = map[string]any{"commits": []any{ghCommit("x", f.posted["/git/commits"][0]["message"].(string), "2026-01-02T00:00:00Z")}}
-		landed, err := client(t, f).RolledBackSince(context.Background(), req.Source, req.App, "old1111aaaa")
-		if err != nil || !landed {
-			t.Errorf("dataOnly=%v: landed = %v err = %v", dataOnly, landed, err)
-		}
-	}
 }
 
 func TestAddListItem(t *testing.T) {

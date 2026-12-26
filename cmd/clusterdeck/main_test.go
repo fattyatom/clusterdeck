@@ -214,7 +214,7 @@ func TestDefaultsServeTheClusterReadOnly(t *testing.T) {
 	p := start(t, map[string]string{"CLUSTER_NAME": "my-cluster"})
 	code, cfg := p.do(t, "GET", "/api/config", nil)
 	if code != 200 || cfg["clusterName"] != "my-cluster" || cfg["actionsEnabled"] != false || cfg["metricsProvider"] != "none" ||
-		cfg["docker"] != false || cfg["releases"] != false || cfg["gitRollback"] != false {
+		cfg["docker"] != false || cfg["releases"] != false {
 		t.Fatalf("config = %d %v, want everything optional off", code, cfg)
 	}
 	for _, path := range []string{"/api/overview", "/api/apps", "/api/containers", "/api/tasks", "/api/restores"} {
@@ -250,7 +250,7 @@ func TestSettingsReachTheServer(t *testing.T) {
 	if code != 200 || cfg["user"] != "alex@example.com" {
 		t.Fatalf("config = %d %v", code, cfg)
 	}
-	for key, want := range map[string]any{"actionsEnabled": true, "autoRollback": true, "gitRollback": true, "releases": true, "docker": true, "metricsProvider": "prometheus"} {
+	for key, want := range map[string]any{"actionsEnabled": true, "releases": true, "docker": true, "metricsProvider": "prometheus"} {
 		if cfg[key] != want {
 			t.Errorf("config %s = %v, want %v", key, cfg[key], want)
 		}
@@ -277,8 +277,8 @@ func TestSettingsReachTheServer(t *testing.T) {
 func TestHalfConfiguredFeaturesStayOffAndSaySo(t *testing.T) {
 	p := start(t, map[string]string{"DOCO_CD_URL": "http://127.0.0.1:1", "DOCO_CD_DEPLOY_CONFIG": ".doco-cd.testing.yml", "RELEASES_REPO": "example/infra", "RELEASES_ENV": "testing", "RELEASES_NAMESPACE": "deck-testing"})
 	_, cfg := p.do(t, "GET", "/api/config", nil)
-	if cfg["docker"] != false || cfg["gitRollback"] != false {
-		t.Errorf("config = %v, want docker and gitRollback off", cfg)
+	if cfg["docker"] != false {
+		t.Errorf("config = %v, want docker off", cfg)
 	}
 	for _, want := range []string{"Docker view off", "rollback of Docker apps off", "there is no GITHUB_TOKEN or GitHub App"} {
 		if !strings.Contains(p.logs.String(), want) {

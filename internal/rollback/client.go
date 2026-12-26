@@ -17,14 +17,8 @@ import (
 	"github.com/fattyatom/clusterdeck/internal/gitops"
 )
 
-// Reader is what a rollback still reads from git with clusterdeck's own access.
-type Reader interface {
-	RolledBackSince(ctx context.Context, src gitops.Source, app, since string) (bool, error)
-}
-
 // Client asks a rollback service for what clusterdeck would otherwise write.
 type Client struct {
-	Reader
 	URL string
 	// TokenFile holds the token of clusterdeck's account. Kubernetes replaces
 	// it before it expires, so it is read for every request.

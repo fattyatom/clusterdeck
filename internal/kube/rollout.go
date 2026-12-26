@@ -2,7 +2,6 @@ package kube
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -25,12 +24,6 @@ const (
 	AnnChangeCause         = "kubernetes.io/change-cause"
 	AnnArgoTracking        = "argocd.argoproj.io/tracking-id"
 	LabelArgoInstance      = "app.kubernetes.io/instance"
-	AnnAutoRollback        = "clusterdeck.io/auto-rollback"
-	AnnRollbackGrace       = "clusterdeck.io/rollback-grace"
-	AnnAutoRollbackFrom    = "clusterdeck.io/auto-rollback-from"
-	AnnAutoRollbackTo      = "clusterdeck.io/auto-rollback-to"
-	AnnAutoRollbackAt      = "clusterdeck.io/auto-rollback-at"
-	DefaultRollbackGrace   = 5 * time.Minute
 	maxHistory             = 10
 	StageDone, StageActive = "done", "active"
 	StageFailed            = "failed"
@@ -79,37 +72,28 @@ type Manager struct {
 	History          []SyncRecord   `json:"history"`
 }
 
+// RollbackPolicy says whether a rollback pull request can be opened, and why not.
 type RollbackPolicy struct {
-	Mode    string `json:"mode"`
 	Allowed bool   `json:"allowed"`
 	Reason  string `json:"reason"`
-	Auto    bool   `json:"auto"`
-	Grace   string `json:"grace"`
-}
-
-type AutoRollbackRecord struct {
-	From int64  `json:"from"`
-	To   int64  `json:"to"`
-	At   string `json:"at"`
 }
 
 type Rollout struct {
-	Namespace    string              `json:"namespace"`
-	Name         string              `json:"name"`
-	Revision     int64               `json:"revision"`
-	Desired      int32               `json:"desired"`
-	Updated      int32               `json:"updated"`
-	Ready        int32               `json:"ready"`
-	Available    int32               `json:"available"`
-	Status       platform.Status     `json:"status"`
-	Phase        string              `json:"-"`
-	Message      string              `json:"message"`
-	Problems     []string            `json:"problems"`
-	Stages       []Stage             `json:"stages"`
-	History      []Revision          `json:"history"`
-	Manager      Manager             `json:"manager"`
-	Rollback     RollbackPolicy      `json:"rollback"`
-	LastAutoBack *AutoRollbackRecord `json:"lastAutoRollback"`
+	Namespace string          `json:"namespace"`
+	Name      string          `json:"name"`
+	Revision  int64           `json:"revision"`
+	Desired   int32           `json:"desired"`
+	Updated   int32           `json:"updated"`
+	Ready     int32           `json:"ready"`
+	Available int32           `json:"available"`
+	Status    platform.Status `json:"status"`
+	Phase     string          `json:"-"`
+	Message   string          `json:"message"`
+	Problems  []string        `json:"problems"`
+	Stages    []Stage         `json:"stages"`
+	History   []Revision      `json:"history"`
+	Manager   Manager         `json:"manager"`
+	Rollback  RollbackPolicy  `json:"rollback"`
 }
 
 type argoApp struct {
@@ -135,7 +119,7 @@ func (c *Client) Rollouts(ctx context.Context, ns, app string) ([]Rollout, error
 	if err != nil {
 		return nil, fmt.Errorf("list pods: %w", err)
 	}
-	apps, _ := c.argoApps(ctx) // the page still shows the rollout; the actions refuse
+	apps, _ := c.argoApps(ctx) // the page still shows the rollout
 	out := []Rollout{}
 	for _, d := range deps.Items {
 		if appName(d.ObjectMeta, d.Spec.Template) != app {
@@ -225,15 +209,11 @@ func (c *Client) describeRollout(d *appsv1.Deployment, allRS []appsv1.ReplicaSet
 
 	r.Manager = managerFor(d, apps)
 	r.Stages = stages(r, d)
-	r.Rollback = rollbackPolicy(d, r.Manager, len(owned), c.Git != nil)
+	r.Rollback = rollbackPolicy(r.Manager, c.Git != nil)
 	if err := c.requireAction(d.Namespace); err != nil && r.Rollback.Allowed {
 		r.Rollback.Allowed, r.Rollback.Reason = false, "Actions are not enabled in namespace "+d.Namespace+", so rollback is read-only here."
 	}
-	if from, ok := d.Annotations[AnnAutoRollbackFrom]; ok {
-		f, _ := strconv.ParseInt(from, 10, 64)
-		t, _ := strconv.ParseInt(d.Annotations[AnnAutoRollbackTo], 10, 64)
-		r.LastAutoBack = &AutoRollbackRecord{From: f, To: t, At: d.Annotations[AnnAutoRollbackAt]}
-	}
+
 	return r
 }
 
@@ -324,43 +304,18 @@ func short(rev string) string {
 	return rev
 }
 
-const (
-	ModeCluster     = "cluster"
-	ModePullRequest = "pull-request"
-	ModeNone        = "none"
-)
-
-func rollbackPolicy(d *appsv1.Deployment, m Manager, revisions int, git bool) RollbackPolicy {
-	p := RollbackPolicy{Mode: ModeCluster, Allowed: true, Auto: d.Annotations[AnnAutoRollback] == "true", Grace: DefaultRollbackGrace.String()}
-	if g, err := time.ParseDuration(d.Annotations[AnnRollbackGrace]); err == nil && g > 0 {
-		p.Grace = g.String()
-	}
-	if m.Kind == "argocd" && m.SelfHeal {
-		p.Mode, p.Allowed = ModeNone, false
-		switch {
-		case !git:
-			p.Reason = fmt.Sprintf("Argo CD application %s self-heals, so it would undo a rollback in the cluster within seconds. Configure a GitHub token to roll back by pull request, or revert in git to the commit before %s.", m.Application, short(m.SyncRevision))
-		case m.Source == nil:
-			p.Reason = fmt.Sprintf("Argo CD application %s self-heals, and rollback by pull request cannot handle it: %s.", m.Application, m.SourceNote)
-		case m.PreviousRevision == "":
-			p.Reason = fmt.Sprintf("Argo CD application %s self-heals, and its sync history has no earlier commit to roll back to.", m.Application)
-		default:
-			p.Mode, p.Allowed = ModePullRequest, true
-			p.Reason = fmt.Sprintf("Argo CD application %s self-heals, so rollback opens a pull request that restores %s to an earlier synced commit. It takes effect when you merge it.", m.Application, strings.Trim(m.Source.Path, "/"))
-		}
-		return p
-	}
+func rollbackPolicy(m Manager, git bool) RollbackPolicy {
 	switch {
-	case d.Spec.Paused:
-		p.Allowed = false
-		p.Reason = "the deployment is paused"
-	case revisions < 2:
-		p.Allowed = false
-		p.Reason = "there is no earlier revision"
-	case m.Kind == "argocd" && m.AutoSync:
-		p.Reason = fmt.Sprintf("Argo CD will show %s OutOfSync and re-apply git on the next change.", m.Application)
+	case m.Kind != "argocd":
+		return RollbackPolicy{Reason: "Argo CD does not manage this Deployment, so there is no earlier commit to go back to. Roll it back with the tool that deployed it."}
+	case !git:
+		return RollbackPolicy{Reason: fmt.Sprintf("A rollback is a pull request, and this install has no GitHub access to open one. Revert in git to the commit before %s.", short(m.SyncRevision))}
+	case m.Source == nil:
+		return RollbackPolicy{Reason: fmt.Sprintf("Rollback by pull request cannot handle Argo CD application %s: %s.", m.Application, m.SourceNote)}
+	case m.PreviousRevision == "":
+		return RollbackPolicy{Reason: fmt.Sprintf("The sync history of Argo CD application %s has no earlier commit to roll back to.", m.Application)}
 	}
-	return p
+	return RollbackPolicy{Allowed: true, Reason: fmt.Sprintf("Rollback opens a pull request that restores %s to an earlier synced commit. It takes effect when you merge it and Argo CD syncs.", strings.Trim(m.Source.Path, "/"))}
 }
 
 // argoApps is empty, without an error, on a cluster that has no Argo CD.
@@ -373,7 +328,7 @@ func (c *Client) argoApps(ctx context.Context) ([]argoApp, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("cannot tell whether Argo CD would undo a rollback: %w", err)
+		return nil, fmt.Errorf("list Argo CD applications: %w", err)
 	}
 	out := make([]argoApp, 0, len(list.Items))
 	for _, item := range list.Items {
@@ -463,96 +418,6 @@ func managerFromApp(match argoApp) Manager {
 	return m
 }
 
-func (c *Client) Rollback(ctx context.Context, ns, name string, toRevision int64, user string) (string, error) {
-	if err := c.requireAction(ns); err != nil {
-		return "", err
-	}
-	d, err := c.Core.AppsV1().Deployments(ns).Get(ctx, name, metav1.GetOptions{})
-	if err != nil {
-		return "", err
-	}
-	rss, err := c.Core.AppsV1().ReplicaSets(ns).List(ctx, metav1.ListOptions{})
-	if err != nil {
-		return "", err
-	}
-	apps, err := c.argoApps(ctx)
-	if err != nil {
-		return "", err
-	}
-	owned := ownedReplicaSets(d, rss.Items)
-	policy := rollbackPolicy(d, managerFor(d, apps), len(owned), c.Git != nil)
-	if policy.Mode == ModePullRequest {
-		return "", fmt.Errorf("%w: this app rolls back by pull request", ErrForbidden)
-	}
-	if !policy.Allowed {
-		return "", fmt.Errorf("%w: %s", ErrForbidden, policy.Reason)
-	}
-	target, err := pickRevision(d, owned, toRevision)
-	if err != nil {
-		return "", err
-	}
-	from := revisionOf(d.ObjectMeta)
-	if err := c.applyRevision(ctx, d, target, nil); err != nil {
-		return "", err
-	}
-	c.event(ctx, d, corev1.EventTypeNormal, "ClusterdeckRollback", fmt.Sprintf("%s rolled back from revision %d to %d", user, from, revisionOf(target.ObjectMeta)))
-	return fmt.Sprintf("rolled back %s/%s from revision %d to %d", ns, name, from, revisionOf(target.ObjectMeta)), nil
-}
-
-func pickRevision(d *appsv1.Deployment, owned []appsv1.ReplicaSet, toRevision int64) (*appsv1.ReplicaSet, error) {
-	current := revisionOf(d.ObjectMeta)
-	if toRevision == current && toRevision != 0 {
-		return nil, fmt.Errorf("%w: revision %d is already current", ErrInvalid, toRevision)
-	}
-	for i, rs := range owned {
-		rev := revisionOf(rs.ObjectMeta)
-		if (toRevision == 0 && rev < current) || (toRevision != 0 && rev == toRevision) {
-			return &owned[i], nil
-		}
-	}
-	if toRevision == 0 {
-		return nil, fmt.Errorf("%w: no revision before %d", ErrInvalid, current)
-	}
-	return nil, fmt.Errorf("%w: revision %d not found (only the last %d are kept)", ErrInvalid, toRevision, len(owned))
-}
-
-func (c *Client) applyRevision(ctx context.Context, d *appsv1.Deployment, target *appsv1.ReplicaSet, annotations map[string]string) error {
-	tmpl := target.Spec.Template.DeepCopy()
-	delete(tmpl.Labels, "pod-template-hash")
-	updated := d.DeepCopy()
-	updated.Spec.Template = *tmpl
-	if len(annotations) > 0 && updated.Annotations == nil {
-		updated.Annotations = map[string]string{}
-	}
-	for k, v := range annotations {
-		updated.Annotations[k] = v
-	}
-	_, err := c.Core.AppsV1().Deployments(d.Namespace).Update(ctx, updated, metav1.UpdateOptions{})
-	return err
-}
-
-func (c *Client) event(ctx context.Context, d *appsv1.Deployment, kind, reason, msg string) {
-	now := metav1.NewTime(c.Now())
-	c.Core.CoreV1().Events(d.Namespace).Create(ctx, &corev1.Event{
-		ObjectMeta:     metav1.ObjectMeta{GenerateName: d.Name + ".", Namespace: d.Namespace},
-		InvolvedObject: corev1.ObjectReference{Kind: "Deployment", APIVersion: "apps/v1", Name: d.Name, Namespace: d.Namespace, UID: d.UID},
-		Type:           kind,
-		Reason:         reason,
-		Message:        msg,
-		Source:         corev1.EventSource{Component: "clusterdeck"},
-		FirstTimestamp: now,
-		LastTimestamp:  now,
-		Count:          1,
-	}, metav1.CreateOptions{})
-}
-
-type AutoRollbackResult struct {
-	Namespace, Name string
-	From, To        int64
-	PullRequest     string
-	Reason          string
-}
-
 func (c *Client) RollbackPR(ctx context.Context, appNS, appName, toRevision, user string) (string, error) {
 	if c.Git == nil {
 		return "", fmt.Errorf("%w: rollback by pull request is not configured", ErrForbidden)
@@ -608,131 +473,4 @@ func (c *Client) actionAllowed(ns string) bool {
 		return true
 	}
 	return slices.Contains(c.ActionNamespaces, ns)
-}
-
-func (c *Client) AutoRollback(ctx context.Context, namespaces []string) ([]AutoRollbackResult, error) {
-	scopes := namespaces
-	if len(scopes) == 0 {
-		scopes = []string{""}
-	}
-	apps, err := c.argoApps(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var done []AutoRollbackResult
-	var failed []error
-	for _, ns := range scopes {
-		deps, err := c.Core.AppsV1().Deployments(ns).List(ctx, metav1.ListOptions{})
-		if err != nil {
-			return done, errors.Join(append(failed, fmt.Errorf("list deployments: %w", err))...)
-		}
-		rsByNS := map[string][]appsv1.ReplicaSet{}
-		podsByNS := map[string][]corev1.Pod{}
-		for i := range deps.Items {
-			d := &deps.Items[i]
-			if d.Annotations[AnnAutoRollback] != "true" || d.Spec.Paused {
-				continue
-			}
-			if _, ok := rsByNS[d.Namespace]; !ok {
-				rss, err := c.Core.AppsV1().ReplicaSets(d.Namespace).List(ctx, metav1.ListOptions{})
-				if err != nil {
-					return done, errors.Join(append(failed, err)...)
-				}
-				pods, err := c.Core.CoreV1().Pods(d.Namespace).List(ctx, metav1.ListOptions{})
-				if err != nil {
-					return done, errors.Join(append(failed, err)...)
-				}
-				rsByNS[d.Namespace], podsByNS[d.Namespace] = rss.Items, pods.Items
-			}
-			res, err := c.autoRollbackOne(ctx, d, rsByNS[d.Namespace], podsByNS[d.Namespace], apps)
-			if err != nil {
-				failed = append(failed, fmt.Errorf("%s/%s: %w", d.Namespace, d.Name, err))
-			}
-			if res != nil {
-				done = append(done, *res)
-			}
-		}
-	}
-	return done, errors.Join(failed...)
-}
-
-func (c *Client) autoRollbackOne(ctx context.Context, d *appsv1.Deployment, rss []appsv1.ReplicaSet, pods []corev1.Pod, apps []argoApp) (*AutoRollbackResult, error) {
-	current := revisionOf(d.ObjectMeta)
-	if to, _ := strconv.ParseInt(d.Annotations[AnnAutoRollbackTo], 10, 64); to != 0 && to == current {
-		return nil, nil
-	}
-	owned := ownedReplicaSets(d, rss)
-	manager := managerFor(d, apps)
-	policy := rollbackPolicy(d, manager, len(owned), c.Git != nil)
-	if !policy.Allowed || slices.Contains(c.ReleasedApps, manager.Application) {
-		return nil, nil
-	}
-	var currentRS *appsv1.ReplicaSet
-	for i := range owned {
-		if revisionOf(owned[i].ObjectMeta) == current {
-			currentRS = &owned[i]
-			break
-		}
-	}
-	if currentRS == nil {
-		return nil, nil
-	}
-	failed, problems := rolloutFailure(d, currentRS, pods)
-	if !failed {
-		return nil, nil
-	}
-	grace := DefaultRollbackGrace
-	if g, err := time.ParseDuration(d.Annotations[AnnRollbackGrace]); err == nil && g > 0 {
-		grace = g
-	}
-	deadline := strings.Contains(strings.Join(problems, ";"), "progress deadline")
-	if !deadline && c.Now().Sub(currentRS.CreationTimestamp.Time) < grace {
-		return nil, nil
-	}
-	reason := strings.Join(problems, "; ")
-	if policy.Mode == ModePullRequest {
-		return c.autoRollbackPR(ctx, d, manager, current, reason)
-	}
-	target, err := pickRevision(d, owned, 0)
-	if err != nil {
-		return nil, nil
-	}
-	newRev := revisionOf(owned[0].ObjectMeta) + 1
-	err = c.applyRevision(ctx, d, target, map[string]string{
-		AnnAutoRollbackFrom: strconv.FormatInt(current, 10),
-		AnnAutoRollbackTo:   strconv.FormatInt(newRev, 10),
-		AnnAutoRollbackAt:   c.Now().UTC().Format(time.RFC3339),
-	})
-	if err != nil {
-		return nil, err
-	}
-	c.event(ctx, d, corev1.EventTypeWarning, "ClusterdeckAutoRollback",
-		fmt.Sprintf("revision %d failed (%s); rolled back to the template of revision %d", current, reason, revisionOf(target.ObjectMeta)))
-	return &AutoRollbackResult{Namespace: d.Namespace, Name: d.Name, From: current, To: revisionOf(target.ObjectMeta), Reason: reason}, nil
-}
-
-func (c *Client) autoRollbackPR(ctx context.Context, d *appsv1.Deployment, m Manager, current int64, reason string) (*AutoRollbackResult, error) {
-	landed, err := c.Git.RolledBackSince(ctx, *m.Source, m.Application, m.PreviousRevision)
-	if err != nil {
-		return nil, err
-	}
-	if landed {
-		return nil, nil
-	}
-	pr, err := c.Git.OpenRollback(ctx, gitops.Request{
-		App: m.Application, Source: *m.Source, FromRevision: m.SyncRevision, ToRevision: m.PreviousRevision,
-		User: "clusterdeck", Reason: fmt.Sprintf("deployment %s, revision %d: %s", d.Name, current, reason), Auto: true,
-	})
-	if errors.Is(err, gitops.ErrExists) || errors.Is(err, gitops.ErrNoChange) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if pr.Existing {
-		return nil, nil
-	}
-	c.event(ctx, d, corev1.EventTypeWarning, "ClusterdeckRollbackPullRequest",
-		fmt.Sprintf("revision %d failed (%s); opened %s to roll %s back to %s", current, reason, pr.URL, m.Application, short(m.PreviousRevision)))
-	return &AutoRollbackResult{Namespace: d.Namespace, Name: d.Name, From: current, PullRequest: pr.URL, Reason: reason}, nil
 }

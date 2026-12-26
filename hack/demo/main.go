@@ -239,9 +239,9 @@ func main() {
 	testWeb := revisioned(dep("shop-testing", "web", "shop", 1, 1), 4, nil)
 	testWorker := revisioned(dep("shop-testing", "worker", "shop", 1, 1), 3, nil)
 	tasks := revisioned(dep("tasks-testing", "tasks", "tasks", 1, 1), 2, nil)
-	srv := revisioned(dep("photos", "server", "photos", 0, 1), 5, map[string]string{kube.AnnAutoRollback: "true"})
+	srv := revisioned(dep("photos", "server", "photos", 0, 1), 5, nil)
 	srv.Status.UpdatedReplicas = 1
-	api := revisioned(dep("blog", "api", "blog", 1, 1), 8, map[string]string{kube.AnnAutoRollback: "true", kube.AnnAutoRollbackFrom: "7", kube.AnnAutoRollbackTo: "8", kube.AnnAutoRollbackAt: now.Add(-40 * time.Minute).UTC().Format(time.RFC3339)})
+	api := revisioned(dep("blog", "api", "blog", 1, 1), 8, nil)
 	badPod := pod("photos", "server-6b8-pqrst", "server", "agent-1", false, 14)
 	badPod.Status.ContainerStatuses[0].State.Waiting = &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}
 
@@ -339,7 +339,7 @@ func main() {
 	stacks := &stack.Rollbacks{Reader: &demoGit{}, Writer: git, Docker: docker}
 	handler := func(actions bool, viewOnly ...string) http.Handler {
 		h := server.New(demoLogs{cluster}, wave{}, server.Options{
-			ClusterName: "demo-cluster", AuthHeader: "X-Forwarded-Email", ActionsEnabled: actions, ViewOnlyUsers: viewOnly, ActionNamespaces: cluster.ActionNamespaces, AutoRollback: true, GitRollback: true,
+			ClusterName: "demo-cluster", AuthHeader: "X-Forwarded-Email", ActionsEnabled: actions, ViewOnlyUsers: viewOnly, ActionNamespaces: cluster.ActionNamespaces,
 			Static: web.FS(), Logger: slog.New(slog.NewTextHandler(os.Stderr, nil)), Releases: recorder, Docker: docker, Stacks: stacks,
 			AutoRollbackApps: append([]string{"docker/testing-status", "docker/testing-wiki"}, recorder.Auto...), AutoStacks: demoNotes(now),
 		})
