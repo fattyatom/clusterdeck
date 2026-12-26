@@ -83,6 +83,7 @@ asserts what the user sees and what request was sent, not CSS or internals.
   - `frontend/src/lib/*.js` → a `frontend/src/lib/*.test.js`
   - `*.svelte` → an e2e spec or a lib test
   - `hack/demo/**` and e2e helpers → an e2e spec
+  - code that is only removed needs one too: drop or change the test that used it
 - A Stop hook (`.claude/hooks/require-green.sh`) blocks finishing until both
   rules hold and `./hack/test.sh` is green.
 - Before opening a PR, follow the `pr-governance` skill.
