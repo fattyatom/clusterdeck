@@ -89,6 +89,10 @@ Then add the fake method to `fakeCluster`, and add realistic data to
   off unless `ActionsEnabled`, and limited to `ActionNamespaces` when set
   (`ErrForbidden` from the kube client). Tests prove the off state and a
   namespace outside the scope.
+- An earlier version comes back only through git: a rollback is a pull request
+  (`gitops`), never a write to a workload, which Argo CD or doco-cd would undo.
+- A rollback says what happens to the data. Offer the copy from before the change when
+  there is one, say why when there is none, and never choose for the user in silence.
 - Destructive operations need an explicit confirmation value checked in the
   domain package (see `RunRestore`), tested with a wrong value.
 - Never log secrets or tokens; log user, action, target.

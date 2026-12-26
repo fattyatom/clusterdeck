@@ -77,6 +77,8 @@ cd frontend && npx playwright test -g "Run now"        # by title
 - Lib helpers (`catalog.js`, `format.js`) may *choose* subjects and format
   names the way the UI does (env ids, short revisions); assert what the page
   shows against raw API data, so a lib bug is not hidden by the spec reusing it.
+- An answer that changes with the clock (an age, a count of the last hour) can differ
+  between the page's request and the spec's. Route one answer to the page and compare with that.
 - Make specs independent of order: target objects other specs don't change,
   or assert on things a rerun leaves the same. The suite must pass with
   `--repeat-each=2`.
@@ -89,7 +91,7 @@ cd frontend && npx playwright test -g "Run now"        # by title
 | overview | KPIs; a pod KPI and a node open their pods; node cards; warnings |
 | apps | env tabs and remembered env; tiles; sidebar filter and no-match; unknown app; twin link; Releases link, or Rollouts link without Argo CD; read-only outside action namespaces; Deploy (sync), rolling restart (cancel and confirm), Restart all, pod restart, Run now |
 | logs | opens with lines; severity filter is sent to the server; search highlights; close; time range, custom range, line count and previous container; Live; choosing a container; a refused read; markup shown as text |
-| app-detail | Argo pipeline; cluster rollback sends the chosen revision; self-heal app opens a PR; no rollback outside action namespaces; empty app |
+| app-detail | Argo pipeline; the rollback button opens a pull request to the commit before, or to an older sync; no rollback outside action namespaces or without Argo CD, with the reason; empty app |
 | tasks | list of both platforms; filter and trouble; a doco-cd that does not answer; the old address; actions offered only in action namespaces; Run now confirm; restore disabled until the confirm text is typed; restore sends params; cancel |
 | containers | list of both platforms; text, trouble, phase and platform; Restart where the user may act, and logs; a doco-cd that does not answer |
 | activity | deployment runs of doco-cd, linked to their app; the old Docker address; a line per release with state, merge and message; pull requests not in the cluster yet, with their checks, notes and shortened digests; apps Argo CD has not settled; link to the app's releases; empty day and notices |
