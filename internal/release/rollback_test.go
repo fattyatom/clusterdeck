@@ -254,6 +254,28 @@ func TestRollbackMergesWhatWasConfirmed(t *testing.T) {
 	}
 }
 
+// A commit that changes nothing in the cluster, such as a moved file, never becomes a release.
+func TestACommitArgoCDHasNothingToApplyForDoesNotStopARollback(t *testing.T) {
+	for name, tc := range map[string]struct {
+		sync, compared string
+		refused        string
+	}{
+		"in sync with it":     {sync: "Synced", compared: "head"},
+		"has yet to apply it": {sync: "OutOfSync", compared: "head", refused: "newer change"},
+		"has not looked yet":  {sync: "Synced", compared: "before", refused: "newer change"},
+	} {
+		x := rollableRecorder(t)
+		x.api.byPath[shopDir+"/testing"] = gitCommit("newer", 0, "me")
+		x.api.byPath["before:"+shopDir+"/testing"] = gitCommit(sha1, 5*time.Minute, "me")
+		x.argo.apps[0].Sync, x.argo.apps[0].Revision = tc.sync, tc.compared
+		x.Pass(ctx)
+		_, err := x.Rollback(ctx, currentID, x.request(true), "me")
+		if tc.refused == "" && err != nil || tc.refused != "" && (!errors.Is(err, kube.ErrInvalid) || !strings.Contains(err.Error(), tc.refused)) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 func TestRollbackWithoutDataLeavesItAlone(t *testing.T) {
 	x := rollableRecorder(t)
 	if _, err := x.Rollback(ctx, currentID, x.request(false), "me"); err != nil {
@@ -286,6 +308,7 @@ func TestRollbackIsRefused(t *testing.T) {
 		"namespace not allowed": {setup: func(x *rollable, _ *platform.RollbackRequest) { x.cluster.denied = kube.ErrForbidden }, is: kube.ErrForbidden, says: ""},
 		"git moved on": {setup: func(x *rollable, _ *platform.RollbackRequest) {
 			x.api.byPath[shopDir+"/testing"] = gitCommit("newer", 0, "me")
+			x.api.byPath[x.argo.apps[0].Revision+":"+shopDir+"/testing"] = gitCommit(sha1, 5*time.Minute, "me")
 		}, says: "newer change"},
 		"git unreadable":   {setup: func(x *rollable, _ *platform.RollbackRequest) { x.api.fail = "/commits" }, is: errAny, says: "newest change could not be read"},
 		"pulls unreadable": {setup: func(x *rollable, _ *platform.RollbackRequest) { x.api.fail = "/pulls" }, is: errAny, says: "open pull requests could not be read"},

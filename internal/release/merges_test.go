@@ -13,7 +13,7 @@ import (
 
 // commitsAPI answers the commits of a path at a revision, and what they came from.
 type commitsAPI struct {
-	byPath map[string]any // folder -> commits
+	byPath map[string]any // folder, or revision:folder -> commits
 	other  map[string]any // API path under the repository -> response
 	fail   string
 	calls  []string
@@ -28,7 +28,11 @@ func (c *commitsAPI) Get(_ context.Context, p string, out any) error {
 	}
 	v, ok := c.other[rest]
 	if rest == "/commits" {
-		v, ok = c.byPath[u.Query().Get("path")], u.Query().Get("sha") != ""
+		dir, sha := u.Query().Get("path"), u.Query().Get("sha")
+		v, ok = c.byPath[sha+":"+dir], sha != ""
+		if v == nil {
+			v = c.byPath[dir]
+		}
 		if v == nil {
 			v = []any{}
 		}
