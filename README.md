@@ -458,7 +458,8 @@ release being undone. When that snapshot is chosen, the pull request also adds
 `restore-request.yaml`, and the app's `restore-hook` Job restores it and logs
 `clusterdeck.restored releaseId=<id> snapshot=<path>`. Everything written since the
 snapshot is lost, and the dialog says how long ago that was. A release rolled back without its
-data gets **Restore data…**, until the next release. When it is not known whether a
+data gets **Restore data…** as soon as it is synced, also while the older version does not
+start, until the next release. When it is not known whether a
 release changed data without a snapshot, the data is not offered, and the dialog says why.
 
 This needs `RELEASES_REPO`, GitHub credentials that may merge, `ACTIONS_ENABLED`, and read

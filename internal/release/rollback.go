@@ -80,6 +80,13 @@ func (r *Release) isRollback() bool {
 	return r.Merged != nil && (r.Merged.Kind == KindRollback || r.Merged.Kind == KindRestore)
 }
 
+// synced says that Argo CD is done with a release, also when the app does not start.
+// Until its backup is known, a rollback may still be bringing data back.
+func (r *Release) synced() bool {
+	return r.State == StateApplied || r.State == StateFailed ||
+		r.State == StateRollingOut && strings.HasPrefix(r.Message, notHealthyYet) && r.Backup != nil
+}
+
 // planFor decides what rolling back the release at i means. The list is one
 // application's, oldest first.
 func planFor(list []Release, i int) (Plan, error) {
@@ -88,7 +95,7 @@ func planFor(list []Release, i int) (Plan, error) {
 	if x.State == StateReverted {
 		r := list[last]
 		switch {
-		case i != last-1 || !r.isRollback() || r.State != StateApplied && r.State != StateFailed:
+		case i != last-1 || !r.isRollback() || !r.synced():
 			return p, refuse("only the release that was just rolled back can have its data restored")
 		case x.Restored != nil || r.Backup != nil && r.Backup.State == BackupReplaced:
 			return p, refuse("its data was already restored")
