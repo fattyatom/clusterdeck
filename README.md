@@ -657,7 +657,7 @@ The binary reads environment variables; the chart sets them from values.
 | `RELEASES_NAMESPACE`, `RELEASES_PEER_NAMESPACE` | empty; where records are kept (needed with `RELEASES_ENV`), and where the other environment's clusterdeck keeps its own |
 | `HEALTH_POLICY_PATH` | empty: releases can't be verified; the path of the `policy.json` with the [health rules](#health-checks) in `RELEASES_REPO`, e.g. `health/policy.json` |
 | `SOAK_SECONDS`, `WATCH_SECONDS` | `3600`, `3600`; match the promoter's |
-| `HIDE_NAMESPACES` | `kube-system,kube-public,kube-node-lease` (Apps tab only) |
+| `HIDE_NAMESPACES` | `kube-system,kube-public,kube-node-lease` (Apps, and the errors on Overview) |
 | `BACKUP_SELECTOR`, `RESTORE_CHECK_SELECTOR`, `RESTORE_TEMPLATE_SELECTOR` | `clusterdeck.io/role=...` |
 | `METRICS_PROVIDER` | `none` |
 | `SIGNOZ_URL`, `SIGNOZ_API_KEY`, `SIGNOZ_FILTER` | |

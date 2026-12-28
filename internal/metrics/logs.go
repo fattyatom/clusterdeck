@@ -16,6 +16,8 @@ const LogLimit = 500
 // Logs is optional: a metrics backend that also keeps the logs of apps.
 type Logs interface {
 	SearchLogs(ctx context.Context, q LogSearch) (*FoundLogs, error)
+	// CountLogs counts the lines that match a filter, or every line for an empty one.
+	CountLogs(ctx context.Context, filter string, start, end time.Time) (int64, error)
 	CountErrors(ctx context.Context, start, end time.Time) ([]ErrorCount, error)
 }
 
@@ -27,8 +29,8 @@ type LogSearch struct {
 	Start, End time.Time
 }
 
-// LogSource is where lines come from: workloads of a Kubernetes namespace, or a
-// Docker app in one environment, by the OpenTelemetry names for these.
+// LogSource is where lines come from: workloads of a Kubernetes namespace, all
+// of the namespace when it names none, or a Docker app in one environment, by the OpenTelemetry names for these.
 type LogSource struct {
 	Namespace string
 	Workloads []string
@@ -89,6 +91,9 @@ func levelOf(severity int, text string) string {
 func (l LogSource) filter() string {
 	if l.Service != "" {
 		return "(service.name = " + Quote(l.Service) + " AND deployment.environment = " + Quote(l.Env) + ")"
+	}
+	if len(l.Workloads) == 0 {
+		return "k8s.namespace.name = " + Quote(l.Namespace)
 	}
 	names := make([]string, len(l.Workloads))
 	for i, w := range l.Workloads {

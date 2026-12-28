@@ -49,6 +49,8 @@ func TestLogSourceHas(t *testing.T) {
 		{docker, ErrorCount{Service: "blog", Env: "testing"}, true},
 		{docker, ErrorCount{Service: "blog", Env: "production"}, false},
 		{docker, ErrorCount{Service: "shop", Env: "testing"}, false},
+		{LogSource{Namespace: "shop"}, ErrorCount{Namespace: "shop", Pod: "website-1"}, true},
+		{LogSource{Namespace: "shop"}, ErrorCount{Namespace: "other", Pod: "website-1"}, false},
 	} {
 		if got := c.source.Has(c.count); got != c.want {
 			t.Errorf("%+v has %+v = %v", c.source, c.count, got)

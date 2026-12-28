@@ -25,6 +25,9 @@ func (l LogSource) Has(c ErrorCount) bool {
 	if l.Namespace != c.Namespace {
 		return false
 	}
+	if len(l.Workloads) == 0 {
+		return true
+	}
 	for _, w := range l.Workloads {
 		if strings.HasPrefix(c.Pod, w+"-") {
 			return true

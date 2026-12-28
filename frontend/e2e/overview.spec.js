@@ -34,9 +34,9 @@ test("recent warning events are listed", async ({ page, world }) => {
   }
 });
 
-const errorRow = (page, e) => page.getByRole("row", { name: new RegExp(`^${esc(e.owner.group)}.* ${e.owner.env} `) });
+const errorRow = (page, e) => page.getByRole("row", { name: new RegExp(`^${esc(e.name)}.* ${e.env} `) });
 const counted = async (world) => {
-  const errors = await world.get("/api/errors");
+  const { errors } = await world.get("/api/errors");
   need(errors, (e) => e.hour > 0, "an app with an error in the past hour");
   need(errors, (e) => !e.hour, "an app whose errors are older");
   return errors;
@@ -48,7 +48,7 @@ test("errors of the past hour, day and week are counted by app, and open in its 
     const cells = errorRow(page, e).getByRole("cell");
     for (const [i, n] of [e.hour, e.day, e.week].entries()) await expect(cells.nth(i + 2)).toHaveText(String(n));
   }
-  const e = errors.find((e) => e.hour > 0);
+  const e = errors.find((e) => e.hour > 0 && e.owner);
   await errorRow(page, e).getByRole("link", { name: String(e.day), exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`${esc(logsHref(e.owner.env, e.owner.group, { level: "error", range: "24h" }))}$`));
   await expect(page.locator(".log-line.lvl-error").first()).toBeVisible();
@@ -56,7 +56,7 @@ test("errors of the past hour, day and week are counted by app, and open in its 
 
 test("what is dismissed stays away, until it is shown again", async ({ page, world }) => {
   const [e] = await counted(world);
-  await page.route("**/api/errors", (route) => route.fulfill({ json: [e] }));
+  await page.route("**/api/errors", (route) => route.fulfill({ json: { errors: [e], notices: [] } }));
   await page.reload();
   const w = need(world.overview.warnings, () => true, "a warning event");
   const warning = page.getByRole("row", { name: new RegExp(`${esc(`${w.namespace}/${w.object}`)}.*${esc(w.reason)}`) });
@@ -76,7 +76,7 @@ test("what is dismissed stays away, until it is shown again", async ({ page, wor
 test("what was dismissed comes back when it happens again", async ({ page, world }) => {
   const [e] = await counted(world);
   let last = e.last;
-  await page.route("**/api/errors", (route) => route.fulfill({ json: [{ ...e, last }] }));
+  await page.route("**/api/errors", (route) => route.fulfill({ json: { errors: [{ ...e, last }], notices: [] } }));
   await page.reload();
   await errorRow(page, e).getByRole("button", { name: "Dismiss" }).click();
   await page.reload();
@@ -99,7 +99,20 @@ test("errors that cannot be counted say why, and the rest of the page stands", a
 });
 
 test("no error in a week says so", async ({ page }) => {
-  await page.route("**/api/errors", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/errors", (route) => route.fulfill({ json: { errors: [], notices: [] } }));
   await page.reload();
-  await expect(page.getByText("No app logged an error in the past week.")).toBeVisible();
+  await expect(page.getByText("No errors were found in the past week.")).toBeVisible();
+});
+
+test("errors of what is no app are counted too, without a link", async ({ page, world }) => {
+  const e = need(await counted(world), (e) => !e.owner, "errors that belong to no app");
+  await expect(errorRow(page, e)).toContainText("not an app here");
+  await expect(errorRow(page, e).getByRole("cell").nth(4)).toHaveText(String(e.week));
+  await expect(errorRow(page, e).getByRole("link")).toHaveCount(0);
+});
+
+test("errors that may be missing are said above the list", async ({ page }) => {
+  await page.route("**/api/errors", (route) => route.fulfill({ json: { errors: [], notices: ["Docker: no answer"] } }));
+  await page.reload();
+  await expect(page.getByText("Docker: no answer")).toBeVisible();
 });
