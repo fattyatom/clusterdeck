@@ -180,6 +180,28 @@ func TestDockerAppsThatAreLeftAlone(t *testing.T) {
 	}
 }
 
+func TestAWatcherThatSeesNothingSaysSo(t *testing.T) {
+	d := newDeck()
+	d.watch(time.Minute)
+	d.down = errors.New("no answer")
+	d.watch(broken - 30*time.Second)
+	if d.log.Len() != 0 {
+		t.Fatalf("too soon: %s", &d.log)
+	}
+	d.watch(time.Hour)
+	if got := d.log.String(); strings.Count(got, "level=ERROR") != 1 || !strings.Contains(got, "testing-shop") || !strings.Contains(got, "no answer") {
+		t.Fatalf("log = %s, want one error with the app and the reason", got)
+	}
+	d.down = nil
+	d.watch(time.Minute)
+	d.log.Reset()
+	d.down = errors.New("no answer")
+	d.watch(broken)
+	if got := d.log.String(); strings.Count(got, "level=ERROR") != 1 {
+		t.Fatalf("log = %s, want an error for the next time too", got)
+	}
+}
+
 func TestDockerAppsThatAreHeldForAPerson(t *testing.T) {
 	for name, tc := range map[string]struct {
 		change func(*deck)

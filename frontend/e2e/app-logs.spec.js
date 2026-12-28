@@ -102,3 +102,14 @@ test("without a backend that keeps logs, an app has no link to them", async ({ p
   await expect(page.getByRole("heading", { level: 2, name: group.key, exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Logs →" })).toHaveCount(0);
 });
+
+test("what could not be read is said above the lines", async ({ page, world }) => {
+  const { env, group } = on(world, false);
+  await page.route(`**${api(env, group, "**")}`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), notices: ["Docker: no answer"] } });
+  });
+  await page.goto(`/${logsHref(env.id, group.key)}`);
+  await expect(page.getByText("Docker: no answer")).toBeVisible();
+  await expect(lines(page).first()).toBeVisible();
+});

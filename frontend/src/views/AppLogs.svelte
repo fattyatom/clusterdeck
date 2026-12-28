@@ -37,6 +37,7 @@
 {#if !found}
   {#if !page.error}<p class="muted">Loading…</p>{/if}
 {:else}
+  {#each found.notices as n}<div class="callout warn small">{n}</div>{/each}
   <div class="card chart">
     <h3>Errors and warnings</h3>
     <Chart series={found.series} unit="count" colors={["bad", "warn"]} onzoom={filterBy} onpick={(label) => filterBy({ level: label === "Errors" ? "error" : "warn" })} />
