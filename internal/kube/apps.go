@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -75,6 +76,8 @@ type workloadSource struct {
 	selector *metav1.LabelSelector
 	ready    int32
 	desired  int32
+	// stuck says that a new version does not start, while the old one may run on.
+	stuck bool
 }
 
 func replicas(r *int32) int32 {
@@ -106,13 +109,13 @@ func (c *Client) Apps(ctx context.Context) (apps []App, noArgo, err error) {
 
 	var sources []workloadSource
 	for _, d := range deps.Items {
-		sources = append(sources, workloadSource{"Deployment", d.ObjectMeta, d.Spec.Template, d.Spec.Selector, d.Status.ReadyReplicas, replicas(d.Spec.Replicas)})
+		sources = append(sources, workloadSource{"Deployment", d.ObjectMeta, d.Spec.Template, d.Spec.Selector, d.Status.ReadyReplicas, replicas(d.Spec.Replicas), slices.ContainsFunc(d.Status.Conditions, deadlineExceeded)})
 	}
 	for _, s := range sts.Items {
-		sources = append(sources, workloadSource{"StatefulSet", s.ObjectMeta, s.Spec.Template, s.Spec.Selector, s.Status.ReadyReplicas, replicas(s.Spec.Replicas)})
+		sources = append(sources, workloadSource{"StatefulSet", s.ObjectMeta, s.Spec.Template, s.Spec.Selector, s.Status.ReadyReplicas, replicas(s.Spec.Replicas), false})
 	}
 	for _, d := range dss.Items {
-		sources = append(sources, workloadSource{"DaemonSet", d.ObjectMeta, d.Spec.Template, d.Spec.Selector, d.Status.NumberReady, d.Status.DesiredNumberScheduled})
+		sources = append(sources, workloadSource{"DaemonSet", d.ObjectMeta, d.Spec.Template, d.Spec.Selector, d.Status.NumberReady, d.Status.DesiredNumberScheduled, false})
 	}
 
 	podsByNS := map[string][]corev1.Pod{}
@@ -163,7 +166,10 @@ func (c *Client) Apps(ctx context.Context) (apps []App, noArgo, err error) {
 				}
 			}
 		}
-		if w.Ready < w.Desired {
+		if src.stuck {
+			w.Status = platform.Status{Text: w.Status.Text + ", the new version does not start", Tone: platform.Bad}
+		}
+		if src.stuck || w.Ready < w.Desired {
 			app.Healthy = false
 		}
 		app.Workloads = append(app.Workloads, w)
@@ -224,7 +230,7 @@ func podInfo(p corev1.Pod) PodInfo {
 	if p.DeletionTimestamp != nil {
 		info.Reason = terminating
 	}
-	for _, cs := range p.Status.ContainerStatuses {
+	for _, cs := range slices.Concat(p.Status.InitContainerStatuses, p.Status.ContainerStatuses) {
 		*info.Restarts += cs.RestartCount
 		if info.Reason != "" {
 			continue

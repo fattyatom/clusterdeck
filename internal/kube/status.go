@@ -14,7 +14,7 @@ func podStatus(p PodInfo) platform.Status {
 	switch {
 	case p.Reason != "":
 		s.Text = p.Reason
-		if p.Reason != terminating {
+		if p.Reason != terminating && p.Reason != "ContainerCreating" && p.Reason != "PodInitializing" {
 			s.Tone = platform.Bad
 		}
 	case p.Phase == "Running" && !p.Ready:
@@ -30,6 +30,9 @@ func podStatus(p PodInfo) platform.Status {
 }
 
 func workloadStatus(ready, desired int32) platform.Status {
+	if desired == 0 && ready == 0 {
+		return platform.Status{Text: "0/0 ready", Tone: platform.Muted}
+	}
 	s := platform.Status{Text: fmt.Sprintf("%d/%d ready", ready, desired), Tone: platform.Good}
 	if ready < desired {
 		s.Tone = platform.Bad
