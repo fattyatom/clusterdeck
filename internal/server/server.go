@@ -58,6 +58,8 @@ type Options struct {
 	ViewOnlyUsers    []string
 	ActionsEnabled   bool
 	ActionNamespaces []string
+	// HideNamespaces are those the pages leave out.
+	HideNamespaces []string
 	// AutoRollbackApps are rolled back in git without a person.
 	AutoRollbackApps []string
 	Releases         Releases

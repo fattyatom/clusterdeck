@@ -6,12 +6,14 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
-	"slices"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/fattyatom/clusterdeck/internal/kube"
 	"github.com/fattyatom/clusterdeck/internal/metrics"
 )
 
@@ -19,6 +21,15 @@ type fakeLogs struct {
 	fakeMetrics
 	asked metrics.LogSearch
 	err   error
+	left  []metrics.ErrorCount // what CountErrors answers instead
+	quiet bool
+}
+
+func (f *fakeLogs) CountLogs(_ context.Context, filter string, start, end time.Time) (int64, error) {
+	if f.quiet || filter != "" || end.Sub(start) != time.Hour {
+		return 0, nil
+	}
+	return 12, nil
 }
 
 func (f *fakeLogs) SearchLogs(_ context.Context, q metrics.LogSearch) (*metrics.FoundLogs, error) {
@@ -29,7 +40,10 @@ func (f *fakeLogs) SearchLogs(_ context.Context, q metrics.LogSearch) (*metrics.
 // CountErrors answers with one more error for each hour asked about.
 func (f *fakeLogs) CountErrors(_ context.Context, start, end time.Time) ([]metrics.ErrorCount, error) {
 	n := int64(end.Sub(start).Hours())
-	out := []metrics.ErrorCount{{Namespace: "shop", Pod: "a-gone", Count: n, Last: end.Add(-10 * time.Minute)}, {Namespace: "shop", Pod: "a-1", Count: 1, Last: end.Add(-time.Hour)}, {Namespace: "elsewhere", Pod: "a-1", Count: 9, Last: end}}
+	if f.left != nil {
+		return f.left, f.err
+	}
+	out := []metrics.ErrorCount{{Namespace: "shop", Pod: "a-gone", Count: n, Last: end.Add(-10 * time.Minute)}, {Namespace: "shop", Pod: "a-1", Count: 1, Last: end.Add(-time.Hour)}, {Namespace: "system", Pod: "a-1", Count: 9, Last: end}}
 	if n > 24 {
 		out = append(out, metrics.ErrorCount{Service: "web", Env: "testing", Count: 7, Last: end.Add(-48 * time.Hour)})
 	}
@@ -38,12 +52,12 @@ func (f *fakeLogs) CountErrors(_ context.Context, start, end time.Time) ([]metri
 
 func TestErrorsAreThoseOfAppsInThePastHourDayAndWeek(t *testing.T) {
 	at := time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)
-	answer := func(cluster *fakeCluster, backend metrics.Provider) (int, []appErrors) {
-		s := New(cluster, backend, Options{Docker: fakeDocker{}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return at }})
+	answer := func(cluster *fakeCluster, backend metrics.Provider) (int, []*appErrors) {
+		s := New(cluster, backend, Options{Docker: fakeDocker{}, HideNamespaces: []string{"system"}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return at }})
 		rec := do(s, "GET", "/api/errors", "", nil)
-		var got []appErrors
+		var got errorList
 		json.Unmarshal(rec.Body.Bytes(), &got)
-		return rec.Code, got
+		return rec.Code, got.Errors
 	}
 	code, got := answer(&fakeCluster{}, &fakeLogs{})
 	if code != http.StatusOK || len(got) != 2 {
@@ -67,6 +81,74 @@ func TestErrorsAreThoseOfAppsInThePastHourDayAndWeek(t *testing.T) {
 	}
 }
 
+// placed is a cluster with apps of these groups, by namespace.
+type placed struct {
+	fakeCluster
+	groups map[string][]string
+}
+
+func (p *placed) Apps(context.Context) ([]kube.App, error, error) {
+	var out []kube.App
+	for ns, groups := range p.groups {
+		for _, g := range groups {
+			out = append(out, kube.App{Name: g, Namespace: ns, Env: "production", Group: g, Workloads: []kube.Workload{{Kind: "Deployment", Name: g}}})
+		}
+	}
+	return out, nil, nil
+}
+
+func TestEveryErrorIsCountedSomewhere(t *testing.T) {
+	cluster := &placed{groups: map[string][]string{"shop": {"shop"}, "shared": {"blog", "search"}}}
+	counts := []metrics.ErrorCount{
+		{Namespace: "shop", Pod: "nightly-copy-1", Count: 2},
+		{Namespace: "shared", Pod: "blog-1", Count: 3},
+		{Namespace: "shared", Pod: "nightly-copy-1", Env: "production", Count: 4},
+		{Namespace: "shared", Pod: "nightly-copy-2", Env: "production", Count: 1},
+		{Service: "nas", Env: "production", Count: 5},
+		{Count: 6},
+	}
+	s := New(cluster, &fakeLogs{left: counts}, Options{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	var got errorList
+	json.Unmarshal(do(s, "GET", "/api/errors", "", nil).Body.Bytes(), &got)
+	weeks := map[string]int64{}
+	for _, e := range got.Errors {
+		name := e.Name
+		if e.Owner == nil {
+			name += " alone"
+		}
+		weeks[name] += e.Week
+	}
+	want := map[string]int64{"shop": 2, "blog": 3, "shared alone": 5, "nas alone": 5, "unknown alone": 6}
+	if !maps.Equal(weeks, want) || len(got.Errors) != len(want) {
+		t.Errorf("counted %v, want %v, each in a row of its own", weeks, want)
+	}
+	if len(got.Notices) != 0 {
+		t.Errorf("notices = %q", got.Notices)
+	}
+}
+
+func TestErrorsSayWhenTheyMayBeIncomplete(t *testing.T) {
+	s := New(&fakeCluster{}, &fakeLogs{quiet: true}, Options{Docker: fakeDocker{err: errors.New("no answer")}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	var got errorList
+	json.Unmarshal(do(s, "GET", "/api/errors", "", nil).Body.Bytes(), &got)
+	if len(got.Notices) != 2 || got.Notices[0] != "Docker: no answer" || !strings.Contains(got.Notices[1], "Nothing has logged a line in the past hour") {
+		t.Errorf("notices = %q, want that Docker did not answer and that no logs arrive", got.Notices)
+	}
+}
+
+func TestTheLogsOfAnAppAloneInItsNamespaceAreAllOfIt(t *testing.T) {
+	backend := &fakeLogs{}
+	s := New(&placed{groups: map[string][]string{"shop": {"shop"}, "shared": {"blog", "search"}}}, backend, Options{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	for path, want := range map[string]metrics.LogSource{
+		"/api/apps/production/shop/logs": {Namespace: "shop"},
+		"/api/apps/production/blog/logs": {Namespace: "shared", Workloads: []string{"blog"}},
+	} {
+		if do(s, "GET", path, "", nil); !reflect.DeepEqual(backend.asked.Sources, []metrics.LogSource{want}) {
+			t.Errorf("%s asked for %+v, want %+v", path, backend.asked.Sources, want)
+		}
+	}
+}
+
 func TestAppLogs(t *testing.T) {
 	at := time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)
 	backend := &fakeLogs{}
@@ -80,7 +162,7 @@ func TestAppLogs(t *testing.T) {
 		t.Fatalf("logs: %d %s", code, body)
 	}
 	q := backend.asked
-	if len(q.Sources) != 1 || q.Sources[0].Namespace != "shop" || !slices.Equal(q.Sources[0].Workloads, []string{"a"}) || q.Level != "error" || q.Text != "timeout" || !q.End.Equal(at) || !q.Start.Equal(at.Add(-time.Hour)) {
+	if len(q.Sources) != 1 || q.Sources[0].Namespace != "shop" || q.Sources[0].Workloads != nil || q.Level != "error" || q.Text != "timeout" || !q.End.Equal(at) || !q.Start.Equal(at.Add(-time.Hour)) {
 		t.Errorf("asked for %+v", q)
 	}
 	if code, _ := get("/api/apps/testing/web/logs"); code != http.StatusOK || len(backend.asked.Sources) != 1 || backend.asked.Sources[0].Service != "web" || backend.asked.Sources[0].Env != "testing" {
