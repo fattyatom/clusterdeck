@@ -831,3 +831,24 @@ func TestOverviewNamesTheApplicationOfAWarning(t *testing.T) {
 		t.Errorf("log = %q, want the reason", logs)
 	}
 }
+
+func TestAReaderWhoLeavesIsNotAnError(t *testing.T) {
+	failed := fmt.Errorf("list: %w", context.Canceled)
+	for _, path := range []string{"/api/overview", "/api/apps", "/api/containers", "/api/tasks", "/api/activity"} {
+		for _, left := range []bool{false, true} {
+			s, fc, _, logs := newServer(Options{AuthHeader: "X-Forwarded-Email", Docker: fakeDocker{err: failed}, Stacks: &fakeStacks{err: failed}})
+			fc.readErr, fc.appsErr, fc.jobsErr = failed, failed, failed
+			ctx, cancel := context.WithCancel(t.Context())
+			if left {
+				cancel()
+			}
+			req := httptest.NewRequestWithContext(ctx, "GET", path, nil)
+			req.Header.Set("X-Forwarded-Email", "me@example.com")
+			s.ServeHTTP(httptest.NewRecorder(), req)
+			cancel()
+			if logged := strings.Contains(logs.String(), `"level":"ERROR"`); logged == left {
+				t.Errorf("%s, reader left = %v: error logged = %v\n%s", path, left, logged, logs)
+			}
+		}
+	}
+}

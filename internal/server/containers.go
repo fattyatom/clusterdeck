@@ -42,7 +42,7 @@ func (s *Server) handleContainers(w http.ResponseWriter, r *http.Request) error 
 	out := containerList{Containers: []container{}, Notices: []string{}}
 	apps, notices, err := s.apps(r)
 	if err != nil {
-		s.opts.Logger.Error("containers without their apps", "error", err.Error())
+		s.logError(r, "containers without their apps", err)
 		out.Notices = append(out.Notices, "Apps: "+netfail.Text(err))
 	}
 	out.Notices = append(out.Notices, notices...)

@@ -262,9 +262,17 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		status = http.StatusForbidden
 	}
 	if status == http.StatusInternalServerError {
-		s.opts.Logger.Error("request failed", "path", r.URL.Path, "error", err.Error())
+		s.logError(r, "request failed", err)
 	}
 	writeJSON(w, status, map[string]string{"error": netfail.Text(err)})
+}
+
+// logError records a read that failed, unless the reader left the page: that
+// cancels every read under way, and nothing is wrong.
+func (s *Server) logError(r *http.Request, msg string, err error) {
+	if r.Context().Err() == nil {
+		s.opts.Logger.Error(msg, "path", r.URL.Path, "error", err.Error())
+	}
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -344,7 +352,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) error {
 	if apps, _, err := s.apps(r); err == nil {
 		ov.SetOwners(apps)
 	} else {
-		s.opts.Logger.Error("overview without the apps of its warnings", "path", r.URL.Path, "error", err.Error())
+		s.logError(r, "overview without the apps of its warnings", err)
 	}
 	writeJSON(w, http.StatusOK, ov)
 	return nil
