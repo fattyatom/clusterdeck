@@ -282,10 +282,16 @@ func (s *Server) logError(r *http.Request, msg string, err error) {
 	level := slog.LevelError
 	started, _ := r.Context().Value(startKey{}).(time.Time)
 	waited := time.Since(started)
-	if r.Context().Err() != nil && errors.Is(err, context.Canceled) && waited < slowRead {
+	if r.Context().Err() != nil && cancelled(err) && waited < slowRead {
 		level = slog.LevelInfo
 	}
 	s.opts.Logger.Log(context.WithoutCancel(r.Context()), level, msg, "path", r.URL.Path, "waited", waited.Round(time.Millisecond).String(), "error", err.Error())
+}
+
+// cancelled also knows a cancelled read by its text, because client-go does not
+// wrap the error that ended the reading of an answer.
+func cancelled(err error) bool {
+	return errors.Is(err, context.Canceled) || strings.HasSuffix(err.Error(), context.Canceled.Error())
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

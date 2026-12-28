@@ -863,6 +863,7 @@ func TestACancelledReadIsAnErrorOnlyWhenItWasSlow(t *testing.T) {
 		level  string
 	}{
 		{"the reader left", cancelled, true, 0, "INFO"},
+		{"the reader left while the answer was read", errors.New("unexpected error when reading response body. Please retry. Original error: context canceled"), true, 0, "INFO"},
 		{"the reader left just before it was slow", cancelled, true, slowRead - time.Millisecond, "INFO"},
 		{"the reader gave up on a slow page", cancelled, true, slowRead, "ERROR"},
 		{"the read failed and the reader left", errors.New("refused"), true, 0, "ERROR"},
