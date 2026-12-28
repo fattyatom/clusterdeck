@@ -35,7 +35,7 @@ func (s *Server) tasks(r *http.Request) ([]kube.ScheduledJob, []string, error) {
 	defer cancel()
 	jobs, err := s.opts.Docker.Jobs(ctx)
 	if err != nil {
-		s.opts.Logger.Error("docker tasks unavailable", "path", r.URL.Path, "error", err.Error())
+		s.logError(r, "docker tasks unavailable", err)
 		notices = append(notices, dockerPlatform+": "+netfail.Text(err))
 	}
 	for _, j := range jobs {

@@ -35,7 +35,7 @@ func (s *Server) addRuns(r *http.Request, out *release.Activity) {
 	defer cancel()
 	rep, err := s.opts.Docker.Report(ctx)
 	if err != nil {
-		s.opts.Logger.Error("docker runs unavailable", "error", err.Error())
+		s.logError(r, "docker runs unavailable", err)
 		out.Notices = append(out.Notices, dockerPlatform+": "+netfail.Text(err))
 		return
 	}

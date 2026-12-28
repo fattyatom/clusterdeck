@@ -34,7 +34,7 @@ func (s *Server) apps(r *http.Request) ([]kube.App, []string, error) {
 			defer cancel()
 			rep, err := s.opts.Docker.Report(ctx)
 			if err != nil {
-				s.opts.Logger.Error("docker apps unavailable", "path", r.URL.Path, "error", err.Error())
+				s.logError(r, "docker apps unavailable", err)
 				notices = append(notices, dockerPlatform+": "+netfail.Text(err))
 				return
 			}
@@ -116,7 +116,7 @@ func (s *Server) handleApps(w http.ResponseWriter, r *http.Request) error {
 	templates, templatesErr := s.templates(r)
 	out := appList{Environments: kube.Catalog(apps, jobs, templates), Notices: notices}
 	if err := cmp.Or(jobsErr, templatesErr); err != nil {
-		s.opts.Logger.Error("backups unavailable", "path", r.URL.Path, "error", err.Error())
+		s.logError(r, "backups unavailable", err)
 		out.BackupError = netfail.Text(err)
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -141,7 +141,7 @@ func (s *Server) offerRollbacks(r *http.Request, apps []kube.App) string {
 	if s.opts.Stacks != nil {
 		var err error
 		if names, err = s.opts.Stacks.Names(r.Context()); err != nil {
-			s.opts.Logger.Error("stacks not read from git", "error", err.Error())
+			s.logError(r, "stacks not read from git", err)
 			names, notice = nil, "Rollbacks: which Docker apps can be rolled back could not be read from git"
 		}
 	}
