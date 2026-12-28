@@ -19,6 +19,11 @@ func (s *Server) logs() metrics.Logs {
 	return backend
 }
 
+type foundLogs struct {
+	*metrics.FoundLogs
+	Notices []string `json:"notices"`
+}
+
 // handleAppLogs answers with the lines of all containers of an app, those that
 // are gone included.
 func (s *Server) handleAppLogs(w http.ResponseWriter, r *http.Request) error {
@@ -38,7 +43,7 @@ func (s *Server) handleAppLogs(w http.ResponseWriter, r *http.Request) error {
 	if len(q.Text) > 200 {
 		return fmt.Errorf("%w: q must be at most 200 characters", kube.ErrInvalid)
 	}
-	apps, _, err := s.apps(r)
+	apps, notices, err := s.apps(r)
 	if err != nil {
 		return err
 	}
@@ -49,13 +54,13 @@ func (s *Server) handleAppLogs(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	if len(q.Sources) == 0 {
-		return fmt.Errorf("%w: no app %s in %s", kube.ErrInvalid, group, env)
+		return fmt.Errorf("%w: %s", kube.ErrInvalid, strings.Join(append([]string{"no app " + group + " in " + env}, notices...), "; "))
 	}
 	found, err := backend.SearchLogs(r.Context(), q)
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, found)
+	writeJSON(w, http.StatusOK, foundLogs{found, notices})
 	return nil
 }
 

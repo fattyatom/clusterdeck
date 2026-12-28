@@ -98,6 +98,16 @@ func TestAppLogs(t *testing.T) {
 	}
 }
 
+func TestAppLogsSayWhatCouldNotBeRead(t *testing.T) {
+	s := New(&fakeCluster{}, &fakeLogs{}, Options{Docker: fakeDocker{err: errors.New("no answer")}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	if rec := do(s, "GET", "/api/apps/testing/web/logs", "", nil); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Docker: no answer") {
+		t.Errorf("an app that may be on Docker = %d %s, want that Docker gave no answer", rec.Code, rec.Body)
+	}
+	if rec := do(s, "GET", "/api/apps/production/shop/logs", "", nil); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"notices":["Docker: no answer"]`) {
+		t.Errorf("an app of the cluster = %d %s, want its lines and the notice", rec.Code, rec.Body)
+	}
+}
+
 func TestAppLogsNeedABackendThatHasThem(t *testing.T) {
 	for want, backend := range map[bool]metrics.Provider{true: &fakeLogs{}, false: &fakeMetrics{}} {
 		s := New(&fakeCluster{}, backend, Options{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})

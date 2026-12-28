@@ -266,7 +266,8 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case apierrors.IsForbidden(err):
 		status = http.StatusForbidden
 	}
-	if status == http.StatusInternalServerError {
+	// The cluster refuses clusterdeck itself, never the user, who gets kube.ErrForbidden.
+	if status == http.StatusInternalServerError || apierrors.IsForbidden(err) {
 		s.logError(r, "request failed", err)
 	}
 	writeJSON(w, status, map[string]string{"error": netfail.Text(err)})
@@ -497,7 +498,10 @@ func (s *Server) handleRollbackPR(_ http.ResponseWriter, r *http.Request) (strin
 	if err != nil {
 		return "", err
 	}
-	return extras.RollbackPR(r.Context(), r.PathValue("ns"), r.PathValue("app"), body.Revision, userFrom(r))
+	// A closed page must not leave a branch without its pull request.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), rollbackTimeout)
+	defer cancel()
+	return extras.RollbackPR(ctx, r.PathValue("ns"), r.PathValue("app"), body.Revision, userFrom(r))
 }
 
 func (s *Server) handleRunCronJob(_ http.ResponseWriter, r *http.Request) (string, error) {

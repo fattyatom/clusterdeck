@@ -2,8 +2,15 @@ package kube
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"testing"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/fattyatom/clusterdeck/internal/platform"
 )
@@ -15,9 +22,9 @@ func TestAppsSayWhereTheyBelong(t *testing.T) {
 		deployment("argocd", "server", "argocd", 1, 1),
 		deployment("kube-system", "coredns", "coredns", 1, 1),
 	)
-	apps, err := c.Apps(context.Background())
-	if err != nil {
-		t.Fatal(err)
+	apps, noArgo, err := c.Apps(context.Background())
+	if err != nil || noArgo != nil {
+		t.Fatal(err, noArgo)
 	}
 	got := map[string]string{}
 	for _, a := range apps {
@@ -60,6 +67,25 @@ func TestSettle(t *testing.T) {
 		Settle(apps)
 		if apps[0].Env != platform.Production || apps[1].Env != platform.Testing || apps[2].Env != platform.Shared || apps[3].Env != platform.Production {
 			t.Fatalf("got %+v", apps)
+		}
+	}
+}
+
+func TestAppsWithoutTheirArgoCDApplications(t *testing.T) {
+	apps := schema.GroupResource{Group: argoAppGVR.Group, Resource: argoAppGVR.Resource}
+	for name, tc := range map[string]struct {
+		err  error
+		want bool
+	}{
+		"a right that is missing":   {apierrors.NewForbidden(apps, "", errors.New("no")), true},
+		"a cluster without Argo CD": {apierrors.NewNotFound(apps, ""), false},
+	} {
+		dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{argoAppGVR: "ApplicationList", podMetricsGVR: "PodMetricsList"})
+		dyn.PrependReactor("list", argoAppGVR.Resource, func(k8stesting.Action) (bool, runtime.Object, error) { return true, nil, tc.err })
+		c, _ := newClient(t, dyn, deployment("shop", "web", "shop", 1, 1))
+		got, noArgo, err := c.Apps(context.Background())
+		if err != nil || len(got) != 1 || (noArgo != nil) != tc.want {
+			t.Errorf("%s: %d apps, %v, %v", name, len(got), noArgo, err)
 		}
 	}
 }

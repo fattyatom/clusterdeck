@@ -46,8 +46,12 @@ func (s *Server) apps(r *http.Request) ([]kube.App, []string, error) {
 			}
 		})
 	}
-	apps, err := s.cluster.Apps(r.Context())
+	apps, noArgo, err := s.cluster.Apps(r.Context())
 	wg.Wait()
+	if noArgo != nil {
+		s.logError(r, "apps without Argo CD", noArgo)
+		notices = append(notices, "Argo CD: "+netfail.Text(noArgo))
+	}
 	apps = append(apps, stacks...)
 	kube.Settle(apps)
 	return apps, notices, err

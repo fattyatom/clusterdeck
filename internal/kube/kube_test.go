@@ -206,9 +206,9 @@ func TestAppsGroupsWorkloadsAndPods(t *testing.T) {
 		deployment("kube-system", "coredns", "coredns", 1, 1),
 		pod,
 	)
-	apps, err := c.Apps(context.Background())
-	if err != nil {
-		t.Fatal(err)
+	apps, noArgo, err := c.Apps(context.Background())
+	if err != nil || noArgo != nil {
+		t.Fatal(err, noArgo)
 	}
 	if len(apps) != 2 {
 		t.Fatalf("want shop + cache (kube-system hidden), got %+v", apps)

@@ -136,6 +136,17 @@ func TestAppsSayWhichStacksCanBeRolledBack(t *testing.T) {
 	}
 }
 
+func TestAppsShowWithoutArgoCD(t *testing.T) {
+	s, fc, _, logs := newServer(Options{})
+	fc.argoErr = errors.New("no answer")
+	if got, groups := readApps(t, s); !slices.Equal(got.Notices, []string{"Argo CD: no answer"}) || len(groups) != 1 {
+		t.Errorf("apps = %+v, want the cluster's and one notice", got)
+	}
+	if !strings.Contains(logs.String(), `"level":"ERROR"`) || !strings.Contains(logs.String(), "no answer") {
+		t.Errorf("log = %q, want the reason", logs)
+	}
+}
+
 func TestAppsOfTheClusterShowWithoutDocker(t *testing.T) {
 	s, _, _, logs := newServer(Options{Docker: fakeDocker{err: errors.New("no answer")}})
 	got, groups := readApps(t, s)

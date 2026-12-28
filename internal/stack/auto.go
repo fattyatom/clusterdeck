@@ -49,6 +49,8 @@ type sight struct {
 	wellSince    time.Time
 	failingSince time.Time
 	triedAt      time.Time
+	blindSince   time.Time
+	toldBlind    bool
 	// good is the last revision that ran well, and done one that is settled either way.
 	good, done string
 	// goodSince and goodUntil are when good was last seen to run well.
@@ -89,8 +91,10 @@ func (w *Watcher) Pass(ctx context.Context) {
 		app, err := w.Docker.App(ctx, name)
 		if err != nil {
 			s.wellSince, s.failingSince = time.Time{}, time.Time{}
+			w.unseen(name, s, err)
 			continue
 		}
+		s.blindSince, s.toldBlind = time.Time{}, false
 		now := w.now()
 		s.look(app, now)
 		if app.Health != doco.Degraded || now.Sub(s.failingSince) < broken || s.good == s.revision || s.done == s.revision || now.Sub(s.triedAt) < retry {
@@ -102,6 +106,18 @@ func (w *Watcher) Pass(ctx context.Context) {
 		s.triedAt = now
 		w.goBack(ctx, name, s, now)
 		w.acting.Unlock()
+	}
+}
+
+// unseen logs once that an app cannot be watched, so that it is not found out
+// only when it breaks. A restart of doco-cd takes far less than broken.
+func (w *Watcher) unseen(name string, s *sight, err error) {
+	if s.blindSince.IsZero() {
+		s.blindSince = w.now()
+	}
+	if !s.toldBlind && w.now().Sub(s.blindSince) >= broken {
+		s.toldBlind = true
+		w.Logger.Error("automatic rollback cannot see an app", "stack", name, "since", s.blindSince, "error", err.Error())
 	}
 }
 

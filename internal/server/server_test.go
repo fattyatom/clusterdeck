@@ -21,6 +21,9 @@ import (
 	"testing/synctest"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+
 	"github.com/fattyatom/clusterdeck/internal/doco"
 	"github.com/fattyatom/clusterdeck/internal/kube"
 	"github.com/fattyatom/clusterdeck/internal/metrics"
@@ -41,6 +44,7 @@ type fakeCluster struct {
 	logQuery      kube.LogQuery
 	readErr       error
 	appsErr       error
+	argoErr       error
 	podsErr       error
 	jobsErr       error
 	restoreErr    error
@@ -57,9 +61,9 @@ func (f *fakeCluster) Pods(context.Context) ([]kube.Pod, error) {
 		{Namespace: "shop", PodInfo: kube.PodInfo{Name: "db-backup-1", Phase: "Succeeded"}},
 	}, f.podsErr
 }
-func (f *fakeCluster) Apps(context.Context) ([]kube.App, error) {
+func (f *fakeCluster) Apps(context.Context) ([]kube.App, error, error) {
 	return []kube.App{{Name: "a", Namespace: "shop", Env: "production", Group: "shop", Healthy: true,
-		Workloads: []kube.Workload{{Kind: "Deployment", Name: "a", Pods: []kube.PodInfo{{Name: "a-1"}}}}}}, f.appsErr
+		Workloads: []kube.Workload{{Kind: "Deployment", Name: "a", Pods: []kube.PodInfo{{Name: "a-1"}}}}}}, f.argoErr, f.appsErr
 }
 func (f *fakeCluster) ScheduledJobs(context.Context) ([]kube.ScheduledJob, error) {
 	if f.jobsErr != nil {
@@ -111,7 +115,13 @@ func (f *fakeCluster) SyncArgo(_ context.Context, ns, name, user string) (string
 func (f *fakeCluster) Rollouts(_ context.Context, ns, app string) ([]kube.Rollout, error) {
 	return []kube.Rollout{{Namespace: ns, Name: app + "-web", Phase: "complete"}}, nil
 }
-func (f *fakeCluster) RollbackPR(_ context.Context, ns, app, rev, user string) (string, error) {
+func (f *fakeCluster) RollbackPR(ctx context.Context, ns, app, rev, user string) (string, error) {
+	if at, ok := ctx.Deadline(); !ok || time.Until(at) > rollbackTimeout {
+		return "", errors.New("a rollback pull request needs a time limit")
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	f.rollbackPR = fmt.Sprintf("%s/%s@%s by %s", ns, app, rev, user)
 	return "opened pull request #1: https://example.com/1", nil
 }
@@ -431,6 +441,16 @@ func TestRollbackPR(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "rollback-pr") {
 		t.Fatal("rollback PRs must be audited")
+	}
+	fc.rollbackPR = ""
+	left, leave := context.WithCancel(t.Context())
+	leave()
+	req := httptest.NewRequestWithContext(left, "POST", "/api/argo/argocd/shop/rollback-pr", strings.NewReader(`{"revision":"abc1234"}`))
+	for k, v := range authed {
+		req.Header.Set(k, v)
+	}
+	if s.ServeHTTP(httptest.NewRecorder(), req); fc.rollbackPR == "" {
+		t.Fatal("a closed page must not stop a rollback between its branch and its pull request")
 	}
 	ro, fc2, _, _ := newServer(Options{AuthHeader: "X-Forwarded-Email"})
 	if rec := do(ro, "POST", "/api/argo/argocd/shop/rollback-pr", `{}`, authed); rec.Code != http.StatusForbidden || fc2.rollbackPR != "" {
@@ -865,6 +885,24 @@ func TestACancelledReadIsAnErrorOnlyWhenItWasSlow(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+func TestARightThatClusterdeckLacksIsLogged(t *testing.T) {
+	missing := fmt.Errorf("list pods: %w", apierrors.NewForbidden(schema.GroupResource{Resource: "pods"}, "", errors.New("no rule allows it")))
+	s, fc, _, logs := newServer(Options{})
+	fc.readErr = missing
+	if rec := do(s, "GET", "/api/overview", "", nil); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "no rule allows it") {
+		t.Errorf("a read the cluster forbids = %d %s, want 403 with the reason", rec.Code, rec.Body)
+	}
+	if !strings.Contains(logs.String(), `"level":"ERROR"`) || !strings.Contains(logs.String(), "no rule allows it") {
+		t.Errorf("logs = %s, want an error with the reason", logs)
+	}
+
+	s, fc, _, logs = newServer(Options{AuthHeader: "X-Forwarded-Email", ActionsEnabled: true})
+	fc.forbidNS = "shop"
+	if rec := do(s, "POST", "/api/cronjobs/shop/db-backup/run", "", authed); rec.Code != http.StatusForbidden || strings.Contains(logs.String(), `"level":"ERROR"`) {
+		t.Errorf("an action refused to a user = %d, logs = %s, want 403 and no error", rec.Code, logs)
 	}
 }
 

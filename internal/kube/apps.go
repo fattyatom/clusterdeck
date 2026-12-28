@@ -8,6 +8,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
@@ -83,22 +84,24 @@ func replicas(r *int32) int32 {
 	return *r
 }
 
-func (c *Client) Apps(ctx context.Context) ([]App, error) {
+// Apps lists every app. noArgo says why they come without their Argo CD
+// applications, which a cluster without Argo CD does not have.
+func (c *Client) Apps(ctx context.Context) (apps []App, noArgo, err error) {
 	deps, err := c.Core.AppsV1().Deployments("").List(ctx, metav1.ListOptions{})
 	if err != nil {
-		return nil, fmt.Errorf("list deployments: %w", err)
+		return nil, nil, fmt.Errorf("list deployments: %w", err)
 	}
 	sts, err := c.Core.AppsV1().StatefulSets("").List(ctx, metav1.ListOptions{})
 	if err != nil {
-		return nil, fmt.Errorf("list statefulsets: %w", err)
+		return nil, nil, fmt.Errorf("list statefulsets: %w", err)
 	}
 	dss, err := c.Core.AppsV1().DaemonSets("").List(ctx, metav1.ListOptions{})
 	if err != nil {
-		return nil, fmt.Errorf("list daemonsets: %w", err)
+		return nil, nil, fmt.Errorf("list daemonsets: %w", err)
 	}
 	pods, err := c.Core.CoreV1().Pods("").List(ctx, metav1.ListOptions{})
 	if err != nil {
-		return nil, fmt.Errorf("list pods: %w", err)
+		return nil, nil, fmt.Errorf("list pods: %w", err)
 	}
 
 	var sources []workloadSource
@@ -116,10 +119,10 @@ func (c *Client) Apps(ctx context.Context) ([]App, error) {
 	for _, p := range pods.Items {
 		podsByNS[p.Namespace] = append(podsByNS[p.Namespace], p)
 	}
-	argo := c.argoByNamespace(ctx)
+	argo, noArgo := c.argoByNamespace(ctx)
 	usage := c.usage(ctx, podMetricsGVR)
 
-	apps := map[types.NamespacedName]*App{}
+	byName := map[types.NamespacedName]*App{}
 	for _, src := range sources {
 		if !c.visible(src.meta.Namespace) {
 			continue
@@ -132,13 +135,13 @@ func (c *Client) Apps(ctx context.Context) ([]App, error) {
 			name = src.meta.Name
 		}
 		key := types.NamespacedName{Namespace: src.meta.Namespace, Name: name}
-		app, ok := apps[key]
+		app, ok := byName[key]
 		if !ok {
 			app = &App{Name: name, Namespace: src.meta.Namespace, Healthy: true, Argo: argo[src.meta.Namespace]}
 			if app.Argo == nil {
 				app.Argo = []ArgoStatus{}
 			}
-			apps[key] = app
+			byName[key] = app
 		}
 		if app.PartOf == "" {
 			app.PartOf = src.template.Labels[PartOfLabel]
@@ -166,8 +169,8 @@ func (c *Client) Apps(ctx context.Context) ([]App, error) {
 		app.Workloads = append(app.Workloads, w)
 	}
 
-	out := make([]App, 0, len(apps))
-	for _, a := range apps {
+	out := make([]App, 0, len(byName))
+	for _, a := range byName {
 		sort.Slice(a.Workloads, func(i, j int) bool { return a.Workloads[i].Name < a.Workloads[j].Name })
 		out = append(out, *a)
 	}
@@ -178,7 +181,7 @@ func (c *Client) Apps(ctx context.Context) ([]App, error) {
 		return out[i].Name < out[j].Name
 	})
 	place(out)
-	return out, nil
+	return out, noArgo, nil
 }
 
 // Pod is a pod on its own, also one that belongs to no app.
@@ -241,14 +244,17 @@ func podInfo(p corev1.Pod) PodInfo {
 	return info
 }
 
-func (c *Client) argoByNamespace(ctx context.Context) map[string][]ArgoStatus {
+func (c *Client) argoByNamespace(ctx context.Context) (map[string][]ArgoStatus, error) {
 	out := map[string][]ArgoStatus{}
 	if c.Dynamic == nil {
-		return out
+		return out, nil
 	}
 	list, err := c.Dynamic.Resource(argoAppGVR).List(ctx, metav1.ListOptions{})
+	if apierrors.IsNotFound(err) {
+		return out, nil
+	}
 	if err != nil {
-		return out
+		return out, err
 	}
 	for _, item := range list.Items {
 		ns, _, _ := unstructured.NestedString(item.Object, "spec", "destination", "namespace")
@@ -266,7 +272,7 @@ func (c *Client) argoByNamespace(ctx context.Context) map[string][]ArgoStatus {
 		}
 		out[ns] = append(out[ns], a)
 	}
-	return out
+	return out, nil
 }
 
 func (c *Client) RestartWorkload(ctx context.Context, ns, kind, name string) error {
