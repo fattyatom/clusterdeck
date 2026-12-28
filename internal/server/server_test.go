@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"testing"
 	"testing/fstest"
+	"testing/synctest"
 	"time"
 
 	"github.com/fattyatom/clusterdeck/internal/doco"
@@ -832,23 +833,51 @@ func TestOverviewNamesTheApplicationOfAWarning(t *testing.T) {
 	}
 }
 
-func TestAReaderWhoLeavesIsNotAnError(t *testing.T) {
-	failed := fmt.Errorf("list: %w", context.Canceled)
+func TestACancelledReadIsAnErrorOnlyWhenItWasSlow(t *testing.T) {
+	cancelled := fmt.Errorf("list: %w", context.Canceled)
+	for _, tc := range []struct {
+		name   string
+		err    error
+		left   bool
+		waited time.Duration
+		level  string
+	}{
+		{"the reader left", cancelled, true, 0, "INFO"},
+		{"the reader left just before it was slow", cancelled, true, slowRead - time.Millisecond, "INFO"},
+		{"the reader gave up on a slow page", cancelled, true, slowRead, "ERROR"},
+		{"the read failed and the reader left", errors.New("refused"), true, 0, "ERROR"},
+		{"the read was cancelled with the reader still there", cancelled, false, 0, "ERROR"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s, _, _, logs := newServer(Options{})
+				ctx, leave := context.WithCancel(t.Context())
+				defer leave()
+				s.read(func(http.ResponseWriter, *http.Request) error {
+					time.Sleep(tc.waited)
+					if tc.left {
+						leave()
+					}
+					return tc.err
+				}).ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, "GET", "/api/x", nil))
+				if want := `"level":"` + tc.level + `"`; strings.Count(logs.String(), `"level":`) != 1 || !strings.Contains(logs.String(), want) {
+					t.Fatalf("logs = %s, want one line with %s", logs, want)
+				}
+			})
+		})
+	}
+}
+
+func TestNoPageLogsAnErrorForAReaderWhoLeft(t *testing.T) {
+	cancelled := fmt.Errorf("list: %w", context.Canceled)
 	for _, path := range []string{"/api/overview", "/api/apps", "/api/containers", "/api/tasks", "/api/activity"} {
-		for _, left := range []bool{false, true} {
-			s, fc, _, logs := newServer(Options{AuthHeader: "X-Forwarded-Email", Docker: fakeDocker{err: failed}, Stacks: &fakeStacks{err: failed}})
-			fc.readErr, fc.appsErr, fc.jobsErr = failed, failed, failed
-			ctx, cancel := context.WithCancel(t.Context())
-			if left {
-				cancel()
-			}
-			req := httptest.NewRequestWithContext(ctx, "GET", path, nil)
-			req.Header.Set("X-Forwarded-Email", "me@example.com")
-			s.ServeHTTP(httptest.NewRecorder(), req)
-			cancel()
-			if logged := strings.Contains(logs.String(), `"level":"ERROR"`); logged == left {
-				t.Errorf("%s, reader left = %v: error logged = %v\n%s", path, left, logged, logs)
-			}
+		s, fc, _, logs := newServer(Options{Docker: fakeDocker{err: cancelled}, Stacks: &fakeStacks{err: cancelled}})
+		fc.readErr, fc.appsErr, fc.jobsErr = cancelled, cancelled, cancelled
+		ctx, leave := context.WithCancel(t.Context())
+		leave()
+		s.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, "GET", path, nil))
+		if !strings.Contains(logs.String(), `"level":"INFO"`) || strings.Contains(logs.String(), `"level":"ERROR"`) {
+			t.Errorf("%s: logs = %s, want a note and no error", path, logs)
 		}
 	}
 }
