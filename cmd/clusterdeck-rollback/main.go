@@ -58,7 +58,7 @@ func run(logger *slog.Logger) error {
 		AppInterval: cfg.AppInterval, HourlyLimit: cfg.HourlyLimit,
 	}, logger)
 	callers := &rollback.Callers{Core: core, User: cfg.Caller, Audience: cfg.Audience, Logger: logger}
-	srv := &http.Server{Addr: cfg.ListenAddr, Handler: rollback.Handler(callers, service), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 10 * time.Second}
+	srv := newServer(cfg.ListenAddr, rollback.Handler(callers, service), logger)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -83,4 +83,9 @@ func restConfig(kubeconfig string) (*rest.Config, error) {
 		return clientcmd.BuildConfigFromFlags("", kubeconfig)
 	}
 	return rest.InClusterConfig()
+}
+
+func newServer(addr string, handler http.Handler, logger *slog.Logger) *http.Server {
+	// Without ErrorLog a crash in a handler is plain text, which no alert on error lines finds.
+	return &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second, ErrorLog: slog.NewLogLogger(logger.Handler(), slog.LevelError), ReadTimeout: 10 * time.Second}
 }
