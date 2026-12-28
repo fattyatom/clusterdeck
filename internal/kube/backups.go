@@ -188,7 +188,10 @@ func health(sched cron.Schedule, suspended bool, created time.Time, lastSuccess 
 	if len(recent) > 0 {
 		switch recent[0].State {
 		case "running":
-			return HealthRunning
+			// One that runs through two later runs hangs, and is judged by the last success.
+			if s := recent[0].Started; s == nil || !now.After(sched.Next(sched.Next(*s))) {
+				return HealthRunning
+			}
 		case "failed":
 			return HealthFailed
 		}

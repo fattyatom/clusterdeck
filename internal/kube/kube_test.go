@@ -273,6 +273,9 @@ func TestHealth(t *testing.T) {
 	}{
 		{"suspended wins", true, created, nil, nil, HealthSuspended},
 		{"running", false, created, at(time.Hour), []JobRun{{State: "running"}}, HealthRunning},
+		{"running late", false, created, at(100 * time.Minute), []JobRun{{State: "running", Started: at(90 * time.Minute)}}, HealthRunning},
+		{"running through two later runs", false, created, at(3 * time.Hour), []JobRun{{State: "running", Started: at(150 * time.Minute)}}, HealthStale},
+		{"hanging since the first run", false, created, nil, []JobRun{{State: "running", Started: at(150 * time.Minute)}}, HealthNever},
 		{"latest failed", false, created, at(time.Hour), []JobRun{{State: "failed"}, {State: "succeeded"}}, HealthFailed},
 		{"fresh", false, created, at(30 * time.Minute), []JobRun{{State: "succeeded"}}, HealthOK},
 		{"one missed run is still ok", false, created, at(90 * time.Minute), nil, HealthOK},

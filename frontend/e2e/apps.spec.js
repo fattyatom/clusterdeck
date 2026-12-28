@@ -3,7 +3,7 @@ import { appsHref, matchesApp } from "../src/lib/format.js";
 import { plural } from "../src/lib/catalog.js";
 
 const sidebar = (page) => page.getByRole("complementary", { name: "Applications" });
-const tile = (page, g) => page.getByRole("link", { name: new RegExp(`^${esc(g.key)} (healthy|unhealthy)`) });
+const tile = (page, g) => page.getByRole("link", { name: new RegExp(`^${esc(g.key)} (healthy|unhealthy|stopped)`) });
 const workloads = (g) => g.apps.flatMap((a) => a.workloads.map((w) => ({ ns: a.namespace, w, label: `${w.kind.toLowerCase()}/${w.name}` })));
 const wl = (page, label) => page.locator(".wl", { has: page.getByText(label, { exact: true }) });
 const unhealthy = (g) => g.apps.some((a) => !a.healthy);
@@ -25,13 +25,24 @@ test.describe("environment overview", () => {
     for (const g of env.groups) await expect(tile(page, g)).toContainText(g.namespaces.join(", "));
   });
 
+  test("an app without pods to run is stopped, and one whose new version does not start is unhealthy", async ({ page, world }) => {
+    const stopped = need(world.groups, ({ group: g }) => g.desired === 0 && g.pods === 0, "an app that is stopped");
+    const stuck = need(world.groups, ({ group: g }) => g.ready === g.desired && g.apps.some((a) => a.workloads.some((w) => w.status.text.includes("does not start"))), "an app with all pods ready whose new version does not start");
+    for (const [{ env, group }, status] of [[stopped, "stopped"], [stuck, "unhealthy"]]) {
+      await page.goto(`/${appsHref(env.id)}`);
+      await expect(tile(page, group)).toHaveAccessibleName(new RegExp(`^${esc(group.key)} ${status}`));
+    }
+    await tile(page, stuck.group).click();
+    await expect(page.getByText("the new version does not start")).toBeVisible();
+  });
+
   test("switching environment shows its apps, their health and backups", async ({ page, world }) => {
     const env = need(world.catalog, (e) => e.id !== world.defaultEnv.id && e.groups.some(unhealthy), "a second environment with an unhealthy app");
     await page.goto("/#apps");
     await sidebar(page).getByRole("link", { name: new RegExp(`^${env.label}`) }).click();
     await expect(page).toHaveURL(new RegExp(`${esc(appsHref(env.id))}$`));
     for (const g of env.groups) {
-      await expect(tile(page, g)).toHaveAccessibleName(new RegExp(`^${esc(g.key)} ${unhealthy(g) ? "unhealthy" : "healthy"}`));
+      await expect(tile(page, g)).toHaveAccessibleName(new RegExp(`^${esc(g.key)} ${g.status.text}`));
       const jobs = world.jobs.filter((j) => g.namespaces.includes(j.namespace));
       if (g.apps.every((a) => a.stack)) await expect(tile(page, g)).not.toContainText("backups");
       else await expect(tile(page, g)).toContainText(jobs.length ? "backups" : "no backups");

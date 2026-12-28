@@ -114,6 +114,9 @@ func group(key string, apps []App, jobs []ScheduledJob, templates []RestoreTempl
 	}
 	slices.Sort(g.Namespaces)
 	slices.SortFunc(g.Argo, func(a, b ArgoStatus) int { return cmp.Compare(a.Application, b.Application) })
+	if g.Desired == 0 && g.Ready == 0 && !slices.ContainsFunc(apps, func(a App) bool { return a.Stack != nil }) {
+		g.Status = platform.Status{Text: "stopped", Tone: platform.Muted}
+	}
 	if g.Unhealthy > 0 {
 		g.Status = platform.Status{Text: "unhealthy", Tone: platform.Bad}
 	}

@@ -217,11 +217,15 @@ func (c *Client) describeRollout(d *appsv1.Deployment, allRS []appsv1.ReplicaSet
 	return r
 }
 
+func deadlineExceeded(cond appsv1.DeploymentCondition) bool {
+	return cond.Type == appsv1.DeploymentProgressing && cond.Status == corev1.ConditionFalse && cond.Reason == "ProgressDeadlineExceeded"
+}
+
 func rolloutFailure(d *appsv1.Deployment, current *appsv1.ReplicaSet, pods []corev1.Pod) (bool, []string) {
 	problems := []string{}
 	failed := false
 	for _, cond := range d.Status.Conditions {
-		if cond.Type == appsv1.DeploymentProgressing && cond.Status == corev1.ConditionFalse && cond.Reason == "ProgressDeadlineExceeded" {
+		if deadlineExceeded(cond) {
 			failed = true
 			problems = append(problems, "progress deadline exceeded")
 		}

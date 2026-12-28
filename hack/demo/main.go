@@ -244,6 +244,10 @@ func main() {
 	tasks := revisioned(dep("tasks-testing", "tasks", "tasks", 1, 1), 2, nil)
 	srv := revisioned(dep("photos", "server", "photos", 0, 1), 5, nil)
 	srv.Status.UpdatedReplicas = 1
+	archive := dep("archive", "web", "archive", 0, 0)
+	// Its old version still serves while the new one does not start.
+	search := dep("search", "web", "search", 1, 1)
+	search.Status.Conditions = []appsv1.DeploymentCondition{{Type: appsv1.DeploymentProgressing, Status: corev1.ConditionFalse, Reason: "ProgressDeadlineExceeded"}}
 	api := revisioned(dep("blog", "api", "blog", 1, 1), 8, nil)
 	badPod := pod("photos", "server-6b8-pqrst", "server", "agent-1", false, 14)
 	badPod.Status.ContainerStatuses[0].State.Waiting = &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}
@@ -251,6 +255,7 @@ func main() {
 	cs := fake.NewSimpleClientset(
 		node("server-1", "control-plane", true), node("server-2", "control-plane", true), node("agent-1", "worker", false),
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "shop"}}, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "photos"}},
+		archive, search, pod("search", "web-3c1-hjklz", "web", "server-2", true, 0),
 		webDep, worker, srv, api, testWeb, testWorker, tasks, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "tasks-testing"}}, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "shop-testing"}},
 		pod("shop-testing", "web-8a1c-qwert", "web", "agent-1", true, 0), pod("shop-testing", "worker-9b2-asdfg", "worker", "server-2", true, 1),
 		replicaSet(tasks, 1, "ghcr.io/example/tasks:1.0.0", 20*time.Hour, 0), replicaSet(tasks, 2, "ghcr.io/example/tasks:1.1.0", 17*time.Hour, 1), pod("tasks-testing", "tasks-5d8-zxcvb", "tasks", "server-1", true, 0),
