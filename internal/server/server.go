@@ -88,6 +88,7 @@ const (
 	defaultWindow = time.Hour
 
 	rollbackTimeout = 2 * time.Minute
+	slowRead        = 10 * time.Second
 )
 
 var windows = map[string]time.Duration{
@@ -159,7 +160,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mux.ServeHTTP(w, r)
 }
 
-type userKey struct{}
+type (
+	userKey  struct{}
+	startKey struct{}
+)
 
 func userFrom(r *http.Request) string {
 	if u, ok := r.Context().Value(userKey{}).(string); ok {
@@ -207,7 +211,8 @@ func (s *Server) authenticated(next http.Handler) http.Handler {
 		}); ok {
 			renewer.Renew(w, r)
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey{}, user)))
+		ctx := context.WithValue(r.Context(), userKey{}, user)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, startKey{}, time.Now())))
 	})
 }
 
@@ -267,12 +272,17 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	writeJSON(w, status, map[string]string{"error": netfail.Text(err)})
 }
 
-// logError records a read that failed, unless the reader left the page: that
-// cancels every read under way, and nothing is wrong.
+// logError records a read that failed. The server cannot tell a reader who left
+// the page from a connection that broke, so a cancelled read is only noted,
+// unless the reader had waited long enough to give up on it.
 func (s *Server) logError(r *http.Request, msg string, err error) {
-	if r.Context().Err() == nil {
-		s.opts.Logger.Error(msg, "path", r.URL.Path, "error", err.Error())
+	level := slog.LevelError
+	started, _ := r.Context().Value(startKey{}).(time.Time)
+	waited := time.Since(started)
+	if r.Context().Err() != nil && errors.Is(err, context.Canceled) && waited < slowRead {
+		level = slog.LevelInfo
 	}
+	s.opts.Logger.Log(context.WithoutCancel(r.Context()), level, msg, "path", r.URL.Path, "waited", waited.Round(time.Millisecond).String(), "error", err.Error())
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
