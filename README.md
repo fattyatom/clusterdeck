@@ -13,7 +13,7 @@ undo it. Where it would, the rollback is a pull request.
 | Tab | What it shows | Where the data comes from |
 |---|---|---|
 | Overview | Nodes ready, pod phases, and recent warning events. **Dismiss** hides one in your browser until it happens again | Kubernetes API |
-| Apps | A sidebar per environment (Testing, Production, Platform) listing each application by name. An application's page has its Argo CD sync and health with **Deploy**, every workload and pod with state, restarts, age, node and logs, **Restart** per pod, **Rolling restart** per workload and **Restart all**, and its namespace's backups with **Run now** and **Restore**. **Logs** opens [the logs of the whole app](#logs). An app that [doco-cd](https://github.com/kimdre/doco-cd) deploys has the same page, with its health, commit, services and jobs, and **Roll back** to an earlier version, a backup of its data, or both, by pull request | Kubernetes API, Argo CD `Application`s (optional), backup CronJobs, doco-cd (optional) |
+| Apps | A sidebar per environment (Testing, Production, Platform) listing each application by name. An application's page has its Argo CD sync and health with **Deploy**, every workload and pod with state, restarts, age, node and logs, **Restart** per pod, **Rolling restart** per workload and **Restart all**, and its namespace's backups with **Run now** and **Restore**. Its page also has [the logs of the whole app](#logs). An app that [doco-cd](https://github.com/kimdre/doco-cd) deploys has the same page, with its health, commit, services and jobs, and **Roll back** to an earlier version, a backup of its data, or both, by pull request | Kubernetes API, Argo CD `Application`s (optional), backup CronJobs, doco-cd (optional) |
 | App → Releases | Every release of the application in testing and production, side by side: what was merged, by whom, and a timeline of what Argo CD did with it. Below it, per Deployment: a Synced → Rolled out → Available → Healthy pipeline, the last 10 revisions with their images, Argo CD sync history with a **rollback pull request** to any earlier one | Release records (below), Deployments, ReplicaSets, pods, Argo CD `Application`s |
 | Containers | Every pod and every container of a Docker app in one list to sort and filter: state, restarts, age, node, images, a link to its app, logs, and **Restart** for the pods of an app; CPU and memory of a pod | Kubernetes API, metrics-server (optional), doco-cd (optional) |
 | Activity | Releases under way or in trouble, Argo CD applications not synced or not healthy, promotion and rollback pull requests that have not reached the cluster with what each waits on, everything released in the last day, and doco-cd's newest deployment run and those that failed, for both environments | Release records (below), GitHub (optional), doco-cd (optional) |
@@ -153,7 +153,7 @@ On an application page, each button acts only where actions are allowed
 
 ## Logs
 
-An app's **Logs** page has the lines of all its containers, those that are gone
+The **Logs** of an app's page have the lines of all its containers, those that are gone
 included, its errors and warnings over time, and the fields of each line. It
 needs `metrics.provider: signoz`, and finds the lines by the OpenTelemetry names
 of where they come from: `k8s.namespace.name` and `k8s.pod.name` for an app on

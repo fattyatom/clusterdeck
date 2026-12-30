@@ -1,11 +1,12 @@
 <script>
   import { post } from "../lib/api.js";
-  import { fmtAgo, logsHref, releasesHref, rolloutsHref, shortRev } from "../lib/format.js";
+  import { appsHref, fmtAgo, releasesHref, rolloutsHref, shortRev } from "../lib/format.js";
   import { argoNamespace, envLabel, plural, restartReport, restartTargets } from "../lib/catalog.js";
   import { confirmAction } from "../lib/notify.svelte.js";
   import Badge from "../components/Badge.svelte";
   import ContainerTable from "../components/ContainerTable.svelte";
   import DataTable from "../components/DataTable.svelte";
+  import FoundLogs from "../components/FoundLogs.svelte";
   import TaskTable from "../components/TaskTable.svelte";
   import RestoreDialog from "../components/RestoreDialog.svelte";
   import RollbackDialog from "../components/RollbackDialog.svelte";
@@ -87,7 +88,6 @@
       {/each}
       {#if restartable.length}<button onclick={restartAll}>Restart all</button>{/if}
     {/if}
-    {#if config.appLogs}<a class="button" href={logsHref(env, group.key)}>Logs →</a>{/if}
     <button onclick={reload}>Refresh</button>
   </div>
   {#if !config.actionsEnabled}
@@ -98,6 +98,32 @@
     <p class="small muted">Actions are not enabled in {group.namespaces.join(", ")}, so this page is read-only here.</p>
   {/if}
 </header>
+
+<section class="panel">
+  <h3>Containers</h3>
+  {#each group.apps as a (`${a.namespace}/${a.name} ${!!a.stack}`)}
+    {#each a.workloads as w (w.kind + w.name)}
+      <div class="wl">
+        <div class="wl-head">
+          <span class="dot {w.status.tone}" aria-hidden="true"></span>
+          <span class="mono wl-name" title="{a.namespace}/{w.kind.toLowerCase()}/{w.name}">{w.kind.toLowerCase()}/{w.name}</span>
+          {#if group.namespaces.length > 1}<span class="small muted mono">{a.namespace}</span>{/if}
+          <span class="small {w.status.tone === "good" ? "muted" : w.status.tone}">{w.status.text}</span>
+          <span class="spacer"></span>
+          {#if a.canAct}<button onclick={() => restartWorkload(a.namespace, w)}>Rolling restart</button>{/if}
+        </div>
+        <div class="small muted mono clamp2" title={w.images.join("\n")}>{w.images.join(", ")}</div>
+        {#if w.pods.length}
+          <ContainerTable containers={w.pods.map((p) => ({ ...p, namespace: a.namespace, canAct: a.canAct }))} {reload} />
+        {:else}
+          <p class="small muted">No {a.stack ? "containers" : "pods"}.</p>
+        {/if}
+      </div>
+    {/each}
+  {/each}
+</section>
+
+{#if config.appLogs}<FoundLogs path="/api/apps/{encodeURIComponent(env)}/{encodeURIComponent(group.key)}" here={appsHref(env, group.key)} />{/if}
 
 <section class="panel">
   <h3>Deployment</h3>
@@ -144,30 +170,6 @@
       {/each}
     {/each}
   </div>
-</section>
-
-<section class="panel">
-  <h3>Containers</h3>
-  {#each group.apps as a (`${a.namespace}/${a.name} ${!!a.stack}`)}
-    {#each a.workloads as w (w.kind + w.name)}
-      <div class="wl">
-        <div class="wl-head">
-          <span class="dot {w.status.tone}" aria-hidden="true"></span>
-          <span class="mono wl-name" title="{a.namespace}/{w.kind.toLowerCase()}/{w.name}">{w.kind.toLowerCase()}/{w.name}</span>
-          {#if group.namespaces.length > 1}<span class="small muted mono">{a.namespace}</span>{/if}
-          <span class="small {w.status.tone === "good" ? "muted" : w.status.tone}">{w.status.text}</span>
-          <span class="spacer"></span>
-          {#if a.canAct}<button onclick={() => restartWorkload(a.namespace, w)}>Rolling restart</button>{/if}
-        </div>
-        <div class="small muted mono clamp2" title={w.images.join("\n")}>{w.images.join(", ")}</div>
-        {#if w.pods.length}
-          <ContainerTable containers={w.pods.map((p) => ({ ...p, namespace: a.namespace, canAct: a.canAct }))} {reload} />
-        {:else}
-          <p class="small muted">No {a.stack ? "containers" : "pods"}.</p>
-        {/if}
-      </div>
-    {/each}
-  {/each}
 </section>
 
 <section class="panel">
