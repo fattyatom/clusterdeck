@@ -250,9 +250,15 @@ func TestWarningsAreTheNewestOnesAndNotEndless(t *testing.T) {
 			Reason: fmt.Sprint(i), LastTimestamp: metav1.NewTime(now.Add(-time.Duration(i) * time.Minute))})
 	}
 	c, _ := newClient(t, nil, events...)
-	got, err := c.warnings(context.Background())
-	if err != nil || len(got) != maxWarnings || got[0].Reason != "0" || got[maxWarnings-1].Reason != fmt.Sprint(maxWarnings-1) {
-		t.Fatalf("%d warnings (%v)", len(got), err)
+	ov, err := c.Overview(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ov.Warnings; len(got) != maxWarnings || got[0].Reason != "0" || got[maxWarnings-1].Reason != fmt.Sprint(maxWarnings-1) {
+		t.Fatalf("%d warnings", len(got))
+	}
+	if all, err := c.Warnings(context.Background()); err != nil || len(all) != maxWarnings+5 {
+		t.Fatalf("%d of all warnings (%v), want those of an app not to be crowded out", len(all), err)
 	}
 }
 

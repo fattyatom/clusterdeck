@@ -155,3 +155,24 @@ func TestLevelOf(t *testing.T) {
 		}
 	}
 }
+
+func TestLogSourceHasTheObjectsWhoseLinesItFinds(t *testing.T) {
+	some, all := LogSource{Namespace: "shop", Workloads: []string{"web"}}, LogSource{Namespace: "shop"}
+	for _, c := range []struct {
+		source          LogSource
+		namespace, name string
+		want            bool
+	}{
+		{some, "shop", "web", true},
+		{some, "shop", "web-1", true},
+		{some, "shop", "website-1", false},
+		{some, "other", "web-1", false},
+		{all, "shop", "website-1", true},
+		{all, "other", "web-1", false},
+		{LogSource{Service: "blog", Env: "testing"}, "", "blog", false},
+	} {
+		if got := c.source.Has(c.namespace, c.name); got != c.want {
+			t.Errorf("%+v has %s/%s = %v", c.source, c.namespace, c.name, got)
+		}
+	}
+}

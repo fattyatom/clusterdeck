@@ -101,14 +101,16 @@ func (c *Client) Overview(ctx context.Context) (*Overview, error) {
 	}
 	sort.Slice(ov.Nodes, func(i, j int) bool { return ov.Nodes[i].Name < ov.Nodes[j].Name })
 
-	ov.Warnings, err = c.warnings(ctx)
+	ov.Warnings, err = c.Warnings(ctx)
 	if err != nil {
 		return nil, err
 	}
+	ov.Warnings = ov.Warnings[:min(len(ov.Warnings), maxWarnings)]
 	return ov, nil
 }
 
-func (c *Client) warnings(ctx context.Context) ([]EventInfo, error) {
+// Warnings gives every warning event that Kubernetes still keeps, newest first.
+func (c *Client) Warnings(ctx context.Context) ([]EventInfo, error) {
 	events, err := c.Core.CoreV1().Events("").List(ctx, metav1.ListOptions{FieldSelector: "type=Warning"})
 	if err != nil {
 		return nil, fmt.Errorf("list events: %w", err)
@@ -135,8 +137,5 @@ func (c *Client) warnings(ctx context.Context) ([]EventInfo, error) {
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Time.After(out[j].Time) })
-	if len(out) > maxWarnings {
-		out = out[:maxWarnings]
-	}
 	return out, nil
 }

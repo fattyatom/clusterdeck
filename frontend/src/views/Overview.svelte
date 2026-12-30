@@ -1,9 +1,8 @@
 <script>
   import { api } from "../lib/api.js";
   import { poll } from "../lib/poll.svelte.js";
-  import { fmtAgo, containersHref } from "../lib/format.js";
-  import ItemLink from "../components/ItemLink.svelte";
-  import DismissTable from "../components/DismissTable.svelte";
+  import { containersHref } from "../lib/format.js";
+  import WarningTable from "../components/WarningTable.svelte";
 
   const page = poll(() => api("/api/overview"));
   const ov = $derived(page.data);
@@ -11,12 +10,6 @@
   const ready = $derived(ov ? ov.nodes.filter((n) => n.ready).length : 0);
   const phases = $derived(ov?.podPhases ?? {});
   const podsHref = (phase) => containersHref({ phase, platform: "Kubernetes" });
-  const warningHead = [
-    { title: "When", by: (e) => e.time },
-    { title: "Object", by: (e) => `${e.namespace}/${e.object}` },
-    { title: "Reason", by: (e) => e.reason },
-    "Message",
-  ];
 </script>
 
 {#if page.error}<p class="err">{page.error}</p>{/if}
@@ -33,10 +26,5 @@
   </div>
 
   <h2>Recent warnings</h2>
-  <p class="small muted">From Kubernetes, which keeps them for an hour unless it is set otherwise.</p>
-  <DismissTable name="warnings" head={warningHead} rows={ov.warnings} keyOf={(e) => `${e.namespace}/${e.object} ${e.reason}`} timeOf={(e) => e.time} empty="No warning events.">
-    {#snippet cells(e)}
-      <td>{fmtAgo(e.time)}</td><td class="mono"><ItemLink owner={e.owner}>{e.namespace}/{e.object}</ItemLink></td><td>{e.reason}</td><td>{e.message}</td>
-    {/snippet}
-  </DismissTable>
+  <WarningTable warnings={ov.warnings} />
 {/if}

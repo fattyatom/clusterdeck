@@ -10,9 +10,11 @@
   import TaskTable from "../components/TaskTable.svelte";
   import RestoreDialog from "../components/RestoreDialog.svelte";
   import RollbackDialog from "../components/RollbackDialog.svelte";
+  import Warnings from "../components/Warnings.svelte";
 
   let { config, env, group, twins = [], reload } = $props();
 
+  const apiPath = $derived(`/api/apps/${encodeURIComponent(env)}/${encodeURIComponent(group.key)}`);
   const restartable = $derived(restartTargets(group));
   const stacks = $derived(group.apps.filter((a) => a.stack));
   const onlyDocker = $derived(stacks.length === group.apps.length);
@@ -123,7 +125,9 @@
   {/each}
 </section>
 
-{#if config.appLogs}<FoundLogs path="/api/apps/{encodeURIComponent(env)}/{encodeURIComponent(group.key)}" here={appsHref(env, group.key)} />{/if}
+{#if !onlyDocker}<Warnings path={apiPath} />{/if}
+
+{#if config.appLogs}<FoundLogs path={apiPath} here={appsHref(env, group.key)} />{/if}
 
 <section class="panel">
   <h3>Deployment</h3>

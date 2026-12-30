@@ -40,26 +40,36 @@ func (s *Server) handleAppLogs(w http.ResponseWriter, r *http.Request) error {
 	if len(q.Text) > 200 {
 		return fmt.Errorf("%w: q must be at most 200 characters", kube.ErrInvalid)
 	}
-	apps, notices, err := s.apps(r)
+	sources, notices, err := s.appSources(r)
 	if err != nil {
 		return err
 	}
-	env, group := r.PathValue("env"), r.PathValue("group")
-	sourceOf := logSources(apps)
-	for _, a := range apps {
-		if a.Env == env && a.Group == group {
-			q.Sources = append(q.Sources, sourceOf(a))
-		}
-	}
-	if len(q.Sources) == 0 {
-		return fmt.Errorf("%w: %s", kube.ErrInvalid, strings.Join(append([]string{"no app " + group + " in " + env}, notices...), "; "))
-	}
+	q.Sources = sources
 	found, err := backend.SearchLogs(r.Context(), q)
 	if err != nil {
 		return err
 	}
 	writeJSON(w, http.StatusOK, foundLogs{found, notices})
 	return nil
+}
+
+// appSources says where the lines and the warnings of the app in the path come from.
+func (s *Server) appSources(r *http.Request) (sources []metrics.LogSource, notices []string, err error) {
+	apps, notices, err := s.apps(r)
+	if err != nil {
+		return nil, nil, err
+	}
+	env, group := r.PathValue("env"), r.PathValue("group")
+	sourceOf := logSources(apps)
+	for _, a := range apps {
+		if a.Env == env && a.Group == group {
+			sources = append(sources, sourceOf(a))
+		}
+	}
+	if len(sources) == 0 {
+		return nil, nil, fmt.Errorf("%w: %s", kube.ErrInvalid, strings.Join(append([]string{"no app " + group + " in " + env}, notices...), "; "))
+	}
+	return sources, notices, nil
 }
 
 // logSources says where the lines of every app come from. A namespace that only
