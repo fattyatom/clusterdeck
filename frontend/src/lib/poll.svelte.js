@@ -10,8 +10,7 @@ const visible = () => document.visibilityState === "visible";
 // every `every` milliseconds, which may depend on the data. A hidden tab asks
 // for nothing and catches up when it is shown. A failed try keeps the data, and
 // is repeated within ten seconds.
-// What asks seldom goes aside: the header then does not call the page old.
-export function poll(read, { every = 10000, start = null, aside = false } = {}) {
+export function poll(read, { every = 10000, start = null } = {}) {
   const page = $state({ data: start, error: "", at: 0, reload: load });
   const wait = () => {
     const usual = typeof every === "function" ? every(page.data) : every;
@@ -50,10 +49,10 @@ export function poll(read, { every = 10000, start = null, aside = false } = {}) 
     };
   });
   $effect(() => {
-    if (!aside) untrack(() => polls.push(page));
+    untrack(() => polls.push(page));
     document.addEventListener("visibilitychange", catchUp);
     return () => {
-      if (!aside) untrack(() => polls.splice(polls.indexOf(page), 1));
+      untrack(() => polls.splice(polls.indexOf(page), 1));
       document.removeEventListener("visibilitychange", catchUp);
     };
   });

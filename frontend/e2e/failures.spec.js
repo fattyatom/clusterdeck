@@ -140,15 +140,13 @@ for (const hash of ["#apps/%", "#releases/%zz", "#rollouts/%E0%A4%A/x"]) {
 
 const drop = (route) => route.abort("connectionreset");
 
-test("an app opened from the error list shows its logs although the first request was lost", async ({ page, world }) => {
-  const { errors } = await world.get("/api/errors");
-  const e = need(errors, (e) => e.owner && e.week, "an app with an error");
-  let lost = 0;
-  await page.route("**/logs?**", (route) => (lost++ ? route.fallback() : drop(route)));
-  await page.goto("/#overview");
-  await page.locator(`a[href="${logsHref(e.owner.env, e.owner.group, { level: "error", range: "7d" })}"]`).click();
+test("an app shows its logs although the first request for them was lost", async ({ page, world }) => {
+  const { env, group } = need(world.groups, () => true, "an app");
+  let asked = 0;
+  await page.route("**/logs?**", (route) => (asked++ ? route.fallback() : drop(route)));
+  await page.goto(`/${logsHref(env.id, group.key)}`);
   await expect(page.locator(".found-lines .log-line").first()).toBeVisible();
-  expect(lost).toBeGreaterThan(1);
+  expect(asked).toBeGreaterThan(1);
   await expect(page.locator("main .err")).toHaveCount(0);
 });
 

@@ -58,8 +58,6 @@ type Options struct {
 	ViewOnlyUsers    []string
 	ActionsEnabled   bool
 	ActionNamespaces []string
-	// HideNamespaces are those the pages leave out.
-	HideNamespaces []string
 	// AutoRollbackApps are rolled back in git without a person.
 	AutoRollbackApps []string
 	Releases         Releases
@@ -117,7 +115,6 @@ func New(cluster Provider, provider metrics.Provider, opts Options) *Server {
 	s.mux.Handle("GET /api/overview", s.read(s.handleOverview))
 	s.mux.Handle("GET /api/apps", s.read(s.handleApps))
 	s.mux.Handle("GET /api/apps/{env}/{group}/logs", s.read(s.handleAppLogs))
-	s.mux.Handle("GET /api/errors", s.read(s.handleErrors))
 	s.mux.Handle("GET /api/containers", s.read(s.handleContainers))
 	s.mux.Handle("GET /api/tasks", s.read(s.handleTasks))
 	s.mux.Handle("GET /api/restores", s.read(s.handleRestores))

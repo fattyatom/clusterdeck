@@ -3,10 +3,8 @@
   import { poll } from "../lib/poll.svelte.js";
   import { fmtAgo, containersHref } from "../lib/format.js";
   import ItemLink from "../components/ItemLink.svelte";
-  import AppErrors from "../components/AppErrors.svelte";
   import DismissTable from "../components/DismissTable.svelte";
 
-  let { config } = $props();
   const page = poll(() => api("/api/overview"));
   const ov = $derived(page.data);
 
@@ -33,8 +31,6 @@
     <a class="card kpi plain" href={podsHref("Failed")}><div class="v" class:bad={phases.Failed}>{phases.Failed || 0}</div><div class="l">pods failed</div></a>
     <div class="card kpi"><div class="v">{ov.namespaces}</div><div class="l">namespaces</div></div>
   </div>
-
-  {#if config.appLogs}<AppErrors />{/if}
 
   <h2>Recent warnings</h2>
   <p class="small muted">From Kubernetes, which keeps them for an hour unless it is set otherwise.</p>

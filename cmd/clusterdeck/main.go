@@ -106,7 +106,6 @@ func run(logger *slog.Logger) error {
 		ViewOnlyUsers:    cfg.ViewOnlyUsers,
 		ActionsEnabled:   cfg.ActionsEnabled,
 		ActionNamespaces: cfg.ActionsNamespaces,
-		HideNamespaces:   cfg.HideNamespaces,
 		AutoRollbackApps: cfg.AutoRollbackApps,
 		Static:           web.FS(),
 		Logger:           logger,
