@@ -41,6 +41,10 @@ func (s *SigNoz) Query(ctx context.Context, panelID string, start, end time.Time
 	if !ok {
 		return nil, ErrUnknownPanel
 	}
+	return s.series(ctx, p, s.Filter, start, end, step)
+}
+
+func (s *SigNoz) series(ctx context.Context, p signozPanel, filter string, start, end time.Time, step time.Duration) ([]Series, error) {
 	spec := map[string]any{
 		"name":         "A",
 		"signal":       "metrics",
@@ -54,8 +58,8 @@ func (s *SigNoz) Query(ctx context.Context, panelID string, start, end time.Time
 		}},
 		"groupBy": []any{map[string]any{"name": p.groupBy}},
 	}
-	if s.Filter != "" {
-		spec["filter"] = map[string]any{"expression": s.Filter}
+	if filter != "" {
+		spec["filter"] = map[string]any{"expression": filter}
 	}
 	raw, err := s.queryRange(ctx, "time_series", start, end, spec)
 	if err != nil {

@@ -1,5 +1,5 @@
 // The logs of a whole app, on either platform, as a part of its page.
-import { test, expect, need, esc } from "./fixtures.js";
+import { test, expect, logsOf, need, esc } from "./fixtures.js";
 import { appsHref } from "../src/lib/format.js";
 
 const lines = (page) => page.locator(".found-lines .log-line");
@@ -36,7 +36,7 @@ test("the level, the text and the time are asked of the server and kept in the a
   await page.keyboard.press("Enter");
   await expect(page.locator("mark").first()).toHaveText(word);
   const req = page.waitForRequest((r) => ["range=1h", "level=error", `q=${word}`].every((p) => r.url().includes(p)));
-  await page.getByRole("group", { name: "Time range" }).getByRole("button", { name: "1h" }).click();
+  await logsOf(page).getByRole("group", { name: "Time range" }).getByRole("button", { name: "1h" }).click();
   await req;
   await page.reload();
   await expect(search(page)).toHaveValue(word);
@@ -62,7 +62,7 @@ test("a line opens to its fields, and leads to what the app wrote around it", as
   await detail.getByRole("link", { name: "Lines around it →" }).click();
   await expect(level(page, "All lines")).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".log-line.on")).toContainText(line.text);
-  await page.getByRole("button", { name: "Reset zoom" }).click();
+  await logsOf(page).getByRole("button", { name: "Reset zoom" }).click();
   await expect(page.locator(".log-line.lvl-warn").first()).toBeVisible();
 });
 
@@ -70,16 +70,16 @@ test("a graph line shows only its level, and a drag its time", async ({ page, wo
   const { env, group } = on(world, false);
   await page.goto(`/${appsHref(env.id, group.key)}`);
   for (const name of ["Errors", "Warnings"]) {
-    await page.locator(".legend").getByRole("button", { name: new RegExp(`^${name}`) }).click();
+    await logsOf(page).locator(".legend").getByRole("button", { name: new RegExp(`^${name}`) }).click();
     await expect(level(page, name)).toHaveAttribute("aria-pressed", "true");
   }
-  const box = await page.locator(".plot").boundingBox();
+  const box = await logsOf(page).locator(".plot").boundingBox();
   await page.mouse.move(box.x + box.width * 0.2, box.y + 40);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.6, box.y + 40, { steps: 4 });
   await page.mouse.up();
   await expect(page).toHaveURL(/level=warn&from=\d+&to=\d+/);
-  await expect(page.getByRole("button", { name: "Reset zoom" })).toBeVisible();
+  await expect(logsOf(page).getByRole("button", { name: "Reset zoom" })).toBeVisible();
 });
 
 test("logs that cannot be read say why, and more lines than fit are announced", async ({ page, world, allowApiErrors }) => {

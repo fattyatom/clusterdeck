@@ -42,6 +42,7 @@ main { max-width: 1200px; margin: 0 auto; padding: 16px; }
 h2 { font-size: 16px; margin: 24px 0 10px; }
 h2:first-child { margin-top: 4px; }
 .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.grid.halves { grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 12px 24px; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; min-width: 0; }
 .card h3 { margin: 0 0 6px; font-size: 14px; display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .kpis { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
@@ -304,6 +305,7 @@ main.wide { max-width: 1440px; }
 .wl-name { font-weight: 600; font-size: 13px; }
 .wl-head .spacer { flex: 1; }
 .wl-head button, .panel td button { font-size: 12px; padding: 3px 10px; }
+td.pod-name a { color: var(--accent); }
 td.pod-name { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .state { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 @media (max-width: 860px) {

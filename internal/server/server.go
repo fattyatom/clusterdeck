@@ -118,6 +118,8 @@ func New(cluster Provider, provider metrics.Provider, opts Options) *Server {
 	s.mux.Handle("GET /api/apps/{env}/{group}/warnings", s.read(about(s.handleWarnings, s.appSources)))
 	s.mux.Handle("GET /api/containers/{ns}/{name}/logs", s.read(about(s.handleFoundLogs, s.containerSources)))
 	s.mux.Handle("GET /api/containers/{ns}/{name}/warnings", s.read(about(s.handleWarnings, s.containerSources)))
+	s.mux.Handle("GET /api/apps/{env}/{group}/usage", s.read(about(s.handleUsage, s.appSources)))
+	s.mux.Handle("GET /api/containers/{ns}/{name}/usage", s.read(about(s.handleUsage, s.containerSources)))
 	s.mux.Handle("GET /api/containers", s.read(s.handleContainers))
 	s.mux.Handle("GET /api/tasks", s.read(s.handleTasks))
 	s.mux.Handle("GET /api/restores", s.read(s.handleRestores))
@@ -333,6 +335,7 @@ func (s *Server) templates(r *http.Request) ([]kube.RestoreTemplate, error) {
 }
 
 func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) error {
+	_, hasUsage := s.metrics.(metrics.Usages)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"clusterName":      s.opts.ClusterName,
 		"user":             userFrom(r),
@@ -344,6 +347,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) error {
 		"docker":           s.opts.Docker != nil,
 		"panels":           metrics.Panels,
 		"appLogs":          s.logs() != nil,
+		"usage":            hasUsage,
 		"logout":           s.logoutPath(),
 	})
 	return nil

@@ -35,7 +35,7 @@ import (
 	"github.com/fattyatom/clusterdeck/web"
 )
 
-type wave struct{}
+type wave struct{ cluster *kube.Client }
 
 func (wave) Machines(_ context.Context, now time.Time) ([]metrics.Machine, error) {
 	n := func(v int64) *int64 { return &v }
@@ -82,6 +82,34 @@ func (wave) SearchLogs(_ context.Context, q metrics.LogSearch) (*metrics.FoundLo
 	}
 	for i := range out.Series {
 		slices.Reverse(out.Series[i].Points)
+	}
+	return out, nil
+}
+
+// Usage has a line for each container that runs.
+func (w wave) Usage(ctx context.Context, sources []metrics.LogSource, start, end time.Time) (*metrics.Usage, error) {
+	pods, err := w.cluster.Pods(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, l := range sources {
+		names = append(names, l.Containers...)
+		for _, p := range pods {
+			if l.Has(p.Namespace, p.Name) {
+				names = append(names, p.Name)
+			}
+		}
+	}
+	out := &metrics.Usage{CPU: []metrics.Series{}, Memory: []metrics.Series{}}
+	for i, name := range names {
+		cpu, memory := metrics.Series{Label: name}, metrics.Series{Label: name}
+		for t := start; t.Before(end); t = t.Add(metrics.StepFor(end.Sub(start))) {
+			v := (0.6 + 0.3*math.Sin(float64(t.Unix())/3600+float64(i))) / float64(i+1)
+			cpu.Points = append(cpu.Points, metrics.Point{T: t.UnixMilli(), V: v * 0.4})
+			memory.Points = append(memory.Points, metrics.Point{T: t.UnixMilli(), V: v * 6e8})
+		}
+		out.CPU, out.Memory = append(out.CPU, cpu), append(out.Memory, memory)
 	}
 	return out, nil
 }
@@ -334,7 +362,7 @@ func main() {
 	docker := demoDocker(now)
 	stacks := &stack.Rollbacks{Reader: &demoGit{}, Writer: git, Docker: docker}
 	handler := func(actions bool, viewOnly ...string) http.Handler {
-		h := server.New(demoLogs{cluster}, wave{}, server.Options{
+		h := server.New(demoLogs{cluster}, wave{cluster}, server.Options{
 			ClusterName: "demo-cluster", AuthHeader: "X-Forwarded-Email", ActionsEnabled: actions, ViewOnlyUsers: viewOnly, ActionNamespaces: cluster.ActionNamespaces,
 			Static: web.FS(), Logger: slog.New(slog.NewTextHandler(os.Stderr, nil)), Releases: recorder, Docker: docker, Stacks: stacks,
 			AutoRollbackApps: append([]string{"docker/testing-status", "docker/testing-wiki"}, recorder.Auto...), AutoStacks: demoNotes(now),

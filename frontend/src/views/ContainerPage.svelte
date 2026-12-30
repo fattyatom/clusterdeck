@@ -7,6 +7,7 @@
   import ContainerTable from "../components/ContainerTable.svelte";
   import FoundLogs from "../components/FoundLogs.svelte";
   import LogViewer from "../components/LogViewer.svelte";
+  import Usage from "../components/Usage.svelte";
   import Warnings from "../components/Warnings.svelte";
 
   let { config, namespace, name } = $props();
@@ -41,6 +42,7 @@
   {#if container}<div class="panel-gap"><ContainerTable containers={[container]} reload={page.reload} everywhere /></div>
   {:else}<div class="callout warn small">This container is gone. What is known of it is below.</div>{/if}
   {#if container?.platform !== "Docker"}<Warnings path={apiPath} />{/if}
+  {#if config.usage}<Usage path={apiPath} />{/if}
   {#if fromPod}<LogViewer {namespace} pod={name} containers={container.containers} {switcher} />
   {:else if config.appLogs}<FoundLogs path={apiPath} here={containerHref(namespace, name)} {switcher} />{/if}
 {/if}

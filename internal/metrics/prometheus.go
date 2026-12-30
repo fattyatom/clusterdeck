@@ -33,6 +33,10 @@ func (p *Prometheus) Query(ctx context.Context, panelID string, start, end time.
 	if !ok {
 		return nil, ErrUnknownPanel
 	}
+	return p.series(ctx, q, start, end, step)
+}
+
+func (p *Prometheus) series(ctx context.Context, q string, start, end time.Time, step time.Duration) ([]Series, error) {
 	v := url.Values{}
 	v.Set("query", q)
 	v.Set("start", strconv.FormatInt(start.Unix(), 10))
