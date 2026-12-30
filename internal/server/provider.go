@@ -17,6 +17,7 @@ type Provider interface {
 
 type Inventory interface {
 	Overview(ctx context.Context) (*kube.Overview, error)
+	Warnings(ctx context.Context) ([]kube.EventInfo, error)
 	Apps(ctx context.Context) (apps []kube.App, noArgo, err error)
 	Pods(ctx context.Context) ([]kube.Pod, error)
 }

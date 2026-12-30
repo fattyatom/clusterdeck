@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -83,6 +84,17 @@ func levelOf(severity int, text string) string {
 		return "debug"
 	}
 	return ""
+}
+
+// Has says that an object of the cluster, such as a pod or a workload, is of
+// this source, by the rule that filter uses for lines.
+func (l LogSource) Has(namespace, name string) bool {
+	if l.Service != "" || l.Namespace != namespace {
+		return false
+	}
+	return len(l.Workloads) == 0 || slices.ContainsFunc(l.Workloads, func(w string) bool {
+		return name == w || strings.HasPrefix(name, w+"-")
+	})
 }
 
 func (l LogSource) filter() string {

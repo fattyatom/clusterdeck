@@ -42,6 +42,7 @@ type fakeCluster struct {
 	synced        string
 	rollbackPR    string
 	logQuery      kube.LogQuery
+	warningsErr   error
 	readErr       error
 	appsErr       error
 	argoErr       error
@@ -60,6 +61,9 @@ func (f *fakeCluster) Pods(context.Context) ([]kube.Pod, error) {
 		{Namespace: "shop", Images: []string{"example/a:1"}, PodInfo: kube.PodInfo{Name: "a-1", Phase: "Running", Restarts: new(int32(2)), Node: "n1", Containers: []string{"a"}, Usage: kube.Usage{CPUUsageMilli: new(int64(300)), MemUsageBytes: new(int64(4096))}}},
 		{Namespace: "shop", PodInfo: kube.PodInfo{Name: "db-backup-1", Phase: "Succeeded"}},
 	}, f.podsErr
+}
+func (f *fakeCluster) Warnings(context.Context) ([]kube.EventInfo, error) {
+	return []kube.EventInfo{{Namespace: "shop", Object: "pod/a-1"}, {Namespace: "shop", Object: "job/import"}, {Namespace: "other", Object: "pod/a-1"}}, f.warningsErr
 }
 func (f *fakeCluster) Apps(context.Context) ([]kube.App, error, error) {
 	return []kube.App{{Name: "a", Namespace: "shop", Env: "production", Group: "shop", Healthy: true,
