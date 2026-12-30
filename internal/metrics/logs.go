@@ -16,9 +16,6 @@ const LogLimit = 500
 // Logs is optional: a metrics backend that also keeps the logs of apps.
 type Logs interface {
 	SearchLogs(ctx context.Context, q LogSearch) (*FoundLogs, error)
-	// CountLogs counts the lines that match a filter, or every line for an empty one.
-	CountLogs(ctx context.Context, filter string, start, end time.Time) (int64, error)
-	CountErrors(ctx context.Context, start, end time.Time) ([]ErrorCount, error)
 }
 
 // LogSearch asks for the lines of some workloads. Level is empty, "warn" or "error".
