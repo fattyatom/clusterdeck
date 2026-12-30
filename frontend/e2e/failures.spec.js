@@ -1,7 +1,7 @@
 // What each view shows when the server refuses or cannot answer: the reason,
 // never a blank page or an empty list that reads as "nothing there".
 import { test, expect, need, esc } from "./fixtures.js";
-import { appsHref } from "../src/lib/format.js";
+import { appsHref, logsHref } from "../src/lib/format.js";
 
 const REASON = "backend-down-e2e";
 const refuse = (route) => route.fulfill({ status: 500, json: { error: REASON } });
@@ -137,3 +137,31 @@ for (const hash of ["#apps/%", "#releases/%zz", "#rollouts/%E0%A4%A/x"]) {
     await expect(page.getByRole("heading", { level: 2, name: "Cluster" })).toBeVisible();
   });
 }
+
+const drop = (route) => route.abort("connectionreset");
+
+test("an app opened from the error list shows its logs although the first request was lost", async ({ page, world }) => {
+  const { errors } = await world.get("/api/errors");
+  const e = need(errors, (e) => e.owner && e.week, "an app with an error");
+  let lost = 0;
+  await page.route("**/logs?**", (route) => (lost++ ? route.fallback() : drop(route)));
+  await page.goto("/#overview");
+  await page.locator(`a[href="${logsHref(e.owner.env, e.owner.group, { level: "error", range: "7d" })}"]`).click();
+  await expect(page.locator(".found-lines .log-line").first()).toBeVisible();
+  expect(lost).toBeGreaterThan(1);
+  await expect(page.locator("main .err")).toHaveCount(0);
+});
+
+test("logs whose connection stays lost say so, and are asked for again within ten seconds", async ({ page, world }) => {
+  const { env, group } = need(world.groups, () => true, "an app");
+  await page.clock.install();
+  await page.route("**/logs?**", drop);
+  await page.goto(`/${logsHref(env.id, group.key)}`);
+  const said = page.getByText("The connection to clusterdeck was lost.", { exact: true });
+  await page.clock.runFor(3_000);
+  await expect(said).toBeVisible();
+  await page.unroute("**/logs?**");
+  await page.clock.runFor(10_000);
+  await expect(page.locator(".found-lines .log-line").first()).toBeVisible();
+  await expect(said).toHaveCount(0);
+});
