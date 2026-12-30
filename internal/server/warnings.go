@@ -9,10 +9,10 @@ import (
 	"github.com/fattyatom/clusterdeck/internal/metrics"
 )
 
-// handleAppWarnings answers with the warning events about anything of an app.
-// Docker has no events, so an app there has none.
-func (s *Server) handleAppWarnings(w http.ResponseWriter, r *http.Request) error {
-	sources, _, err := s.appSources(r)
+// handleWarnings answers with the warning events about anything of an app, or
+// about one container. Docker has no events, so there are none for what runs there.
+func (s *Server) handleWarnings(w http.ResponseWriter, r *http.Request, from sourcesOf) error {
+	sources, _, err := from(r)
 	if err != nil {
 		return err
 	}

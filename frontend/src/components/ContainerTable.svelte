@@ -1,11 +1,10 @@
 <script>
   import { post } from "../lib/api.js";
-  import { fmtAge, fmtBytes, fmtCores } from "../lib/format.js";
+  import { containerHref, fmtAge, fmtBytes, fmtCores } from "../lib/format.js";
   import { confirmAction } from "../lib/notify.svelte.js";
   import { severity } from "../lib/sort.js";
   import DataTable from "./DataTable.svelte";
   import ItemLink from "./ItemLink.svelte";
-  import LogViewer from "./LogViewer.svelte";
 
   // everywhere is a list of more than one app, which has to say where each runs.
   let { containers, reload, everywhere = false } = $props();
@@ -22,13 +21,9 @@
     "",
   ]);
 
-  let open = $state(false);
-  let target = $state({ namespace: "", name: "", containers: [] });
-  let container = $state("");
-  function logs(c, inner) {
-    target = c;
-    container = inner;
-    open = true;
+  // The name is the link; a click anywhere else on the row follows it too.
+  function follow(event) {
+    if (!event.target.closest("a, button") && !getSelection().toString()) event.currentTarget.querySelector("a").click();
   }
 
   async function restart(c) {
@@ -44,8 +39,9 @@
 
 <DataTable name="containers" {head} rows={containers}>
   {#snippet children(rows)}{#each rows as c (`${c.platform} ${c.namespace}/${c.name}`)}
-    <tr>
-      <td class="mono pod-name" title={name(c)}><ItemLink owner={c.owner}>{name(c)}</ItemLink>{#if everywhere}<div class="small muted clamp2">{c.images.join(", ")}</div>{/if}</td>
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+    <tr class="opens" onclick={follow}>
+      <td class="mono pod-name" title={name(c)}><ItemLink owner={c.owner} href={containerHref(c.namespace, c.name)}>{name(c)}</ItemLink>{#if everywhere}<div class="small muted clamp2">{c.images.join(", ")}</div>{/if}</td>
       {#if everywhere}<td>{c.platform}</td>{/if}
       <td><span class="state {c.status.tone}"><span class="dot" aria-hidden="true"></span>{c.status.text}</span></td>
       <td class="nowrap">{fmtCores(c.cpuUsageMilli)}</td>
@@ -55,14 +51,9 @@
       <td class="mono small">{c.node || "–"}</td>
       <td>
         <span class="actions nowrap">
-          {#each c.containers as inner}
-            <button onclick={() => logs(c, inner)}>{c.containers.length > 1 ? `Logs: ${inner}` : "Logs"}</button>
-          {/each}
           {#if c.canAct}<button onclick={() => restart(c)}>Restart</button>{/if}
         </span>
       </td>
     </tr>
   {/each}{/snippet}
 </DataTable>
-
-<LogViewer bind:open namespace={target.namespace} pod={target.name} containers={target.containers} bind:container />

@@ -107,3 +107,16 @@ func TestAppLogsNeedABackendThatHasThem(t *testing.T) {
 		}
 	}
 }
+
+func TestContainerLogs(t *testing.T) {
+	backend := &fakeLogs{}
+	s := New(&fakeCluster{}, backend, Options{Docker: fakeDocker{}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	rec := do(s, "GET", "/api/containers/other/gone-1/logs?level=error", "", nil)
+	if want := (metrics.LogSource{Namespace: "other", Pod: "gone-1"}); rec.Code != http.StatusOK || len(backend.asked.Sources) != 1 || !reflect.DeepEqual(backend.asked.Sources[0], want) || backend.asked.Level != "error" {
+		t.Errorf("a pod, also one that is gone or of no app = %d, asked for %+v", rec.Code, backend.asked)
+	}
+	rec = do(s, "GET", "/api/containers/testing-web/testing-web-web-1/logs", "", nil)
+	if rec.Code != http.StatusOK || backend.asked.Sources[0].Service != "web" || backend.asked.Sources[0].Env != "testing" || !strings.Contains(rec.Body.String(), "all containers of web") {
+		t.Errorf("a Docker container = %d %s, asked for %+v, want the lines of its app and a word about that", rec.Code, rec.Body, backend.asked)
+	}
+}

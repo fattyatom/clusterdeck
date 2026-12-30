@@ -24,3 +24,11 @@ func TestAppWarningsAreThoseOfItsNamespace(t *testing.T) {
 		t.Errorf("events that cannot be read = %d, want a failure and not an empty list", rec.Code)
 	}
 }
+
+func TestContainerWarningsAreItsOwn(t *testing.T) {
+	s, _, _, _ := newServer(Options{Docker: fakeDocker{}})
+	rec := do(s, "GET", "/api/containers/shop/a-1/warnings", "", authed)
+	if body := rec.Body.String(); rec.Code != http.StatusOK || strings.Count(body, `"object"`) != 1 || !strings.Contains(body, `"namespace":"shop"`) {
+		t.Errorf("warnings = %d %s, want those of the pod only", rec.Code, body)
+	}
+}

@@ -21,9 +21,16 @@ type foundLogs struct {
 	Notices []string `json:"notices"`
 }
 
-// handleAppLogs answers with the lines of all containers of an app, those that
-// are gone included.
-func (s *Server) handleAppLogs(w http.ResponseWriter, r *http.Request) error {
+// sourcesOf says where the lines and the warnings of what the path names come from.
+type sourcesOf func(r *http.Request) (sources []metrics.LogSource, notices []string, err error)
+
+// about makes one handler for apps and for containers.
+func about(h func(http.ResponseWriter, *http.Request, sourcesOf) error, from sourcesOf) func(http.ResponseWriter, *http.Request) error {
+	return func(w http.ResponseWriter, r *http.Request) error { return h(w, r, from) }
+}
+
+// handleFoundLogs answers with the lines of an app or a container, also when it is gone.
+func (s *Server) handleFoundLogs(w http.ResponseWriter, r *http.Request, from sourcesOf) error {
 	backend := s.logs()
 	if backend == nil {
 		return ErrNotSupported
@@ -40,7 +47,7 @@ func (s *Server) handleAppLogs(w http.ResponseWriter, r *http.Request) error {
 	if len(q.Text) > 200 {
 		return fmt.Errorf("%w: q must be at most 200 characters", kube.ErrInvalid)
 	}
-	sources, notices, err := s.appSources(r)
+	sources, notices, err := from(r)
 	if err != nil {
 		return err
 	}
@@ -53,7 +60,7 @@ func (s *Server) handleAppLogs(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// appSources says where the lines and the warnings of the app in the path come from.
+// appSources are those of every container of an app.
 func (s *Server) appSources(r *http.Request) (sources []metrics.LogSource, notices []string, err error) {
 	apps, notices, err := s.apps(r)
 	if err != nil {
@@ -70,6 +77,20 @@ func (s *Server) appSources(r *http.Request) (sources []metrics.LogSource, notic
 		return nil, nil, fmt.Errorf("%w: %s", kube.ErrInvalid, strings.Join(append([]string{"no app " + group + " in " + env}, notices...), "; "))
 	}
 	return sources, notices, nil
+}
+
+// containerSources are those of one pod. The lines of Docker name only their app.
+func (s *Server) containerSources(r *http.Request) ([]metrics.LogSource, []string, error) {
+	apps, notices, err := s.apps(r)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, a := range apps {
+		if a.Stack != nil && a.Namespace == r.PathValue("ns") {
+			return []metrics.LogSource{logSources(apps)(a)}, append(notices, "The lines of Docker do not say which container wrote them, so these are of all containers of "+a.Name+"."), nil
+		}
+	}
+	return []metrics.LogSource{{Namespace: r.PathValue("ns"), Pod: r.PathValue("name")}}, notices, nil
 }
 
 // logSources says where the lines of every app come from. A namespace that only

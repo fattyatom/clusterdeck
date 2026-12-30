@@ -1,7 +1,7 @@
 // Every pod and Docker container in one list. What is listed and who may act
 // comes from the server.
-import { test, expect, answer, dialog, need, esc } from "./fixtures.js";
-import { fmtBytes, fmtCores } from "../src/lib/format.js";
+import { test, expect, answer, logsOf, need, esc } from "./fixtures.js";
+import { containerHref, fmtBytes, fmtCores } from "../src/lib/format.js";
 
 const rows = (page) => page.locator("main tbody tr");
 const rowOf = (page, c) => page.getByRole("row", { name: new RegExp(`^${esc(c.namespace)}/${esc(c.name)} `) });
@@ -53,16 +53,25 @@ test("Restart is offered exactly for the pods of an app where the user may act",
   for (const c of world.containers) await expect(restart(rowOf(page, c)), c.name).toHaveCount(may(c) ? 1 : 0);
 });
 
-test("a pod shows its logs, and is restarted after a question", async ({ page, world }) => {
+test("a pod is restarted after a question, and stays in the list", async ({ page, world }) => {
   const c = need(world.containers, (c) => c.owner && world.allowed(c.namespace) && c.containers.length, "a pod that can be restarted");
-  await rowOf(page, c).getByRole("button", { name: /^Logs/ }).first().click();
-  await expect(dialog(page, "Logs").locator(".log-line").first()).toBeVisible();
-  await page.keyboard.press("Escape");
   await restart(rowOf(page, c)).click();
   const req = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith(`/api/pods/${c.namespace}/${c.name}/restart`));
   await answer(page, { title: "Restart pod", text: `Delete pod ${c.namespace}/${c.name}?`, button: "Restart pod" });
   expect((await (await req).response()).status()).toBe(200);
+  await expect(page).toHaveURL(/#containers$/);
 });
+
+for (const platform of ["Kubernetes", "Docker"]) {
+  test(`a click anywhere on the row of a container on ${platform} opens its page with its logs`, async ({ page, world }) => {
+    const c = need(world.containers, (c) => c.platform === platform && c.owner, `a container of an app on ${platform}`);
+    await expect(page.getByRole("button", { name: /^Logs/ })).toHaveCount(0);
+    await rowOf(page, c).getByRole("cell").nth(2).click();
+    await expect(page).toHaveURL(new RegExp(`${esc(containerHref(c.namespace, c.name))}$`));
+    await expect(page.getByRole("heading", { level: 2, name: c.name, exact: true })).toBeVisible();
+    await expect(logsOf(page).locator(".log-line").first()).toBeVisible();
+  });
+}
 
 test("when doco-cd does not answer, the page says so and still lists the pods", async ({ page, world }) => {
   const pods = world.containers.filter((c) => c.platform === "Kubernetes");

@@ -1,13 +1,13 @@
-// The name of an item opens the app it belongs to, and shows how that app is
+// The name of an item opens it or the app it belongs to, and shows how that app is
 // doing without leaving the page.
 import { test, expect, need, esc } from "./fixtures.js";
-import { appsHref } from "../src/lib/format.js";
+import { appsHref, containerHref } from "../src/lib/format.js";
 
 const running = (world) => need(world.containers, (p) => p.phase === "Running" && p.owner, "a running pod of an app");
 const podLink = (page, p) => page.getByRole("link", { name: `${p.namespace}/${p.name}`, exact: true });
 const card = (page) => page.getByRole("tooltip");
 
-test("a pod opens its app, and hovering it shows how the app is doing", async ({ page, world }) => {
+test("a pod opens its page, which leads to its app, and hovering it shows how the app is doing", async ({ page, world }) => {
   const p = running(world);
   const { group } = need(world.groups, ({ env, group }) => env.id === p.owner.env && group.key === p.owner.group, "the app of the pod");
   expect(group.apps.flatMap((a) => a.workloads.flatMap((w) => w.pods.map((x) => x.name)))).toContain(p.name);
@@ -21,6 +21,8 @@ test("a pod opens its app, and hovering it shows how the app is doing", async ({
   await page.getByRole("heading", { name: /^Containers/ }).hover();
   await expect(card(page)).toHaveCount(0);
   await podLink(page, p).click();
+  await expect(page).toHaveURL(new RegExp(`${esc(containerHref(p.namespace, p.name))}$`));
+  await page.locator("main").getByRole("link", { name: new RegExp(`^${esc(p.owner.group)} \\(`) }).click();
   await expect(page).toHaveURL(new RegExp(`${esc(appsHref(p.owner.env, p.owner.group))}$`));
   await expect(page.getByRole("heading", { level: 2, name: p.owner.group, exact: true })).toBeVisible();
 });

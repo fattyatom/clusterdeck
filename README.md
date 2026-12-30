@@ -13,9 +13,9 @@ undo it. Where it would, the rollback is a pull request.
 | Tab | What it shows | Where the data comes from |
 |---|---|---|
 | Overview | Nodes ready, pod phases, and recent warning events. **Dismiss** hides one in your browser until it happens again | Kubernetes API |
-| Apps | A sidebar per environment (Testing, Production, Platform) listing each application by name. An application's page has its Argo CD sync and health with **Deploy**, every workload and pod with state, restarts, age, node and logs, **Restart** per pod, **Rolling restart** per workload and **Restart all**, and its namespace's backups with **Run now** and **Restore**. Its page also has the warning events about anything of it, and [the logs of the whole app](#logs). An app that [doco-cd](https://github.com/kimdre/doco-cd) deploys has the same page, with its health, commit, services and jobs, and **Roll back** to an earlier version, a backup of its data, or both, by pull request | Kubernetes API, Argo CD `Application`s (optional), backup CronJobs, doco-cd (optional) |
+| Apps | A sidebar per environment (Testing, Production, Platform) listing each application by name. An application's page has its Argo CD sync and health with **Deploy**, every workload and pod with state, restarts, age and node, each with a page of its own, **Restart** per pod, **Rolling restart** per workload and **Restart all**, and its namespace's backups with **Run now** and **Restore**. Its page also has the warning events about anything of it, and [the logs of the whole app](#logs). An app that [doco-cd](https://github.com/kimdre/doco-cd) deploys has the same page, with its health, commit, services and jobs, and **Roll back** to an earlier version, a backup of its data, or both, by pull request | Kubernetes API, Argo CD `Application`s (optional), backup CronJobs, doco-cd (optional) |
 | App → Releases | Every release of the application in testing and production, side by side: what was merged, by whom, and a timeline of what Argo CD did with it. Below it, per Deployment: a Synced → Rolled out → Available → Healthy pipeline, the last 10 revisions with their images, Argo CD sync history with a **rollback pull request** to any earlier one | Release records (below), Deployments, ReplicaSets, pods, Argo CD `Application`s |
-| Containers | Every pod and every container of a Docker app in one list to sort and filter: state, restarts, age, node, images, a link to its app, logs, and **Restart** for the pods of an app; CPU and memory of a pod | Kubernetes API, metrics-server (optional), doco-cd (optional) |
+| Containers | Every pod and every container of a Docker app in one list to sort and filter: state, restarts, age, node, images, CPU and memory of a pod, and **Restart** for the pods of an app. A click on a row opens the page of the container, with a link to its app, its warning events and its [logs](#logs) | Kubernetes API, metrics-server (optional), doco-cd (optional) |
 | Activity | Releases under way or in trouble, Argo CD applications not synced or not healthy, promotion and rollback pull requests that have not reached the cluster with what each waits on, everything released in the last day, and doco-cd's newest deployment run and those that failed, for both environments | Release records (below), GitHub (optional), doco-cd (optional) |
 | Tasks | Every backup and restore-check CronJob, and every scheduled job of a Docker app, in one list to sort and filter: health, last run and success, next run. For a CronJob also its last 5 runs and **Run now** | CronJobs and Jobs you label, doco-cd (optional) |
 | Restore | Restore templates with typed parameters and a typed confirmation | ConfigMaps you label |
@@ -161,9 +161,12 @@ Kubernetes, `service.name` (the app) and `deployment.environment` (its
 environment) for one on Docker. `GET /api/apps/{env}/{app}/logs` takes `range`
 or `from` and `to` (milliseconds), `level` (`warn` or `error`) and `q`, and
 answers with the newest 500 lines. A line without a severity gets its level from
-its text.
+its text. `GET /api/containers/{ns}/{name}/logs` takes the same for one pod, also when
+it is gone. The lines of Docker do not name their container, so the page of one
+there shows those of its app.
 
-The log viewer of one pod works without SigNoz. It asks the server for `GET /api/pods/{ns}/{pod}/logs` with
+**From the pod**, on the page of a pod, works without SigNoz: it follows what the pod
+writes now and shows what its previous container wrote. It asks the server for `GET /api/pods/{ns}/{pod}/logs` with
 `container`, `tail` (1-5000, default 500), `since` and `until` (RFC 3339),
 `level` (any of `debug,info,warn,error,unknown`), `q` (a case-insensitive
 substring) and `previous=true`. `since` goes to the Kubernetes API; the rest is

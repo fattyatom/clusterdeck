@@ -48,6 +48,9 @@ export function dialog(page, title) {
   return page.getByRole("dialog", { name: title, exact: true });
 }
 
+// logsOf returns the section with the logs, of an app or a container.
+export const logsOf = (page) => page.getByRole("region", { name: "Logs", exact: true });
+
 // answer clicks a button in the in-page confirmation (lib/notify.svelte.js confirmAction())
 // after checking it asks the expected question.
 export async function answer(page, { title, text, button }) {

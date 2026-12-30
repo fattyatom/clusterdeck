@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log"
@@ -65,7 +66,7 @@ func (wave) SearchLogs(_ context.Context, q metrics.LogSearch) (*metrics.FoundLo
 		source := q.Sources[int(minute)%len(q.Sources)]
 		name := source.Service
 		if name == "" {
-			name = source.Namespace + "-7d9f-gone"
+			name = cmp.Or(source.Pod, source.Namespace+"-7d9f-gone")
 		}
 		found := strings.Contains(strings.ToLower(texts[level]), strings.ToLower(q.Text))
 		for i, l := range []string{"error", "warn"} {

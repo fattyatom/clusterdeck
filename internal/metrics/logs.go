@@ -27,10 +27,11 @@ type LogSearch struct {
 	Start, End time.Time
 }
 
-// LogSource is where lines come from: workloads of a Kubernetes namespace, all
-// of the namespace when it names none, or a Docker app in one environment, by the OpenTelemetry names for these.
+// LogSource is where lines come from: one pod or some workloads of a Kubernetes
+// namespace, all of the namespace when it names none, or a Docker app in one environment, by the OpenTelemetry names for these.
 type LogSource struct {
 	Namespace string
+	Pod       string
 	Workloads []string
 	Service   string
 	Env       string
@@ -92,6 +93,9 @@ func (l LogSource) Has(namespace, name string) bool {
 	if l.Service != "" || l.Namespace != namespace {
 		return false
 	}
+	if l.Pod != "" {
+		return name == l.Pod
+	}
 	return len(l.Workloads) == 0 || slices.ContainsFunc(l.Workloads, func(w string) bool {
 		return name == w || strings.HasPrefix(name, w+"-")
 	})
@@ -100,6 +104,9 @@ func (l LogSource) Has(namespace, name string) bool {
 func (l LogSource) filter() string {
 	if l.Service != "" {
 		return "(service.name = " + Quote(l.Service) + " AND deployment.environment = " + Quote(l.Env) + ")"
+	}
+	if l.Pod != "" {
+		return "(k8s.namespace.name = " + Quote(l.Namespace) + " AND k8s.pod.name = " + Quote(l.Pod) + ")"
 	}
 	if len(l.Workloads) == 0 {
 		return "k8s.namespace.name = " + Quote(l.Namespace)

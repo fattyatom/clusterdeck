@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { containersHref, fmtBytes, fmtCores, fmtValue, fmtAgo, pct, bounds, linePath, parseRoute, rolloutsHref, releasesHref, appsHref, fmtAge, shortRev, linkify, matchesApp, parseQuery, withQuery, pointAt, seriesStats, zoomed, timeOf, shortTag } from "./format.js";
+import { containersHref, fmtBytes, fmtCores, fmtValue, fmtAgo, pct, bounds, linePath, parseRoute, rolloutsHref, releasesHref, appsHref, containerHref, fmtAge, shortRev, linkify, matchesApp, parseQuery, withQuery, pointAt, seriesStats, zoomed, timeOf, shortTag } from "./format.js";
 
 test("containersHref keeps only the filters that are set, safe for an address", () => {
   assert.equal(containersHref({ q: "node a&b", phase: "" }), "#containers?q=node+a%26b");
@@ -182,4 +182,11 @@ test("shortTag shortens every sha256 digest and leaves other text alone", () => 
   assert.equal(shortTag("sha256:abc"), "sha256:abc");
   assert.equal(shortTag(""), "");
   assert.equal(shortTag(undefined), undefined);
+});
+
+test("a container has an address of its own", () => {
+  const href = containerHref("shop", "web/1");
+  assert.equal(href, "#containers/shop/web%2F1");
+  assert.deepEqual(parseRoute(`${href}?level=error`), { view: "container", namespace: "shop", name: "web/1" });
+  assert.deepEqual(parseRoute("#containers?q=shop"), { view: "containers" });
 });
