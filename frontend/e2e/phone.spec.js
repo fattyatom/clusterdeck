@@ -1,7 +1,7 @@
 // The narrow layout: nothing runs off the side, and the app list that the
 // layout hides can be opened.
 import { test, expect, need, dialog } from "./fixtures.js";
-import { appsHref, logsHref } from "../src/lib/format.js";
+import { appsHref } from "../src/lib/format.js";
 import { appPageHref } from "../src/lib/catalog.js";
 
 test.use({ viewport: { width: 375, height: 740 } });
@@ -13,10 +13,9 @@ test("no view scrolls sideways", async ({ page, world }) => {
   const views = [
     ["#overview", ".kpis"],
     ["#apps", ".app-tile"],
-    [appPageHref(app), ".wl"],
+    [appPageHref(app), ".log-line"],
     [`#rollouts/${app.namespace}/${app.name}`, "section.rollout"],
     ["#containers", "main table"],
-    [logsHref(app.env, app.group), ".log-line"],
     ["#activity", ".activity"],
     ["#tasks", "main table"],
     ["#infra", ".card.chart svg"],

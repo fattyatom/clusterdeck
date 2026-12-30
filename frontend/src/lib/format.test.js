@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { containersHref, fmtBytes, fmtCores, fmtValue, fmtAgo, pct, bounds, linePath, parseRoute, rolloutsHref, releasesHref, appsHref, fmtAge, shortRev, linkify, matchesApp, parseQuery, withQuery, pointAt, seriesStats, zoomed, timeOf, logsHref, shortTag } from "./format.js";
+import { containersHref, fmtBytes, fmtCores, fmtValue, fmtAgo, pct, bounds, linePath, parseRoute, rolloutsHref, releasesHref, appsHref, fmtAge, shortRev, linkify, matchesApp, parseQuery, withQuery, pointAt, seriesStats, zoomed, timeOf, shortTag } from "./format.js";
 
 test("containersHref keeps only the filters that are set, safe for an address", () => {
   assert.equal(containersHref({ q: "node a&b", phase: "" }), "#containers?q=node+a%26b");
@@ -157,10 +157,11 @@ test("timeOf reads a range or a zoom from the address, and falls back to six hou
   assert.match(part.text, / to /);
 });
 
-test("logsHref and its route name an app in an environment", () => {
-  const href = logsHref("testing", "a b", { level: "error" });
-  assert.equal(href, "#logs/testing/a%20b?level=error");
-  assert.deepEqual(parseRoute(href), { view: "logs", env: "testing", group: "a b" });
+test("the address of an app carries filters, and that of its logs once was one of its own", () => {
+  const href = appsHref("testing", "a b", { level: "error" });
+  assert.equal(href, "#apps/testing/a%20b?level=error");
+  assert.deepEqual(parseRoute(href), { view: "apps", env: "testing", group: "a b" });
+  assert.deepEqual(parseRoute("#logs/testing/a%20b?level=error"), parseRoute(href));
   assert.deepEqual(parseRoute("#logs"), { view: "overview" });
 });
 

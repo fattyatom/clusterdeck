@@ -5,7 +5,7 @@ import { appPageHref } from "../src/lib/catalog.js";
 test("Live asks again every five seconds, and stops when the viewer closes", async ({ page, world }) => {
   const app = need(world.apps, (a) => !a.stack && a.workloads.some((w) => w.pods.length), "an app with a pod");
   let asked = 0;
-  page.on("request", (r) => r.url().includes("/logs?") && asked++);
+  page.on("request", (r) => r.url().includes("/api/pods/") && asked++);
   await page.clock.install();
   await page.goto(`/${appPageHref(app)}`);
   await page.getByRole("button", { name: /^Logs/ }).first().click();

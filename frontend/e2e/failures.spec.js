@@ -1,7 +1,7 @@
 // What each view shows when the server refuses or cannot answer: the reason,
 // never a blank page or an empty list that reads as "nothing there".
 import { test, expect, need, esc } from "./fixtures.js";
-import { appsHref, logsHref } from "../src/lib/format.js";
+import { appsHref } from "../src/lib/format.js";
 
 const REASON = "backend-down-e2e";
 const refuse = (route) => route.fulfill({ status: 500, json: { error: REASON } });
@@ -144,7 +144,7 @@ test("an app shows its logs although the first request for them was lost", async
   const { env, group } = need(world.groups, () => true, "an app");
   let asked = 0;
   await page.route("**/logs?**", (route) => (asked++ ? route.fallback() : drop(route)));
-  await page.goto(`/${logsHref(env.id, group.key)}`);
+  await page.goto(`/${appsHref(env.id, group.key)}`);
   await expect(page.locator(".found-lines .log-line").first()).toBeVisible();
   expect(asked).toBeGreaterThan(1);
   await expect(page.locator("main .err")).toHaveCount(0);
@@ -154,7 +154,7 @@ test("logs whose connection stays lost say so, and are asked for again within te
   const { env, group } = need(world.groups, () => true, "an app");
   await page.clock.install();
   await page.route("**/logs?**", drop);
-  await page.goto(`/${logsHref(env.id, group.key)}`);
+  await page.goto(`/${appsHref(env.id, group.key)}`);
   const said = page.getByText("The connection to clusterdeck was lost.", { exact: true });
   await page.clock.runFor(3_000);
   await expect(said).toBeVisible();
