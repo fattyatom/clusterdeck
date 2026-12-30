@@ -15,7 +15,7 @@ skill) and unit tests for the logic behind it (here).
   result and confirm dialogs.
 - `src/views/*.svelte`: one per tab (`Overview`, `Apps` with its env sidebar,
   `Containers`, `Activity`, `Tasks`, `Infra`), plus `AppPage` (one app of either platform: deploy or
-  roll back, containers, tasks)
+  roll back, containers, tasks), `ContainerPage` (`#containers/<ns>/<name>`: one container of either platform)
   and `AppReleases` (releases, rollout history and rollback).
 - `src/components/*.svelte`:
   - shared by several pages: `Modal` (native `<dialog>`), `ActionDialog` (every
@@ -23,7 +23,7 @@ skill) and unit tests for the logic behind it (here).
     of something that belongs to an app, with its status card), `Badge`, `Chart` and `TimeRange` (Infra, `FoundLogs`), `WarningTable` (Overview, `Warnings` of an app), `FoundLogs` (the lines and errors that SigNoz keeps; its text to find is `find` in the address, because `q` filters the list of apps), `Output` (an action's
     answer, with links), `RestoreDialog`, `RollbackDialog` (every app, of either platform: the server
     sends the versions, the data to choose from and the warnings)
-  - for one page: `DismissTable` (Overview), `Machines`, `Load`, and `UsageBar` (Infra), `LogViewer` (ContainerTable),
+  - for one page: `DismissTable` (Overview), `Machines`, `Load`, and `UsageBar` (Infra), `LogViewer` (ContainerPage),
     `Releases` and `Rollout` (AppReleases)
 - `src/lib/*.js`: all logic, each with a `*.test.js` beside it.
   - `api.js`: `api(path)` and `post(path, body)`. They always send

@@ -169,6 +169,9 @@ func TestLogSourceHasTheObjectsWhoseLinesItFinds(t *testing.T) {
 		{some, "other", "web-1", false},
 		{all, "shop", "website-1", true},
 		{all, "other", "web-1", false},
+		{LogSource{Namespace: "shop", Pod: "web-1"}, "shop", "web-1", true},
+		{LogSource{Namespace: "shop", Pod: "web-1"}, "shop", "web-10", false},
+		{LogSource{Namespace: "shop", Pod: "web-1"}, "other", "web-1", false},
 		{LogSource{Service: "blog", Env: "testing"}, "", "blog", false},
 	} {
 		if got := c.source.Has(c.namespace, c.name); got != c.want {

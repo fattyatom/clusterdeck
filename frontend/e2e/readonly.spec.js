@@ -2,8 +2,8 @@
 // off, "viewonly" a server with actions on whose user may only look. Nothing
 // that changes the cluster may be offered or accepted, anywhere: every page and
 // endpoint is derived from the server.
-import { test, expect, need } from "./fixtures.js";
-import { appsHref } from "../src/lib/format.js";
+import { test, expect, logsOf, need } from "./fixtures.js";
+import { appsHref, containerHref } from "../src/lib/format.js";
 
 // "Restarts" is the column that sorts, not an action.
 const ACTION_BUTTONS = /^(Deploy|Restart(?!s$)|Rolling restart|Run now|Restore…|Roll back|Restore data|Open rollback PR|Rollback PR)/;
@@ -24,7 +24,7 @@ test("no app page offers an action, and logs stay available", async ({ page, wor
     await page.goto(`/${appsHref(env.id, group.key)}`);
     await expect(page.getByText("Actions are off for this clusterdeck install or user, so this page is read-only.")).toBeVisible();
     await expect(page.locator("main").getByRole("button", { name: ACTION_BUTTONS })).toHaveCount(0);
-    if (group.apps.some((a) => a.workloads.some((w) => w.pods.some((p) => p.containers.length)))) await expect(page.getByRole("button", { name: /^Logs/ }).first()).toBeVisible();
+    await expect(logsOf(page).locator(".log-line").first()).toBeVisible();
   }
 });
 
@@ -54,9 +54,13 @@ test("Tasks offers neither Run now nor Restore", async ({ page, world }) => {
   await expect(page.locator("main").getByRole("button", { name: ACTION_BUTTONS })).toHaveCount(0);
 });
 
-test("Containers offers logs and no restart", async ({ page }) => {
+test("Containers and the page of each offer logs and no restart", async ({ page, world }) => {
+  const c = need(world.containers, (c) => c.owner && c.containers.length, "a pod of an app");
   await page.goto("/#containers");
-  await expect(page.getByRole("button", { name: /^Logs/ }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: `${c.namespace}/${c.name}`, exact: true })).toBeVisible();
+  await expect(page.locator("main").getByRole("button", { name: ACTION_BUTTONS })).toHaveCount(0);
+  await page.goto(`/${containerHref(c.namespace, c.name)}`);
+  await expect(logsOf(page).locator(".log-line").first()).toBeVisible();
   await expect(page.locator("main").getByRole("button", { name: ACTION_BUTTONS })).toHaveCount(0);
 });
 

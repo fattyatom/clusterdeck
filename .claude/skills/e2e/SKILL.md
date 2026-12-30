@@ -90,9 +90,10 @@ cd frontend && npx playwright test -g "Run now"        # by title
 | navigation | every tab opens and is `aria-current`; deep links; unknown routes fall back |
 | overview | KPIs; a pod KPI and a node open their pods; node cards; warnings |
 | apps | env tabs and remembered env; tiles; sidebar filter and no-match; unknown app; twin link; Releases link, or Rollouts link without Argo CD; read-only outside action namespaces; Deploy (sync), rolling restart (cancel and confirm), Restart all, pod restart, Run now |
-| logs | opens with lines; severity filter is sent to the server; search highlights; close; time range, custom range, line count and previous container; Live; choosing a container; a refused read; markup shown as text |
+| logs | what Kubernetes has of a pod, on its page: lines; the switch to the history; severity filter is sent to the server; search highlights; time range, custom range, line count and previous container; Live; choosing a container; a refused read; markup shown as text |
 | app-detail | Argo pipeline; the rollback button opens a pull request to the commit before, or to an older sync; no rollback outside action namespaces or without Argo CD, with the reason; empty app |
 | tasks | list of both platforms; filter and trouble; a doco-cd that does not answer; the old address; actions offered only in action namespaces; Run now confirm; restore disabled until the confirm text is typed; restore sends params; cancel |
+| container | the page of one container: opened by a click on its row; its warnings, its lines, one that is gone, one on Docker |
 | containers | list of both platforms; text, trouble, phase and platform; Restart where the user may act, and logs; a doco-cd that does not answer |
 | activity | deployment runs of doco-cd, linked to their app; the old Docker address; a line per release with state, merge and message; pull requests not in the cluster yet, with their checks, notes and shortened digests; apps Argo CD has not settled; link to the app's releases; empty day and notices |
 | releases | both environments side by side; current release; timeline; no actions in the other environment; rollback with and without data, refused (by the rollback service too), cancelled; data restore alone; an application without workloads; a deploy shows in the timeline |

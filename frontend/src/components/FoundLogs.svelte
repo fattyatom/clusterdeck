@@ -9,8 +9,8 @@
   import TimeRange from "./TimeRange.svelte";
 
   // The lines a log backend keeps of something: path is where its API starts, and
-  // here the page this is on, without filters.
-  let { path, here } = $props();
+  // here the page this is on, without filters. switcher is shown beside the title.
+  let { path, here, switcher } = $props();
   const LEVELS = [["", "All lines"], ["warn", "Warnings"], ["error", "Errors"]];
   const time = $derived(timeOf(address.query));
   const level = $derived(address.query.level ?? "");
@@ -24,8 +24,8 @@
   const around = (l) => withQuery(here, { from: String(Date.parse(l.time) - 60000), to: String(Date.parse(l.time) + 60000), line: l.time });
 </script>
 
-<section class="panel log-panel">
-  <h3 class="with-controls">Logs <TimeRange /></h3>
+<section class="panel log-panel" aria-label="Logs">
+  <h3 class="with-controls">Logs {@render switcher?.()} <TimeRange /></h3>
   <div class="filter">
     <input type="search" placeholder="Text to find, then Enter" aria-label="Search the logs" value={q} onchange={(e) => filterBy({ find: e.currentTarget.value.trim() })} />
     <span class="segmented" role="group" aria-label="level">

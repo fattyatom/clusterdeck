@@ -1,4 +1,4 @@
-import { test, expect, answer, dialog, need, esc } from "./fixtures.js";
+import { test, expect, logsOf, answer, dialog, need, esc } from "./fixtures.js";
 import { appsHref, matchesApp } from "../src/lib/format.js";
 import { plural } from "../src/lib/catalog.js";
 
@@ -137,7 +137,7 @@ test.describe("app page", () => {
     const { env, group: g } = need(world.groups, ({ group }) => !group.apps.some((a) => a.stack || world.allowed(a.namespace)) && workloads(group).some((x) => x.w.pods.length), "an app outside the action namespaces with a pod");
     await page.goto(`/${appsHref(env.id, g.key)}`);
     await expect(page.getByText(`Actions are not enabled in ${g.namespaces.join(", ")}, so this page is read-only here.`)).toBeVisible();
-    await expect(page.getByRole("button", { name: /^Logs/ }).first()).toBeVisible();
+    await expect(logsOf(page).locator(".log-line").first()).toBeVisible();
     for (const name of ["Restart all", "Rolling restart", "Restart", "Run now", "Restore…"]) {
       await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
     }
