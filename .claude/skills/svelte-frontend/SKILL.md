@@ -27,7 +27,7 @@ skill) and unit tests for the logic behind it (here).
     `Releases` and `Rollout` (AppReleases)
 - `src/lib/*.js`: all logic, each with a `*.test.js` beside it.
   - `api.js`: `api(path)` and `post(path, body)`. They always send
-    `X-Requested-With: clusterdeck`, throw on errors, and send the user to login on 401.
+    `X-Requested-With: clusterdeck`, throw on errors, and send the user to login on 401. A read whose connection is lost is tried again, an action never.
   - `notify.svelte.js`: `confirmAction({ title, text, label, done, run })` asks,
     runs the action and shows its answer in one dialog. It resolves `null` when
     the user cancels. Never use `window.confirm` or `alert`.
