@@ -87,7 +87,9 @@ func (s *Server) containerSources(r *http.Request) ([]metrics.LogSource, []strin
 	}
 	for _, a := range apps {
 		if a.Stack != nil && a.Namespace == r.PathValue("ns") {
-			return []metrics.LogSource{logSources(apps)(a)}, append(notices, "The lines of Docker do not say which container wrote them, so these are of all containers of "+a.Name+"."), nil
+			source := logSources(apps)(a)
+			source.Containers = []string{r.PathValue("name")}
+			return []metrics.LogSource{source}, append(notices, "The lines of Docker do not say which container wrote them, so these are of all containers of "+a.Name+"."), nil
 		}
 	}
 	return []metrics.LogSource{{Namespace: r.PathValue("ns"), Pod: r.PathValue("name")}}, notices, nil
@@ -107,7 +109,13 @@ func logSources(apps []kube.App) func(kube.App) metrics.LogSource {
 	}
 	return func(a kube.App) metrics.LogSource {
 		if a.Stack != nil {
-			return metrics.LogSource{Service: a.Name, Env: a.Env}
+			source := metrics.LogSource{Service: a.Name, Env: a.Env}
+			for _, w := range a.Workloads {
+				for _, p := range w.Pods {
+					source.Containers = append(source.Containers, p.Name)
+				}
+			}
+			return source
 		}
 		source := metrics.LogSource{Namespace: a.Namespace}
 		if len(groups[a.Namespace]) > 1 {

@@ -1,6 +1,6 @@
 <script>
   import { post } from "../lib/api.js";
-  import { appsHref, fmtAgo, releasesHref, rolloutsHref, shortRev } from "../lib/format.js";
+  import { appsHref, containerHref, fmtAgo, releasesHref, rolloutsHref, shortRev } from "../lib/format.js";
   import { argoNamespace, envLabel, plural, restartReport, restartTargets } from "../lib/catalog.js";
   import { confirmAction } from "../lib/notify.svelte.js";
   import Badge from "../components/Badge.svelte";
@@ -10,6 +10,7 @@
   import TaskTable from "../components/TaskTable.svelte";
   import RestoreDialog from "../components/RestoreDialog.svelte";
   import RollbackDialog from "../components/RollbackDialog.svelte";
+  import Usage from "../components/Usage.svelte";
   import Warnings from "../components/Warnings.svelte";
 
   let { config, env, group, twins = [], reload } = $props();
@@ -20,6 +21,12 @@
   const onlyDocker = $derived(stacks.length === group.apps.length);
   let rolling = $state("");
   let rollbackOpen = $state(false);
+
+  // A graph also has containers that are gone, whose page still has their logs.
+  function openContainer(name) {
+    const app = group.apps.find((a) => a.workloads.some((w) => w.pods.some((p) => p.name === name))) ?? group.apps[0];
+    location.hash = containerHref(app.namespace, name);
+  }
 
   async function confirm(spec) {
     if ((await confirmAction(spec)) !== null) reload();
@@ -126,6 +133,8 @@
 </section>
 
 {#if !onlyDocker}<Warnings path={apiPath} />{/if}
+
+{#if config.usage}<Usage path={apiPath} onpick={openContainer} />{/if}
 
 {#if config.appLogs}<FoundLogs path={apiPath} here={appsHref(env, group.key)} />{/if}
 

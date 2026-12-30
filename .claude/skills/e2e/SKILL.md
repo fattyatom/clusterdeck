@@ -94,6 +94,7 @@ cd frontend && npx playwright test -g "Run now"        # by title
 | app-detail | Argo pipeline; the rollback button opens a pull request to the commit before, or to an older sync; no rollback outside action namespaces or without Argo CD, with the reason; empty app |
 | tasks | list of both platforms; filter and trouble; a doco-cd that does not answer; the old address; actions offered only in action namespaces; Run now confirm; restore disabled until the confirm text is typed; restore sends params; cancel |
 | container | the page of one container: opened by a click on its row; its warnings, its lines, one that is gone, one on Docker |
+| usage | CPU and memory of an app and of a container: a line opens its container; a drag sets the time of the logs too; a backend that fails or has none |
 | containers | list of both platforms; text, trouble, phase and platform; Restart where the user may act, and logs; a doco-cd that does not answer |
 | activity | deployment runs of doco-cd, linked to their app; the old Docker address; a line per release with state, merge and message; pull requests not in the cluster yet, with their checks, notes and shortened digests; apps Argo CD has not settled; link to the app's releases; empty day and notices |
 | releases | both environments side by side; current release; timeline; no actions in the other environment; rollback with and without data, refused (by the rollback service too), cancelled; data restore alone; an application without workloads; a deploy shows in the timeline |

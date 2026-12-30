@@ -35,6 +35,8 @@ type LogSource struct {
 	Workloads []string
 	Service   string
 	Env       string
+	// Containers are those of a Docker app: its usage names them, its lines do not.
+	Containers []string
 }
 
 type FoundLine struct {
@@ -111,11 +113,7 @@ func (l LogSource) filter() string {
 	if len(l.Workloads) == 0 {
 		return "k8s.namespace.name = " + Quote(l.Namespace)
 	}
-	names := make([]string, len(l.Workloads))
-	for i, w := range l.Workloads {
-		names[i] = regexp.QuoteMeta(w)
-	}
-	return "(k8s.namespace.name = " + Quote(l.Namespace) + " AND k8s.pod.name REGEXP " + Quote("^(?:"+strings.Join(names, "|")+")-") + ")"
+	return "(k8s.namespace.name = " + Quote(l.Namespace) + " AND k8s.pod.name REGEXP " + Quote("^"+l.workloads()) + ")"
 }
 
 func (s *SigNoz) SearchLogs(ctx context.Context, q LogSearch) (*FoundLogs, error) {

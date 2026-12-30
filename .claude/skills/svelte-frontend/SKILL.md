@@ -20,7 +20,7 @@ skill) and unit tests for the logic behind it (here).
 - `src/components/*.svelte`:
   - shared by several pages: `Modal` (native `<dialog>`), `ActionDialog` (every
     dialog that changes something), `DataTable`, `TaskTable`, `ContainerTable`, `FilterBar`, `ItemLink` (the name
-    of something that belongs to an app, with its status card), `Badge`, `Chart` and `TimeRange` (Infra, `FoundLogs`), `WarningTable` (Overview, `Warnings` of an app), `FoundLogs` (the lines and errors that SigNoz keeps; its text to find is `find` in the address, because `q` filters the list of apps), `Output` (an action's
+    of something that belongs to an app, with its status card), `Badge`, `Chart` and `TimeRange` (Infra, `FoundLogs`), `WarningTable` (Overview, and `Warnings` of an app or container), `Usage` (their CPU and memory over time), `FoundLogs` (the lines and errors that SigNoz keeps; its text to find is `find` in the address, because `q` filters the list of apps), `Output` (an action's
     answer, with links), `RestoreDialog`, `RollbackDialog` (every app, of either platform: the server
     sends the versions, the data to choose from and the warnings)
   - for one page: `DismissTable` (Overview), `Machines`, `Load`, and `UsageBar` (Infra), `LogViewer` (ContainerPage),
