@@ -102,7 +102,14 @@ func TestAnApplicationNamesTheKindsItManages(t *testing.T) {
 	if want := []string{"/ConfigMap", "rbac.authorization.k8s.io/Role"}; !reflect.DeepEqual(a.Kinds, want) {
 		t.Fatalf("kinds = %q, want %q", a.Kinds, want)
 	}
-	if a := describeApplication(unstructured.Unstructured{Object: map[string]any{}}); a.Kinds != nil {
+	a = describeApplication(unstructured.Unstructured{Object: map[string]any{"status": map[string]any{"resources": []any{
+		res("apps", "Deployment"), res("apps", "Deployment"), res("apps", "StatefulSet"), res("batch", "CronJob"),
+		res("apps", "DaemonSet"), res("batch", "Job"), res("example.com", "Deployment"), map[string]any{"kind": "Service"},
+	}}}})
+	if a.Workloads != 4 {
+		t.Errorf("%d workloads, want the 4 that ArgoWorkloads can read", a.Workloads)
+	}
+	if a := describeApplication(unstructured.Unstructured{Object: map[string]any{}}); a.Kinds != nil || a.Workloads != 0 {
 		t.Fatalf("kinds = %q of an application that lists none", a.Kinds)
 	}
 }

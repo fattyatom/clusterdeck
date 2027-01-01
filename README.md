@@ -387,7 +387,7 @@ by that folder.
 | applied · checks failed | Error lines, downtime, or a workload that broke | `failure` |
 | applied · can't be verified | No rules for the app, or no answer from SigNoz. It says nothing about the app | `error` |
 | applied · nothing to check | It has only roles, quotas, admission policies or Argo CD applications, which run nothing | `success` |
-| applied · parked | Every Deployment and StatefulSet is scaled to zero and every CronJob suspended, and it has no DaemonSet, so this version does not run | `success` |
+| applied · parked | It has Deployments or StatefulSets, all scaled to zero, every CronJob is suspended, and there is no DaemonSet | `success` |
 
 A person acts on a verdict, or clusterdeck itself for the apps that are [rolled back
 without a person](#rolling-back-without-a-person). It is published on the

@@ -66,7 +66,7 @@ func mistakeIn(rule map[string]json.RawMessage) string {
 		return "is empty: write {} to check the rollout alone"
 	}
 	for _, key := range slices.Sorted(maps.Keys(rule)) {
-		value := string(rule[key])
+		value := strings.ReplaceAll(string(rule[key]), " ", "")
 		switch {
 		case strings.HasPrefix(key, "_"):
 		case !slices.Contains(releaseKeys, key):

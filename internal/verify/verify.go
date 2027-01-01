@@ -100,6 +100,8 @@ type Release struct {
 	Workloads   []Workload
 	// Kinds are those the app consists of, as group/kind. Empty means not known.
 	Kinds []string
+	// Managed counts the workloads it has anywhere. More than Workloads means that some were not read.
+	Managed int
 	// Compose says no Argo CD deploys the app, so none is waited for.
 	Compose bool
 }
@@ -108,10 +110,12 @@ func (r Release) inert() bool {
 	return len(r.Workloads) == 0 && len(r.Kinds) > 0 && !slices.ContainsFunc(r.Kinds, func(kind string) bool { return !inertKinds[kind] })
 }
 
-// scaledToZero says that nothing of the app runs. A DaemonSet has no replicas to
-// scale and is not among the workloads, so an app with one always runs.
+// scaledToZero says that nothing of the app runs. Without a Deployment or a
+// StatefulSet at zero it stays unsaid: an app whose only workload here is a
+// suspended CronJob may run through an operator. A DaemonSet always runs.
 func (r Release) scaledToZero() bool {
-	return len(r.Workloads) > 0 &&
+	return len(r.Workloads) == r.Managed &&
+		slices.ContainsFunc(r.Workloads, func(w Workload) bool { return !strings.HasPrefix(w.Name, "cronjob/") }) &&
 		!slices.ContainsFunc(r.Workloads, func(w Workload) bool { return !w.Idle }) &&
 		!slices.Contains(r.Kinds, "apps/DaemonSet")
 }
