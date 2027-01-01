@@ -110,14 +110,20 @@ func (r Release) inert() bool {
 	return len(r.Workloads) == 0 && len(r.Kinds) > 0 && !slices.ContainsFunc(r.Kinds, func(kind string) bool { return !inertKinds[kind] })
 }
 
-// scaledToZero says that nothing of the app runs. Without a Deployment or a
-// StatefulSet at zero it stays unsaid: an app whose only workload here is a
-// suspended CronJob may run through an operator. A DaemonSet always runs.
-func (r Release) scaledToZero() bool {
-	return len(r.Workloads) == r.Managed &&
-		slices.ContainsFunc(r.Workloads, func(w Workload) bool { return !strings.HasPrefix(w.Name, "cronjob/") }) &&
+// idle says that none of the workloads that were read runs. Argo CD judges a
+// DaemonSet, which always runs and is not among them.
+func (r Release) idle() bool {
+	return len(r.Workloads) > 0 &&
 		!slices.ContainsFunc(r.Workloads, func(w Workload) bool { return !w.Idle }) &&
 		!slices.Contains(r.Kinds, "apps/DaemonSet")
+}
+
+// scaledToZero says that nothing of the app runs. Without a Deployment or a
+// StatefulSet at zero it stays unsaid: an app whose only workload here is a
+// suspended CronJob may run through an operator.
+func (r Release) scaledToZero() bool {
+	return r.idle() && len(r.Workloads) >= r.Managed &&
+		slices.ContainsFunc(r.Workloads, func(w Workload) bool { return !strings.HasPrefix(w.Name, "cronjob/") })
 }
 
 type Signal struct {
@@ -323,6 +329,9 @@ func (k *check) soak() State {
 	k.stillRunning(!k.now.Before(recoverBy))
 	if ok {
 		k.signalsFor(contract, giveUpAt)
+	}
+	if len(k.signals) == 1 && k.settled() && k.r.idle() && !k.r.scaledToZero() {
+		k.add("parked", SignalUnknown, "every workload that was read is scaled to zero or suspended, so the rollout proves nothing")
 	}
 
 	switch {

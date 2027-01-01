@@ -684,6 +684,7 @@ func TestAParkedAppIsNotCalledUnverifiable(t *testing.T) {
 		"scaled by hand":                   {silent(), manual, with(func(r *Release) { r.Argo.Sync = "OutOfSync" }), overdue, Unverifiable, "OutOfSync"},
 		"a run is still awaited":           {&fakeHealth{total: 5}, Contract{Slug: "demo", RunProof: proof}, parked(true), judgedAt, Verifying, ""},
 		"one in a namespace nobody read":   {silent(), manual, with(func(r *Release) { r.Managed = 2 }), overdue, Unverifiable, "parked"},
+		"more read than Argo CD lists":     {silent(), manual, with(func(r *Release) { r.Managed = 0 }), judgedAt, Parked, ""},
 		"only jobs, suspended":             {silent(), manual, with(func(r *Release) { r.Workloads[0].Name = "cronjob/w" }), overdue, Unverifiable, "parked"},
 		"a daemon set runs":                {silent(), manual, with(func(r *Release) { r.Kinds = []string{"apps/DaemonSet"} }), overdue, Unverifiable, "parked"},
 	} {
@@ -701,7 +702,34 @@ func TestACompleteRolloutOfNothingIsNotAPass(t *testing.T) {
 	r := soaking()
 	r.Kinds, r.Managed = []string{"apps/Deployment", "batch/CronJob"}, 2
 	r.Workloads = []Workload{{Name: "deployment/web", Phase: PhaseComplete, Idle: true}, {Name: "cronjob/backup", Phase: PhaseComplete, Idle: true}}
-	expect(t, ruled(nil, Contract{}).Check(context.Background(), r, judgedAt), Parked, "")
+	got := ruled(nil, Contract{}).Check(context.Background(), r, judgedAt)
+	if expect(t, got, Parked, ""); names(got) != "rollout parked" {
+		t.Fatalf("signals = %q", names(got))
+	}
 	r.Workloads[1].Idle = false
+	expect(t, ruled(nil, Contract{}).Check(context.Background(), r, judgedAt), Good, "")
+}
+
+func TestWhatRunsNothingThatWasReadIsNeverAPassByRolloutAlone(t *testing.T) {
+	idle := func(name string) []Workload { return []Workload{{Name: name, Phase: PhaseComplete, Idle: true}} }
+	for name, change := range map[string]func(*Release){
+		"another namespace was not read": func(r *Release) { r.Workloads, r.Managed = idle("deployment/web"), 2 },
+		"only a suspended job":           func(r *Release) { r.Workloads, r.Managed = idle("cronjob/backup"), 1 },
+	} {
+		r := soaking()
+		change(&r)
+		c := ruled(nil, Contract{})
+		if got := c.Check(context.Background(), r, judgedAt); got.State != Verifying {
+			t.Errorf("%s: %s after the soak, want it still open", name, got.State)
+		}
+		expect(t, c.Check(context.Background(), r, overdue), Unverifiable, "scaled to zero")
+		up := ruled(healthy(), Contract{Monitor: "{app}-{env}"})
+		expect(t, up.Check(context.Background(), r, judgedAt), Good, "")
+	}
+}
+
+func TestADaemonSetThatRolledOutIsEnoughBesideAnIdleDeployment(t *testing.T) {
+	r := soaking()
+	r.Workloads, r.Managed, r.Kinds = []Workload{{Name: "deployment/web", Phase: PhaseComplete, Idle: true}}, 1, []string{"apps/DaemonSet"}
 	expect(t, ruled(nil, Contract{}).Check(context.Background(), r, judgedAt), Good, "")
 }
