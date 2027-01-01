@@ -353,6 +353,10 @@ lines in SigNoz, the Uptime Kuma monitor, a successful run for scheduled jobs,
 and the workloads. Each app is keyed by the folder above its `testing/` and
 `production/` folders. Without `HEALTH_POLICY_PATH` no release can be verified.
 A release applied more than an hour before clusterdeck first saw it is not checked.
+A minute when every monitor of the environment was down does not count against a
+release, because it points at Uptime Kuma or its network. This needs at least three
+other monitors whose `monitor_status` has the environment in `deployment.environment`.
+If it covers the end or most of the watch, the release can't be verified.
 
 | Shown as | Meaning | Commit status |
 |---|---|---|

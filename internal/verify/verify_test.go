@@ -47,6 +47,7 @@ type fakeHealth struct {
 	beforeErr     error
 	asked         map[string]window
 	monitors      []string
+	envs          []string
 }
 
 func (f *fakeHealth) note(filter string, start, end time.Time) {
@@ -79,8 +80,9 @@ func (f *fakeHealth) CountLogsByPod(_ context.Context, filter string, start, end
 	return f.proofs, f.proofsErr
 }
 
-func (f *fakeHealth) MonitorSteps(_ context.Context, monitor string, start, end time.Time) ([]metrics.MonitorStep, error) {
+func (f *fakeHealth) MonitorSteps(_ context.Context, monitor, env string, start, end time.Time) ([]metrics.MonitorStep, error) {
 	f.monitors = append(f.monitors, monitor)
+	f.envs = append(f.envs, env)
 	f.note(monitor, start, end)
 	return f.steps, f.stepsErr
 }
@@ -95,6 +97,13 @@ func steps(from, to time.Time, changes map[int]metrics.MonitorStatus) []metrics.
 		out = append(out, metrics.MonitorStep{Start: at, End: at.Add(time.Minute), Status: status})
 	}
 	return out
+}
+
+func shared(all []metrics.MonitorStep, from, to int) []metrics.MonitorStep {
+	for i := from; i < to; i++ {
+		all[i].Status, all[i].Shared = metrics.MonitorDown, true
+	}
+	return all
 }
 
 func healthy() *fakeHealth {
@@ -260,6 +269,24 @@ func TestSoak(t *testing.T) {
 		{name: "ending in maintenance is not up", health: func(h *fakeHealth) {
 			h.steps = steps(rolled, soakEnd, map[int]metrics.MonitorStatus{14: metrics.MonitorMaintenance})
 		}, now: overdue, want: Unverifiable, reason: "maintenance"},
+		{name: "a minute when every monitor was down is not this app's fault", health: func(h *fakeHealth) {
+			h.steps = shared(steps(rolled, soakEnd, nil), 9, 10)
+		}, now: judgedAt, want: Good},
+		{name: "a minute when every monitor was down does not fail the release early", health: func(h *fakeHealth) {
+			h.steps = shared(steps(rolled, mid, nil), 4, 5)
+		}, now: mid, want: Verifying},
+		{name: "the app's own outage still counts beside a shared one", health: func(h *fakeHealth) {
+			h.steps = shared(steps(rolled, soakEnd, map[int]metrics.MonitorStatus{11: metrics.MonitorDown}), 9, 10)
+		}, now: judgedAt, want: Failed, reason: "down for 1 step"},
+		{name: "every monitor down at the end proves nothing", health: func(h *fakeHealth) {
+			h.steps = shared(steps(rolled, soakEnd, nil), 14, 15)
+		}, now: overdue, want: Unverifiable, reason: "every monitor was down at the end"},
+		{name: "every monitor down for half the soak still leaves half to judge", health: func(h *fakeHealth) {
+			h.steps = shared(steps(rolled, soakEnd, nil), 3, 9)
+		}, now: overdue, want: Good},
+		{name: "every monitor down for most of the soak proves nothing", health: func(h *fakeHealth) {
+			h.steps = shared(steps(rolled, soakEnd, nil), 3, 10)
+		}, now: overdue, want: Unverifiable, reason: "every monitor was down for 7 of 13"},
 		{name: "samples that stop early prove nothing", health: func(h *fakeHealth) { h.steps = steps(rolled, mid, nil) }, now: overdue, want: Unverifiable, reason: "stopped"},
 
 		{name: "workload crashes in the soak", release: func(r *Release) { r.Workloads = workload(PhaseFailed, "CrashLoopBackOff") }, now: mid, want: Failed, reason: "CrashLoopBackOff"},
@@ -320,6 +347,9 @@ func TestProductionSoaksTwiceAsLongUnderItsOwnNames(t *testing.T) {
 	if h.monitors[0] != "demo" {
 		t.Fatalf("monitor = %q, want the production name", h.monitors[0])
 	}
+	if h.envs[0] != "production" {
+		t.Fatalf("compared with the monitors of %q, want production", h.envs[0])
+	}
 	if _, ok := h.asked["service.name = 'demo' AND deployment.environment = 'production'"]; !ok {
 		t.Fatalf("asked %v", h.asked)
 	}
@@ -373,6 +403,15 @@ func TestTolerancesAreHonoured(t *testing.T) {
 
 	h.steps = steps(rolled, soakEnd, map[int]metrics.MonitorStatus{14: metrics.MonitorDown})
 	expect(t, c.Check(context.Background(), soaking(), judgedAt), Failed, "down at the end")
+}
+
+func TestAnIgnoredOutageIsNamed(t *testing.T) {
+	h := healthy()
+	h.steps = shared(steps(rolled, soakEnd, nil), 9, 10)
+	got := signal(t, checker(h, mapped).Check(context.Background(), soaking(), judgedAt), "monitor")
+	if want := "Uptime Kuma demo-testing up, ignoring 1 step(s) when every monitor was down"; got.State != SignalOK || got.Detail != want {
+		t.Fatalf("monitor = %+v, want %q", got, want)
+	}
 }
 
 func TestMissingBackendsAreNeverGood(t *testing.T) {

@@ -162,10 +162,10 @@ func monitorAnswer(step int, lows, highs string) string {
 
 func TestMonitorStepsAsksForTheLowestAndHighestStatusPerStep(t *testing.T) {
 	s, got := healthBackend(t, 200, monitorAnswer(60, `[{"timestamp":1797889800000,"value":1}]`, `[{"timestamp":1797889800000,"value":1}]`))
-	if _, err := s.MonitorSteps(context.Background(), `it's-a\test`, healthStart, healthStart.Add(time.Minute)); err != nil {
+	if _, err := s.MonitorSteps(context.Background(), `it's-a\test`, "testing", healthStart, healthStart.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if got.RequestType != "time_series" || len(got.CompositeQuery.Queries) != 2 {
+	if got.RequestType != "time_series" || len(got.CompositeQuery.Queries) != 4 {
 		t.Fatalf("request = %+v", got)
 	}
 	for i, agg := range []string{"min", "max"} {
@@ -197,7 +197,7 @@ func TestMonitorStepsKeepTheWorstStatusOfEachStep(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			at := func(v string) string { return `[{"timestamp":1797889800000,"value":` + v + `}]` }
 			s, _ := healthBackend(t, 200, monitorAnswer(60, at(tc.low), at(tc.high)))
-			steps, err := s.MonitorSteps(context.Background(), "app", healthStart, healthStart.Add(time.Minute))
+			steps, err := s.MonitorSteps(context.Background(), "app", "testing", healthStart, healthStart.Add(time.Minute))
 			if err != nil || len(steps) != 1 || steps[0].Status != tc.want {
 				t.Fatalf("steps = %+v, %v, want status %d", steps, err, tc.want)
 			}
@@ -207,10 +207,10 @@ func TestMonitorStepsKeepTheWorstStatusOfEachStep(t *testing.T) {
 
 func TestMonitorStepsAreOrderedAndUseTheStepSigNozChose(t *testing.T) {
 	s, _ := healthBackend(t, 200, monitorAnswer(120, `[{"timestamp":1797889920000,"value":0},{"timestamp":1797889800000,"value":1}]`, ""))
-	steps, err := s.MonitorSteps(context.Background(), "app", healthStart, healthStart.Add(4*time.Minute))
+	steps, err := s.MonitorSteps(context.Background(), "app", "testing", healthStart, healthStart.Add(4*time.Minute))
 	want := []MonitorStep{
-		{healthStart, healthStart.Add(2 * time.Minute), MonitorUp},
-		{healthStart.Add(2 * time.Minute), healthStart.Add(4 * time.Minute), MonitorDown},
+		{Start: healthStart, End: healthStart.Add(2 * time.Minute), Status: MonitorUp},
+		{Start: healthStart.Add(2 * time.Minute), End: healthStart.Add(4 * time.Minute), Status: MonitorDown},
 	}
 	if err != nil || !reflect.DeepEqual(steps, want) {
 		t.Fatalf("steps = %+v, %v, want %+v", steps, err, want)
@@ -222,8 +222,72 @@ func TestMonitorStepsWithNoSamplesIsNoAnswer(t *testing.T) {
 		"unknown monitor": monitorAnswer(60, "", ""), "error": `{"status":"error"}`, "no step": monitorAnswer(0, `[{"timestamp":1797889800000,"value":1}]`, ""),
 	} {
 		s, _ := healthBackend(t, 200, answer)
-		if steps, err := s.MonitorSteps(context.Background(), "ghost", healthStart, healthStart); !errors.Is(err, ErrNoAnswer) {
+		if steps, err := s.MonitorSteps(context.Background(), "ghost", "testing", healthStart, healthStart); !errors.Is(err, ErrNoAnswer) {
 			t.Errorf("%s: steps = %v, err = %v, want ErrNoAnswer", name, steps, err)
 		}
+	}
+}
+
+func TestMonitorStepsAskHowTheOtherMonitorsOfTheEnvironmentWere(t *testing.T) {
+	s, got := healthBackend(t, 200, monitorAnswer(60, `[{"timestamp":1797889800000,"value":1}]`, ""))
+	if _, err := s.MonitorSteps(context.Background(), "it's", "testing", healthStart, healthStart.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.CompositeQuery.Queries) != 4 {
+		t.Fatalf("%d queries, want the monitor's own 2 and 2 about the others", len(got.CompositeQuery.Queries))
+	}
+	for i, want := range [][2]string{{"min", "max"}, {"min", "count"}} {
+		spec := got.CompositeQuery.Queries[i+2].Spec
+		a := spec.Aggregations[0]
+		if a.MetricName != "monitor_status" || a.TimeAggregation != want[0] || a.SpaceAggregation != want[1] || spec.StepInterval != 60 {
+			t.Errorf("query %d = %+v, want %v of monitor_status", i+2, spec, want)
+		}
+		if want := `deployment.environment = 'testing' AND monitor_name != 'it\'s'`; spec.Filter.Expression != want {
+			t.Errorf("filter = %s, want %s", spec.Filter.Expression, want)
+		}
+	}
+}
+
+func TestAStepIsSharedOnlyWhenEveryOtherMonitorWasDown(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		own, best, many string
+		status          MonitorStatus
+		want            bool
+	}{
+		{"every monitor down", "0", "0", "21", MonitorDown, true},
+		{"just enough others to tell", "0", "0", "3", MonitorDown, true},
+		{"too few others to tell", "0", "0", "2", MonitorDown, false},
+		{"another monitor stayed up", "0", "1", "21", MonitorDown, false},
+		{"another monitor was only pending", "0", "2", "21", MonitorDown, false},
+		{"another monitor was in maintenance", "0", "3", "21", MonitorDown, false},
+		{"no other monitors", "0", "", "", MonitorDown, false},
+		{"no count of the others", "0", "0", "", MonitorDown, false},
+		{"up while the others were down", "1", "0", "21", MonitorUp, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := func(name, v string) string {
+				if v == "" {
+					return `{"queryName":"` + name + `","aggregations":null}`
+				}
+				return `{"queryName":"` + name + `","aggregations":[{"series":[{"values":[{"timestamp":1797889800000,"value":` + v + `}]}]}]}`
+			}
+			answer := `{"status":"success","data":{"meta":{"stepIntervals":{"A":60}},"data":{"results":[` +
+				result("A", tc.own) + "," + result("B", "1") + "," + result("C", tc.best) + "," + result("D", tc.many) + `]}}}`
+			s, _ := healthBackend(t, 200, answer)
+			steps, err := s.MonitorSteps(context.Background(), "app", "testing", healthStart, healthStart.Add(time.Minute))
+			if err != nil || len(steps) != 1 || steps[0].Status != tc.status || steps[0].Shared != tc.want {
+				t.Fatalf("steps = %+v, %v, want status %d, shared %v", steps, err, tc.status, tc.want)
+			}
+		})
+	}
+}
+
+func TestOtherMonitorsAloneAreNoAnswer(t *testing.T) {
+	s, _ := healthBackend(t, 200, `{"status":"success","data":{"meta":{"stepIntervals":{"A":60}},"data":{"results":[
+		{"queryName":"C","aggregations":[{"series":[{"values":[{"timestamp":1797889800000,"value":1}]}]}]},
+		{"queryName":"D","aggregations":[{"series":[{"values":[{"timestamp":1797889800000,"value":21}]}]}]}]}}}`)
+	if steps, err := s.MonitorSteps(context.Background(), "ghost", "testing", healthStart, healthStart.Add(time.Minute)); !errors.Is(err, ErrNoAnswer) {
+		t.Fatalf("steps = %v, err = %v, want ErrNoAnswer", steps, err)
 	}
 }
