@@ -47,11 +47,13 @@ var stateMarks = map[State]Mark{
 }
 
 var checkMarks = map[verify.State]Mark{
-	verify.RollingOut:   mark("●", "checking", platform.Info),
-	verify.Verifying:    mark("●", "checking", platform.Info),
-	verify.Good:         mark("✓", "checks passed", platform.Good),
-	verify.Failed:       mark("✕", "checks failed", platform.Bad),
-	verify.Unverifiable: mark("?", "can't be verified", platform.Warn),
+	verify.RollingOut:     mark("●", "checking", platform.Info),
+	verify.Verifying:      mark("●", "checking", platform.Info),
+	verify.Good:           mark("✓", "checks passed", platform.Good),
+	verify.Failed:         mark("✕", "checks failed", platform.Bad),
+	verify.Unverifiable:   mark("?", "can't be verified", platform.Warn),
+	verify.NothingToCheck: mark("✓", "nothing to check", platform.Good),
+	verify.Parked:         mark("–", "parked", platform.Muted),
 }
 
 var eventTexts = map[string]string{
@@ -64,6 +66,8 @@ var eventTexts = map[string]string{
 	EventCheckGood:         checkMarks[verify.Good].Text,
 	EventCheckFailed:       checkMarks[verify.Failed].Text,
 	EventCheckUnverifiable: checkMarks[verify.Unverifiable].Text,
+	EventCheckNothing:      checkMarks[verify.NothingToCheck].Text,
+	EventCheckParked:       checkMarks[verify.Parked].Text,
 }
 
 // status judges an applied release by its health check, once that has something to say.

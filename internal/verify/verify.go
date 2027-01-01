@@ -34,6 +34,9 @@ const (
 	Good         State = "good"
 	Failed       State = "failed"
 	Unverifiable State = "unverifiable"
+	// NothingToCheck and Parked are no verdict on the version: nothing runs it.
+	NothingToCheck State = "nothing"
+	Parked         State = "parked"
 )
 
 type SignalState string
@@ -57,6 +60,21 @@ type Workload struct {
 	Name     string
 	Phase    Phase
 	Problems []string
+	// Idle says that it is scaled to zero.
+	Idle bool
+}
+
+// inertKinds run nothing and carry no traffic, so once applied there is nothing to watch.
+var inertKinds = map[string]bool{
+	"/LimitRange": true, "/Namespace": true, "/ResourceQuota": true, "/ServiceAccount": true,
+	"admissionregistration.k8s.io/ValidatingAdmissionPolicy":        true,
+	"admissionregistration.k8s.io/ValidatingAdmissionPolicyBinding": true,
+	"argoproj.io/AppProject":                                        true,
+	"argoproj.io/Application":                                       true,
+	"rbac.authorization.k8s.io/ClusterRole":                         true,
+	"rbac.authorization.k8s.io/ClusterRoleBinding":                  true,
+	"rbac.authorization.k8s.io/Role":                                true,
+	"rbac.authorization.k8s.io/RoleBinding":                         true,
 }
 
 type Argo struct {
@@ -80,8 +98,18 @@ type Release struct {
 	Deadline    time.Duration
 	Argo        *Argo
 	Workloads   []Workload
+	// Kinds are those the app consists of, as group/kind. Empty means not known.
+	Kinds []string
 	// Compose says no Argo CD deploys the app, so none is waited for.
 	Compose bool
+}
+
+func (r Release) inert() bool {
+	return len(r.Workloads) == 0 && len(r.Kinds) > 0 && !slices.ContainsFunc(r.Kinds, func(kind string) bool { return !inertKinds[kind] })
+}
+
+func (r Release) parked() bool {
+	return len(r.Workloads) > 0 && !slices.ContainsFunc(r.Workloads, func(w Workload) bool { return !w.Idle })
 }
 
 type Signal struct {
@@ -129,6 +157,10 @@ func (c *Checker) Check(ctx context.Context, r Release, now time.Time) Result {
 		}
 		k.r.RolledOutAt = now
 		k.signals = nil
+	}
+	if r.inert() {
+		k.add("rollout", SignalOK, "applied, and nothing in it runs or carries traffic")
+		return k.result(NothingToCheck)
 	}
 	return k.result(k.soak())
 }
@@ -286,6 +318,9 @@ func (k *check) soak() State {
 		return Failed
 	case k.now.Before(k.soakEnd.Add(IngestLag)):
 		return Verifying
+	case k.r.parked():
+		k.add("parked", SignalOK, "every workload is scaled to zero, so this version does not run")
+		return Parked
 	case !k.any(SignalUnknown) && !k.any(SignalWaiting):
 		return Good
 	case !k.now.Before(giveUpAt):
@@ -328,25 +363,42 @@ func (k *check) stillRunning(overdue bool) {
 }
 
 func (k *check) signalsFor(contract Contract, giveUpAt time.Time) {
-	if k.Health == nil {
-		k.add("errors", SignalUnknown, "SigNoz is not configured")
+	if contract.Slug == "" && contract.Monitor == "" {
 		return
 	}
+	if k.Health == nil {
+		name := "errors"
+		if contract.Slug == "" {
+			name = "monitor"
+		}
+		k.add(name, SignalUnknown, "SigNoz is not configured")
+		return
+	}
+	if contract.Slug != "" {
+		k.logs(contract, giveUpAt)
+	}
+	k.monitor(contract)
+}
+
+func (k *check) logs(contract Contract, giveUpAt time.Time) {
 	scope := fmt.Sprintf("service.name = %s AND deployment.environment = %s", metrics.Quote(contract.Slug), metrics.Quote(k.r.Env))
 	if since := k.r.RolledOutAt; !since.Before(k.now) {
-		k.add("errors", SignalWaiting, "the soak has just started")
+		if contract.judgesErrors() {
+			k.add("errors", SignalWaiting, "the soak has just started")
+		}
 		if contract.RunProof != "" {
 			k.add("run", SignalWaiting, "the soak has just started")
 		}
 	} else if contract.RunProof != "" {
 		until := earliest(k.now, giveUpAt)
-		k.errorLines(contract, scope, until, nil)
+		if contract.judgesErrors() {
+			k.errorLines(contract, scope, until, nil)
+		}
 		k.runProof(contract, scope, until)
 	} else {
 		until, silent := k.logged(contract, scope, giveUpAt)
 		k.errorLines(contract, scope, until, silent)
 	}
-	k.monitor(contract)
 }
 
 func (k *check) logged(contract Contract, scope string, giveUpAt time.Time) (time.Time, *Signal) {

@@ -156,3 +156,43 @@ func TestRepoContains(t *testing.T) {
 		t.Fatal("a failed comparison must be an error, not \"does not contain\"")
 	}
 }
+
+func TestAReleaseRuleTakesTheContractsPlace(t *testing.T) {
+	p, err := ParsePolicy([]byte(`{
+ "apps": {
+  "apps/shop": {"manual": "a person promotes it", "slug": ""},
+  "apps/blog": {"slug": "blog", "monitor": "{app}-{env}"},
+  "apps/search": {"manual": "a person promotes it"}
+ },
+ "releases": {
+  "apps/shop": {"monitor": "{app}-{env}"},
+  "apps/blog": {},
+  "platform/relay": {"slug": "relay", "run_proof": "body CONTAINS 'done'"}
+ }}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for app, want := range map[string]Contract{
+		"apps/shop":      {App: "apps/shop", Monitor: "{app}-{env}", release: true},
+		"apps/blog":      {App: "apps/blog", release: true},
+		"platform/relay": {App: "platform/relay", Slug: "relay", RunProof: "body CONTAINS 'done'", release: true},
+		"apps/search":    {App: "apps/search", Manual: "a person promotes it"},
+	} {
+		if got := p.For(app); got != want {
+			t.Errorf("For(%q) = %+v, want %+v", app, got, want)
+		}
+	}
+	for app, want := range map[string]string{"apps/shop": "", "apps/blog": "", "platform/relay": "", "apps/search": "a person promotes it"} {
+		if got := p.For(app).Unverifiable(); (want == "") != (got == "") || !strings.Contains(got, want) {
+			t.Errorf("%s: Unverifiable() = %q, want %q", app, got, want)
+		}
+	}
+}
+
+func TestAReleaseRuleThatReadsLogsNeedsASlug(t *testing.T) {
+	for _, c := range []Contract{{RunProof: "x", release: true}, {ErrorFilter: "x", release: true}} {
+		if got := c.Unverifiable(); !strings.Contains(got, "needs a slug") {
+			t.Errorf("%+v: Unverifiable() = %q", c, got)
+		}
+	}
+}

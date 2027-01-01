@@ -374,6 +374,8 @@ type ArgoApplication struct {
 	History   []SyncRecord   `json:"history,omitempty"`
 	Operation *ArgoOperation `json:"operation,omitempty"`
 	Images    []string       `json:"images,omitempty"`
+	// Kinds are those of the resources it manages, as group/kind.
+	Kinds []string `json:"-"`
 }
 
 // BackupHookJob is the Argo CD hook Job that backs an app up before a release.
@@ -439,6 +441,15 @@ func describeApplication(item unstructured.Unstructured) ArgoApplication {
 			}
 		}
 	}
+	resources, _, _ := unstructured.NestedSlice(item.Object, "status", "resources")
+	for _, entry := range resources {
+		r, _ := entry.(map[string]any)
+		group, _, _ := unstructured.NestedString(r, "group")
+		kind, _, _ := unstructured.NestedString(r, "kind")
+		a.Kinds = append(a.Kinds, group+"/"+kind)
+	}
+	slices.Sort(a.Kinds)
+	a.Kinds = slices.Compact(a.Kinds)
 	describeSync(&a, item.Object)
 	return a
 }

@@ -341,6 +341,8 @@ func TestStatusOf(t *testing.T) {
 		{StateApplied, check(verify.Good), "success: checks passed"},
 		{StateApplied, check(verify.Failed), "failure: checks failed: why"},
 		{StateApplied, check(verify.Unverifiable), "error: can't be verified: why"},
+		{StateApplied, &Check{State: verify.NothingToCheck}, "success: nothing to check"},
+		{StateApplied, &Check{State: verify.Parked}, "success: parked, so not checked"},
 		{StateApplied, check(CheckReplaced), "error: replaced before its checks finished"},
 	} {
 		state, text := statusOf(Release{State: tc.state, Check: tc.check})
@@ -502,5 +504,46 @@ func TestACheckCutShortByOthersProvesNothing(t *testing.T) {
 	c.runChecks(short, now, owned, lists)
 	if lists["a"][0].Check.State != verify.Unverifiable || lists["b"][0].Check.State != "" {
 		t.Fatalf("a = %+v, b = %+v", lists["a"][0].Check, lists["b"][0].Check)
+	}
+}
+
+func TestTheQuestionNamesTheAppByItsFolder(t *testing.T) {
+	for _, tc := range []struct{ name, folder, want string }{
+		{"shop-testing", "apps/shop/testing", "apps/shop"},
+		{"shop", "/apps/shop/production/", "apps/shop"},
+		{"shop-testing-jobs", "apps/shop/testing-jobs", "apps/shop"},
+		{"shop-jobs", "apps/shop/production-jobs", "apps/shop"},
+		{"relay", "platform/relay", "platform/relay"},
+		{"testing-tools", "apps/testing-tools", "apps/testing-tools"},
+		{"root", "apps", "apps"},
+	} {
+		r := &Recorder{}
+		a := kube.ArgoApplication{Name: tc.name, Source: &gitops.Source{Path: tc.folder}, Kinds: []string{"/Service"}}
+		got := r.question(ctx, Release{Check: &Check{}}, a)
+		if got.App != tc.want || !slices.Equal(got.Kinds, a.Kinds) {
+			t.Errorf("%s at %s: app = %q, kinds = %q, want %q", tc.name, tc.folder, got.App, got.Kinds, tc.want)
+		}
+	}
+}
+
+func TestTheQuestionSaysWhichWorkloadsAreIdle(t *testing.T) {
+	r := &Recorder{Workloads: fakeWorkloads{list: []kube.WorkloadState{{Name: "a", Idle: true}, {Name: "b"}}}}
+	got := r.question(ctx, Release{Check: &Check{}}, kube.ArgoApplication{Source: &gitops.Source{Path: "apps/shop/testing"}}).Workloads
+	if len(got) != 2 || !got[0].Idle || got[1].Idle {
+		t.Fatalf("workloads = %+v", got)
+	}
+}
+
+func TestNothingToCheckAndParkedEndTheCheck(t *testing.T) {
+	for state, event := range map[verify.State]string{verify.NothingToCheck: EventCheckNothing, verify.Parked: EventCheckParked} {
+		c := checkedRecorder(t)
+		c.checker.result = verify.Result{State: state}
+		c.Pass(ctx)
+		c.clock = now.Add(time.Hour)
+		c.Pass(ctx)
+		r := c.latest(t)
+		if e, ok := r.lastEvent(event); !ok || e.Actor != ActorClusterdeck || len(c.checker.asked) != 1 {
+			t.Errorf("%s: events = %+v, asked %d times", state, r.Events, len(c.checker.asked))
+		}
 	}
 }

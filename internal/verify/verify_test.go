@@ -113,10 +113,11 @@ func healthy() *fakeHealth {
 type fakePolicies struct {
 	contract Contract
 	err      error
+	releases map[string]Contract
 }
 
 func (f fakePolicies) Policy(context.Context) (Policy, error) {
-	return Policy{Apps: map[string]Contract{k3sApp: f.contract, dockerApp: f.contract}}, f.err
+	return Policy{Apps: map[string]Contract{k3sApp: f.contract, dockerApp: f.contract}, Releases: f.releases}, f.err
 }
 
 type fakeCommits struct {
@@ -282,7 +283,7 @@ func TestSoak(t *testing.T) {
 			h.steps = shared(steps(rolled, soakEnd, nil), 14, 15)
 		}, now: overdue, want: Unverifiable, reason: "every monitor was down at the end"},
 		{name: "every monitor down for half the soak still leaves half to judge", health: func(h *fakeHealth) {
-			h.steps = shared(steps(rolled, soakEnd, nil), 3, 9)
+			h.steps = shared(steps(rolled, soakEnd.Add(-time.Minute), nil), 3, 9)
 		}, now: overdue, want: Good},
 		{name: "every monitor down for most of the soak proves nothing", health: func(h *fakeHealth) {
 			h.steps = shared(steps(rolled, soakEnd, nil), 3, 10)
@@ -536,5 +537,140 @@ func TestTheFirstCheckOfASoakAsksForNoEmptyWindow(t *testing.T) {
 		if s := signal(t, got, name); s.State != SignalWaiting {
 			t.Errorf("%s = %+v, want waiting", name, s)
 		}
+	}
+}
+
+func ruled(h metrics.Health, rule Contract) *Checker {
+	c := checker(h, Contract{Manual: "a person promotes it"})
+	c.Policies = fakePolicies{contract: Contract{Manual: "a person promotes it"}, releases: map[string]Contract{k3sApp: rule}}
+	return c
+}
+
+func names(r Result) string {
+	var out []string
+	for _, s := range r.Signals {
+		out = append(out, s.Name)
+	}
+	return strings.Join(out, " ")
+}
+
+func TestAReleaseRuleSaysWhatIsChecked(t *testing.T) {
+	down := func() *fakeHealth {
+		h := healthy()
+		h.steps = steps(rolled, soakEnd, map[int]metrics.MonitorStatus{5: metrics.MonitorDown})
+		return h
+	}
+	silent := healthy()
+	silent.total, silent.errors = 0, 9
+	broken := soaking()
+	broken.Workloads = workload(PhaseFailed, "CrashLoopBackOff")
+	noRun := healthy()
+	noRun.proofs = nil
+	noisy := healthy()
+	noisy.errors = 3
+	for name, tc := range map[string]struct {
+		health  metrics.Health
+		rule    Contract
+		release Release
+		at      time.Time
+		want    State
+		reason  string
+		signals string
+	}{
+		"up, and silent in the logs":      {silent, Contract{Monitor: "{app}-{env}"}, soaking(), judgedAt, Good, "", "rollout monitor"},
+		"still watched":                   {silent, Contract{Monitor: "{app}-{env}"}, soaking(), soakEnd, Verifying, "", "rollout monitor"},
+		"down":                            {down(), Contract{Monitor: "{app}-{env}"}, soaking(), judgedAt, Failed, "was down", "rollout monitor"},
+		"rollout only":                    {nil, Contract{}, soaking(), judgedAt, Good, "", "rollout"},
+		"rollout only, broken":            {nil, Contract{}, broken, judgedAt, Failed, "CrashLoopBackOff", "rollout"},
+		"monitor without SigNoz":          {nil, Contract{Monitor: "{app}-{env}"}, soaking(), overdue, Unverifiable, "SigNoz is not configured", "rollout monitor"},
+		"a run is enough":                 {noisy, Contract{Slug: "demo", RunProof: proof}, soaking(), judgedAt, Good, "", "rollout run"},
+		"no run yet":                      {noRun, Contract{Slug: "demo", RunProof: proof}, soaking(), judgedAt, Verifying, "", "rollout run"},
+		"a run, and its own error filter": {noisy, Contract{Slug: "demo", RunProof: proof, ErrorFilter: "body CONTAINS 'FAILED'"}, soaking(), judgedAt, Failed, "3 error log lines", "rollout errors run"},
+		"only an error filter":            {healthy(), Contract{Slug: "demo", ErrorFilter: "body CONTAINS 'FAILED'"}, soaking(), judgedAt, Good, "", "rollout errors"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := ruled(tc.health, tc.rule).Check(context.Background(), tc.release, tc.at)
+			expect(t, got, tc.want, tc.reason)
+			if names(got) != tc.signals {
+				t.Fatalf("signals = %q, want %q", names(got), tc.signals)
+			}
+		})
+	}
+}
+
+func TestTheFirstCheckUnderAReleaseRuleAsksOnlyForWhatItNames(t *testing.T) {
+	h := healthy()
+	got := ruled(h, Contract{Slug: "demo", RunProof: proof}).Check(context.Background(), soaking(), rolled)
+	expect(t, got, Verifying, "")
+	if names(got) != "rollout run" || len(h.asked) != 0 {
+		t.Fatalf("signals = %q, asked = %v", names(got), h.asked)
+	}
+}
+
+func TestAnAppThatRunsNothingHasNothingToCheck(t *testing.T) {
+	inert := []string{"rbac.authorization.k8s.io/ClusterRole", "/ResourceQuota"}
+	for name, tc := range map[string]struct {
+		change func(*Release)
+		want   State
+	}{
+		"only settings":                 {func(r *Release) { r.Kinds = inert }, NothingToCheck},
+		"only Argo CD applications":     {func(r *Release) { r.Kinds = []string{"argoproj.io/Application", "argoproj.io/AppProject"} }, NothingToCheck},
+		"kinds not known":               {func(r *Release) { r.Kinds = nil }, Verifying},
+		"one kind that can break":       {func(r *Release) { r.Kinds = append([]string{"traefik.io/IngressRoute"}, inert...) }, Verifying},
+		"a kind of the same name":       {func(r *Release) { r.Kinds = []string{"example.com/ClusterRole"} }, Verifying},
+		"a webhook":                     {func(r *Release) { r.Kinds = []string{"admissionregistration.k8s.io/ValidatingWebhookConfiguration"} }, Verifying},
+		"a workload nobody listed":      {func(r *Release) { r.Kinds = inert; r.Workloads = workload(PhaseComplete) }, Verifying},
+		"only settings, not synced yet": {func(r *Release) { r.Kinds = inert; r.Argo.Sync = "OutOfSync" }, RollingOut},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := release()
+			r.Workloads = nil
+			tc.change(&r)
+			h := healthy()
+			got := checker(h, mapped).Check(context.Background(), r, rolled)
+			expect(t, got, tc.want, "")
+			if tc.want == NothingToCheck && (len(h.asked) != 0 || !got.RolledOutAt.Equal(rolled) || signal(t, got, "rollout").State != SignalOK) {
+				t.Fatalf("result = %+v, asked = %v", got, h.asked)
+			}
+		})
+	}
+}
+
+func TestAParkedAppIsNotCalledUnverifiable(t *testing.T) {
+	parked := func(idle ...bool) Release {
+		r := soaking()
+		r.Workloads = nil
+		for _, i := range idle {
+			r.Workloads = append(r.Workloads, Workload{Name: "w", Phase: PhaseComplete, Idle: i})
+		}
+		return r
+	}
+	silent := func() *fakeHealth { return &fakeHealth{} }
+	down := silent()
+	down.steps = steps(rolled, soakEnd, map[int]metrics.MonitorStatus{5: metrics.MonitorDown})
+	manual := Contract{Manual: "parked"}
+	for name, tc := range map[string]struct {
+		health   *fakeHealth
+		contract Contract
+		release  Release
+		at       time.Time
+		want     State
+		reason   string
+	}{
+		"all scaled to zero, no rule":      {silent(), manual, parked(true, true), judgedAt, Parked, ""},
+		"all scaled to zero, silent":       {silent(), mapped, parked(true), judgedAt, Parked, ""},
+		"never while it is still watched":  {silent(), mapped, parked(true), judgedAt.Add(-time.Second), Verifying, ""},
+		"one still runs":                   {silent(), manual, parked(true, false), overdue, Unverifiable, "parked"},
+		"no workloads known":               {silent(), manual, parked(), overdue, Unverifiable, "parked"},
+		"scaled to zero by mistake":        {down, mapped, parked(true), judgedAt, Failed, "was down"},
+		"never checks passed without pods": {healthy(), mapped, parked(true), judgedAt, Parked, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := checker(tc.health, tc.contract).Check(context.Background(), tc.release, tc.at)
+			expect(t, got, tc.want, tc.reason)
+			if tc.want == Parked && !strings.Contains(signal(t, got, "parked").Detail, "scaled to zero") {
+				t.Fatalf("signals = %+v", got.Signals)
+			}
+		})
 	}
 }

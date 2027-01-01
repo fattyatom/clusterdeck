@@ -358,12 +358,35 @@ release, because it points at Uptime Kuma or its network. This needs at least th
 other monitors whose `monitor_status` has the environment in `deployment.environment`.
 If it covers the end or most of the watch, the release can't be verified.
 
+`policy.json` is pin-promoter's: `apps` maps a folder to its rules, and an app with
+`manual` instead of a `slug` is promoted by a person, so a release of it can't be
+verified. To check its releases all the same, add the folder to `releases`, which
+pin-promoter ignores. The entry replaces the one in `apps` and names all there is
+to check besides the rollout, so `{}` checks the rollout alone:
+
+```json
+{
+  "apps": {"apps/shop": {"manual": "it logs too little to promote it unseen"}},
+  "releases": {
+    "apps/shop": {"monitor": "{app}-{env}"},
+    "apps/photos": {"slug": "photos", "run_proof": "body CONTAINS 'run complete'"},
+    "platform/relay": {}
+  }
+}
+```
+
+With `slug`, `run_proof` waits for a successful run and `error_filter` counts error
+lines. An app in a folder without an environment, like `platform/relay`, is keyed
+by that folder.
+
 | Shown as | Meaning | Commit status |
 |---|---|---|
 | applied · checking | Under watch. A scheduled job can stay here for 26 hours, until it has run | `pending` |
 | applied · checks passed | No errors, and up for the whole watch | `success` |
 | applied · checks failed | Error lines, downtime, or a workload that broke | `failure` |
 | applied · can't be verified | No rules for the app, or no answer from SigNoz. It says nothing about the app | `error` |
+| applied · nothing to check | It has only roles, quotas, admission policies or Argo CD applications, which run nothing | `success` |
+| applied · parked | Every workload is scaled to zero, so this version never ran | `success` |
 
 A person acts on a verdict, or clusterdeck itself for the apps that are [rolled back
 without a person](#rolling-back-without-a-person). It is published on the
