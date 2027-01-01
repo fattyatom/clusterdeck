@@ -28,7 +28,7 @@ type Contract struct {
 	Health      string `json:"health"`
 
 	release bool
-	unknown string
+	mistake string
 }
 
 // Policy is a promotion policy, whose apps also say how a release is checked. An
@@ -46,7 +46,7 @@ func ParsePolicy(raw []byte) (Policy, error) {
 	if len(p.Apps) == 0 {
 		return Policy{}, errors.New("policy.json: no apps")
 	}
-	// A misspelled key must not leave the rollout as the only check.
+	// A misspelled or empty key must not leave the rollout as the only check.
 	var written struct {
 		Releases map[string]map[string]json.RawMessage `json:"releases"`
 	}
@@ -54,16 +54,28 @@ func ParsePolicy(raw []byte) (Policy, error) {
 		return Policy{}, fmt.Errorf("policy.json: %w", err)
 	}
 	for app, rule := range written.Releases {
-		for _, key := range slices.Sorted(maps.Keys(rule)) {
-			if !strings.HasPrefix(key, "_") && !slices.Contains(releaseKeys, key) {
-				c := p.Releases[app]
-				c.unknown = key
-				p.Releases[app] = c
-				break
-			}
-		}
+		c := p.Releases[app]
+		c.mistake = mistakeIn(rule)
+		p.Releases[app] = c
 	}
 	return p, nil
+}
+
+func mistakeIn(rule map[string]json.RawMessage) string {
+	if rule == nil {
+		return "is empty: write {} to check the rollout alone"
+	}
+	for _, key := range slices.Sorted(maps.Keys(rule)) {
+		value := string(rule[key])
+		switch {
+		case strings.HasPrefix(key, "_"):
+		case !slices.Contains(releaseKeys, key):
+			return fmt.Sprintf("has an unknown key %q", key)
+		case value == `""` || value == "null":
+			return fmt.Sprintf("has an empty %q", key)
+		}
+	}
+	return ""
 }
 
 func (p Policy) For(app string) Contract {
@@ -79,8 +91,8 @@ func (c Contract) Unverifiable() string {
 	switch {
 	case c.Manual != "":
 		return "manual review by contract: " + c.Manual
-	case c.unknown != "":
-		return fmt.Sprintf("its release rule in policy.json has an unknown key %q", c.unknown)
+	case c.mistake != "":
+		return "its release rule in policy.json " + c.mistake
 	case c.release && c.Slug == "" && (c.RunProof != "" || c.ErrorFilter != ""):
 		return "its release rule reads logs, so it needs a slug in policy.json"
 	case c.Slug == "" && !c.release:

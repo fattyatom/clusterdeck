@@ -377,7 +377,7 @@ to check besides the rollout, so `{}` checks the rollout alone:
 
 `slug` alone counts error lines as usual. With `run_proof` the release waits for a
 successful run, and error lines count only if `error_filter` says which. A key that
-clusterdeck does not know makes the release unverifiable. An app in a folder without an environment, like `platform/relay`, is keyed
+clusterdeck does not know, or one without a value, makes the release unverifiable. An app in a folder without an environment, like `platform/relay`, is keyed
 by that folder.
 
 | Shown as | Meaning | Commit status |
@@ -387,7 +387,7 @@ by that folder.
 | applied · checks failed | Error lines, downtime, or a workload that broke | `failure` |
 | applied · can't be verified | No rules for the app, or no answer from SigNoz. It says nothing about the app | `error` |
 | applied · nothing to check | It has only roles, quotas, admission policies or Argo CD applications, which run nothing | `success` |
-| applied · parked | Every Deployment and StatefulSet is scaled to zero, and no DaemonSet or active CronJob is left, so this version does not run | `success` |
+| applied · parked | Every Deployment and StatefulSet is scaled to zero and every CronJob suspended, and it has no DaemonSet, so this version does not run | `success` |
 
 A person acts on a verdict, or clusterdeck itself for the apps that are [rolled back
 without a person](#rolling-back-without-a-person). It is published on the

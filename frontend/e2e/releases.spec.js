@@ -239,6 +239,13 @@ test("a release shows how its health checks stand, and why", async ({ page, worl
   }
 });
 
+test("a parked app's release says that nothing of it runs", async ({ page, world }) => {
+  const r = need((await world.activity()).releases, (r) => r.check?.state === "parked", "a release of a parked app");
+  await page.goto(`/#releases/${r.application}`);
+  await entry(page, r).locator("summary").click();
+  await expect(entry(page, r).getByRole("list", { name: "Checks" })).toContainText("every workload is scaled to zero or suspended");
+});
+
 test("a release that failed its checks is rolled back without anyone asking", async ({ page, world }) => {
   const auto = need(world.config.autoRollbackApps, (a) => !a.startsWith("docker/"), "an application that is rolled back automatically");
   const asked = (list) => list.releases.flatMap((r) => r.events.map((e) => ({ r, e }))).find(({ e }) => e.state === "rollback-asked" && e.actor === "clusterdeck");

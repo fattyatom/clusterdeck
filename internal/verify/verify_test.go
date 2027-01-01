@@ -681,10 +681,8 @@ func TestAParkedAppIsNotCalledUnverifiable(t *testing.T) {
 		"something else still settles":     {silent(), mapped, with(func(r *Release) { r.Argo.Health = "Progressing" }), judgedAt, Verifying, ""},
 		"something else never settled":     {silent(), mapped, with(func(r *Release) { r.Argo.Health = "Progressing" }), overdue, Failed, "Progressing"},
 		"scaled by hand":                   {silent(), manual, with(func(r *Release) { r.Argo.Sync = "OutOfSync" }), overdue, Unverifiable, "OutOfSync"},
-		"a run is still awaited":           {&fakeHealth{total: 5}, Contract{Slug: "demo", RunProof: proof}, with(func(r *Release) { r.Suspended = true }), judgedAt, Verifying, ""},
-		"a daemon set runs":                {silent(), manual, with(func(r *Release) { r.Kinds, r.Suspended = []string{"apps/DaemonSet"}, true }), overdue, Unverifiable, "parked"},
-		"scheduled jobs run":               {silent(), manual, with(func(r *Release) { r.Kinds = []string{"batch/CronJob"} }), overdue, Unverifiable, "parked"},
-		"scheduled jobs are suspended too": {silent(), manual, with(func(r *Release) { r.Kinds, r.Suspended = []string{"batch/CronJob"}, true }), judgedAt, Parked, ""},
+		"a run is still awaited":           {&fakeHealth{total: 5}, Contract{Slug: "demo", RunProof: proof}, parked(true), judgedAt, Verifying, ""},
+		"a daemon set runs":                {silent(), manual, with(func(r *Release) { r.Kinds = []string{"apps/DaemonSet"} }), overdue, Unverifiable, "parked"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := checker(tc.health, tc.contract).Check(context.Background(), tc.release, tc.at)
@@ -694,4 +692,13 @@ func TestAParkedAppIsNotCalledUnverifiable(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestACompleteRolloutOfNothingIsNotAPass(t *testing.T) {
+	r := soaking()
+	r.Kinds = []string{"apps/Deployment", "batch/CronJob"}
+	r.Workloads = []Workload{{Name: "deployment/web", Phase: PhaseComplete, Idle: true}, {Name: "cronjob/backup", Phase: PhaseComplete, Idle: true}}
+	expect(t, ruled(nil, Contract{}).Check(context.Background(), r, judgedAt), Parked, "")
+	r.Workloads[1].Idle = false
+	expect(t, ruled(nil, Contract{}).Check(context.Background(), r, judgedAt), Good, "")
 }

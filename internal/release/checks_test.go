@@ -197,9 +197,6 @@ func TestSuspendedAppsAndSeveralSourcesCanBeJudged(t *testing.T) {
 		if got := c.checker.asked[0].Argo; got.Health != "Healthy" || got.Revision != rev1 {
 			t.Errorf("health %q: argo = %+v, want healthy at the synced revision, as the recorder judged it", health, got)
 		}
-		if got := c.checker.asked[0].Suspended; got != (health == "Suspended") {
-			t.Errorf("health %q: suspended = %v", health, got)
-		}
 	}
 }
 

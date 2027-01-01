@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -53,7 +55,7 @@ func TestArgoWorkloadsOfOneApplication(t *testing.T) {
 }
 
 func TestArgoWorkloadsReportsAFailedRead(t *testing.T) {
-	for _, resource := range []string{"deployments", "replicasets", "pods", "statefulsets"} {
+	for _, resource := range []string{"deployments", "replicasets", "pods", "statefulsets", "cronjobs"} {
 		cs := fake.NewSimpleClientset()
 		cs.PrependReactor("list", resource, func(k8stesting.Action) (bool, runtime.Object, error) { return true, nil, errors.New("no") })
 		if _, err := (&Client{Core: cs}).ArgoWorkloads(context.Background(), "shop", "shop"); err == nil {
@@ -67,9 +69,13 @@ func TestArgoWorkloadsSaysWhichWantNoPods(t *testing.T) {
 	off.Labels = map[string]string{LabelArgoInstance: "shop"}
 	on := deployment("shop", "on", "shop", 1, 1)
 	on.Labels = map[string]string{LabelArgoInstance: "shop"}
+	yes, no := true, false
+	cron := func(name, tracking string, suspend *bool) *batchv1.CronJob {
+		return &batchv1.CronJob{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "shop", Annotations: map[string]string{AnnArgoTracking: tracking}}, Spec: batchv1.CronJobSpec{Suspend: suspend}}
+	}
 	db, zero := tracked("db", "shop:x", 0), int32(0)
 	db.Spec.Replicas = &zero
-	c := &Client{Core: fake.NewSimpleClientset(off, on, db, tracked("queue", "shop:x", 2))}
+	c := &Client{Core: fake.NewSimpleClientset(off, on, db, tracked("queue", "shop:x", 2), cron("backup", "shop:x", &yes), cron("report", "shop:x", &no), cron("clean", "shop:x", nil), cron("other", "blog:x", &yes))}
 	got, err := c.ArgoWorkloads(context.Background(), "shop", "shop")
 	if err != nil {
 		t.Fatal(err)
@@ -77,8 +83,12 @@ func TestArgoWorkloadsSaysWhichWantNoPods(t *testing.T) {
 	idle := map[string]bool{}
 	for _, w := range got {
 		idle[w.Name] = w.Idle
+		if strings.HasPrefix(w.Name, "cronjob/") && w.Phase != "complete" {
+			t.Errorf("%s is %s: a CronJob has no rollout to wait for", w.Name, w.Phase)
+		}
 	}
-	want := map[string]bool{"deployment/off": true, "deployment/on": false, "statefulset/db": true, "statefulset/queue": false}
+	want := map[string]bool{"deployment/off": true, "deployment/on": false, "statefulset/db": true, "statefulset/queue": false,
+		"cronjob/backup": true, "cronjob/report": false, "cronjob/clean": false}
 	if !reflect.DeepEqual(idle, want) {
 		t.Fatalf("idle = %v, want %v", idle, want)
 	}
