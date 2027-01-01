@@ -22,6 +22,8 @@ const (
 	EventCheckGood         = "check-good"
 	EventCheckFailed       = "check-failed"
 	EventCheckUnverifiable = "check-unverifiable"
+	EventCheckNothing      = "check-nothing"
+	EventCheckParked       = "check-parked"
 )
 
 const (
@@ -149,9 +151,26 @@ func (r *Recorder) warn(msg string, args ...any) {
 	}
 }
 
+// policyKey is the folder that names an app in the policy: the one above its
+// environment's, or its own when it has no environment.
+func policyKey(application, folder string) string {
+	folder = strings.Trim(folder, "/")
+	above, base := path.Split(folder)
+	above = strings.TrimSuffix(above, "/")
+	env, _, beside := strings.Cut(base, "-")
+	if env != EnvTesting && env != EnvProduction {
+		return folder
+	}
+	// testing-tools may be an app, and shop/testing-jobs belongs to shop.
+	if beside && !strings.HasPrefix(application, path.Base(above)) {
+		return folder
+	}
+	return above
+}
+
 func (r *Recorder) question(ctx context.Context, rel Release, a kube.ArgoApplication) verify.Release {
 	q := verify.Release{
-		App: path.Dir(strings.Trim(a.Source.Path, "/")), Env: rel.Env, Revision: rel.Revision,
+		App: policyKey(a.Name, a.Source.Path), Kinds: a.Kinds, Suspended: a.Health == "Suspended", Env: rel.Env, Revision: rel.Revision,
 		StartedAt: rel.Check.RolloutAt, RolledOutAt: rel.Check.RolledOutAt,
 		Deadline: rel.Check.BeganAt.Sub(rel.Check.RolloutAt) + verify.DefaultDeadline,
 		Argo:     &verify.Argo{Application: a.Name, Sync: a.Sync, Health: a.Health, Revision: a.Revision},
@@ -172,7 +191,7 @@ func (r *Recorder) question(ctx context.Context, rel Release, a kube.ArgoApplica
 		return q
 	}
 	for _, w := range workloads {
-		q.Workloads = append(q.Workloads, verify.Workload{Name: w.Name, Phase: verify.Phase(w.Phase), Problems: w.Problems})
+		q.Workloads = append(q.Workloads, verify.Workload{Name: w.Name, Phase: verify.Phase(w.Phase), Problems: w.Problems, Idle: w.Idle})
 	}
 	return q
 }
@@ -181,7 +200,8 @@ func (r *Release) judged(res verify.Result, now time.Time) {
 	c := r.Check
 	c.State, c.RolledOutAt, c.SoakEndsAt, c.CheckedAt = res.State, res.RolledOutAt, res.SoakEndsAt, now
 	c.Signals, c.Reasons = res.Signals, res.Reasons
-	event := map[verify.State]string{verify.Good: EventCheckGood, verify.Failed: EventCheckFailed, verify.Unverifiable: EventCheckUnverifiable}[res.State]
+	event := map[verify.State]string{verify.Good: EventCheckGood, verify.Failed: EventCheckFailed, verify.Unverifiable: EventCheckUnverifiable,
+		verify.NothingToCheck: EventCheckNothing, verify.Parked: EventCheckParked}[res.State]
 	if event != "" {
 		r.addEvent(Event{At: now, State: event, Actor: ActorClusterdeck, Detail: strings.Join(res.Reasons, "; ")})
 	}
@@ -220,6 +240,10 @@ func statusOf(r Release) (state, description string) {
 		return "failure", "checks failed" + why
 	case verify.Unverifiable:
 		return "error", "can't be verified" + why
+	case verify.NothingToCheck:
+		return "success", "nothing to check"
+	case verify.Parked:
+		return "success", "parked, so not checked"
 	case CheckReplaced:
 		return "error", "replaced before its checks finished"
 	}

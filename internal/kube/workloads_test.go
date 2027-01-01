@@ -8,6 +8,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
@@ -58,5 +59,40 @@ func TestArgoWorkloadsReportsAFailedRead(t *testing.T) {
 		if _, err := (&Client{Core: cs}).ArgoWorkloads(context.Background(), "shop", "shop"); err == nil {
 			t.Errorf("%s: a failed read must not look like an app without workloads", resource)
 		}
+	}
+}
+
+func TestArgoWorkloadsSaysWhichWantNoPods(t *testing.T) {
+	off := deployment("shop", "off", "shop", 0, 0)
+	off.Labels = map[string]string{LabelArgoInstance: "shop"}
+	on := deployment("shop", "on", "shop", 1, 1)
+	on.Labels = map[string]string{LabelArgoInstance: "shop"}
+	db, zero := tracked("db", "shop:x", 0), int32(0)
+	db.Spec.Replicas = &zero
+	c := &Client{Core: fake.NewSimpleClientset(off, on, db, tracked("queue", "shop:x", 2))}
+	got, err := c.ArgoWorkloads(context.Background(), "shop", "shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	idle := map[string]bool{}
+	for _, w := range got {
+		idle[w.Name] = w.Idle
+	}
+	want := map[string]bool{"deployment/off": true, "deployment/on": false, "statefulset/db": true, "statefulset/queue": false}
+	if !reflect.DeepEqual(idle, want) {
+		t.Fatalf("idle = %v, want %v", idle, want)
+	}
+}
+
+func TestAnApplicationNamesTheKindsItManages(t *testing.T) {
+	res := func(group, kind string) any { return map[string]any{"group": group, "kind": kind, "name": "x"} }
+	a := describeApplication(unstructured.Unstructured{Object: map[string]any{"status": map[string]any{"resources": []any{
+		res("rbac.authorization.k8s.io", "Role"), map[string]any{"kind": "ConfigMap"}, res("rbac.authorization.k8s.io", "Role"),
+	}}}})
+	if want := []string{"/ConfigMap", "rbac.authorization.k8s.io/Role"}; !reflect.DeepEqual(a.Kinds, want) {
+		t.Fatalf("kinds = %q, want %q", a.Kinds, want)
+	}
+	if a := describeApplication(unstructured.Unstructured{Object: map[string]any{}}); a.Kinds != nil {
+		t.Fatalf("kinds = %q of an application that lists none", a.Kinds)
 	}
 }

@@ -13,6 +13,8 @@ type WorkloadState struct {
 	Name     string
 	Phase    string
 	Problems []string
+	// Idle says that it is scaled to zero.
+	Idle bool
 }
 
 func tracks(meta metav1.ObjectMeta, application string) bool {
@@ -45,7 +47,7 @@ func (c *Client) ArgoWorkloads(ctx context.Context, ns, application string) ([]W
 	for _, d := range deps.Items {
 		if tracks(d.ObjectMeta, application) {
 			r := c.describeRollout(&d, rss.Items, pods.Items, nil)
-			out = append(out, WorkloadState{Name: "deployment/" + d.Name, Phase: r.Phase, Problems: r.Problems})
+			out = append(out, WorkloadState{Name: "deployment/" + d.Name, Phase: r.Phase, Problems: r.Problems, Idle: replicas(d.Spec.Replicas) == 0})
 		}
 	}
 	for _, s := range sets.Items {
@@ -56,7 +58,7 @@ func (c *Client) ArgoWorkloads(ctx context.Context, ns, application string) ([]W
 		if s.Status.ObservedGeneration < s.Generation || s.Status.UpdatedReplicas < want || s.Status.AvailableReplicas < want {
 			phase = "progressing"
 		}
-		out = append(out, WorkloadState{Name: "statefulset/" + s.Name, Phase: phase})
+		out = append(out, WorkloadState{Name: "statefulset/" + s.Name, Phase: phase, Idle: want == 0})
 	}
 	return out, nil
 }

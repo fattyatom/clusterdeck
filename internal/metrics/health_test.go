@@ -262,6 +262,7 @@ func TestAStepIsSharedOnlyWhenEveryOtherMonitorWasDown(t *testing.T) {
 		{"another monitor was only pending", "0", "2", "21", MonitorDown, false},
 		{"another monitor was in maintenance", "0", "3", "21", MonitorDown, false},
 		{"no other monitors", "0", "", "", MonitorDown, false},
+		{"no status of the others", "0", "", "21", MonitorDown, false},
 		{"no count of the others", "0", "0", "", MonitorDown, false},
 		{"up while the others were down", "1", "0", "21", MonitorUp, false},
 	} {
