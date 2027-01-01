@@ -24,6 +24,8 @@ type parityFile struct {
 		Errors      int64     `json:"errors"`
 		Low         []float64 `json:"low"`
 		High        []float64 `json:"high"`
+		Best        []float64 `json:"best"`
+		Others      []float64 `json:"others"`
 		Promoter    string    `json:"promoter"`
 		Clusterdeck State     `json:"clusterdeck"`
 	} `json:"cases"`
@@ -69,7 +71,7 @@ func TestVerdictsAgreeWithPinPromoterThroughRealSigNozQueries(t *testing.T) {
 					CompositeQuery json.RawMessage `json:"compositeQuery"`
 				}
 				json.NewDecoder(r.Body).Decode(&q)
-				results := samples("A", tc.Low) + "," + samples("B", tc.High)
+				results := samples("A", tc.Low) + "," + samples("B", tc.High) + "," + samples("C", tc.Best) + "," + samples("D", tc.Others)
 				if q.RequestType == "scalar" {
 					n := tc.Total
 					if strings.Contains(string(q.CompositeQuery), "severity_text") {

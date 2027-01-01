@@ -26,12 +26,19 @@ type MonitorStep struct {
 	Start  time.Time
 	End    time.Time
 	Status MonitorStatus
+	// Shared says every other monitor of the environment was down in this step
+	// too, which points at Uptime Kuma or its network and not at one app.
+	Shared bool
 }
+
+// minOtherMonitors is how many other monitors must be down in the same step
+// before it counts as shared: one or two can hang off the same app.
+const minOtherMonitors = 3
 
 type Health interface {
 	CountLogs(ctx context.Context, filter string, start, end time.Time) (int64, error)
 	CountLogsByPod(ctx context.Context, filter string, start, end time.Time) (map[string]int64, error)
-	MonitorSteps(ctx context.Context, monitor string, start, end time.Time) ([]MonitorStep, error)
+	MonitorSteps(ctx context.Context, monitor, env string, start, end time.Time) ([]MonitorStep, error)
 }
 
 var _ Health = (*SigNoz)(nil)
@@ -76,8 +83,13 @@ func (s *SigNoz) CountLogsByPod(ctx context.Context, filter string, start, end t
 	return pods, nil
 }
 
-func (s *SigNoz) MonitorSteps(ctx context.Context, monitor string, start, end time.Time) ([]MonitorStep, error) {
-	raw, err := s.queryRange(ctx, "time_series", start, end, monitorStatus("A", "min", monitor), monitorStatus("B", "max", monitor))
+func (s *SigNoz) MonitorSteps(ctx context.Context, monitor, env string, start, end time.Time) ([]MonitorStep, error) {
+	others := "deployment.environment = " + Quote(env) + " AND monitor_name != " + Quote(monitor)
+	raw, err := s.queryRange(ctx, "time_series", start, end,
+		monitorStatus("A", "min", "min", "monitor_name = "+Quote(monitor)),
+		monitorStatus("B", "max", "max", "monitor_name = "+Quote(monitor)),
+		monitorStatus("C", "min", "max", others),
+		monitorStatus("D", "min", "count", others))
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrNoAnswer, err)
 	}
@@ -90,11 +102,19 @@ func (s *SigNoz) MonitorSteps(ctx context.Context, monitor string, start, end ti
 		width = max(width, time.Duration(seconds)*time.Second)
 	}
 	seen := map[int64][]MonitorStatus{}
+	best, counted := map[int64]float64{}, map[int64]float64{}
 	for _, res := range r.Data.Data.Results {
 		for _, agg := range res.Aggregations {
 			for _, series := range agg.Series {
 				for _, v := range series.Values {
-					seen[v.Timestamp] = append(seen[v.Timestamp], monitorStatusOf(v.Value))
+					switch res.QueryName {
+					case "C":
+						best[v.Timestamp] = v.Value
+					case "D":
+						counted[v.Timestamp] = v.Value
+					default:
+						seen[v.Timestamp] = append(seen[v.Timestamp], monitorStatusOf(v.Value))
+					}
 				}
 			}
 		}
@@ -105,7 +125,10 @@ func (s *SigNoz) MonitorSteps(ctx context.Context, monitor string, start, end ti
 	steps := make([]MonitorStep, 0, len(seen))
 	for ts, statuses := range seen {
 		from := time.UnixMilli(ts).UTC()
-		steps = append(steps, MonitorStep{Start: from, End: from.Add(width), Status: worst(statuses)})
+		status := worst(statuses)
+		highest, known := best[ts]
+		shared := status == MonitorDown && known && highest == float64(MonitorDown) && counted[ts] >= minOtherMonitors
+		steps = append(steps, MonitorStep{Start: from, End: from.Add(width), Status: status, Shared: shared})
 	}
 	sort.Slice(steps, func(i, j int) bool { return steps[i].Start.Before(steps[j].Start) })
 	return steps, nil
@@ -119,13 +142,13 @@ func logCount(filter string) map[string]any {
 	}
 }
 
-func monitorStatus(name, aggregation, monitor string) map[string]any {
+func monitorStatus(name, overTime, overMonitors, filter string) map[string]any {
 	return map[string]any{
 		"name": name, "signal": "metrics", "stepInterval": 60,
 		"aggregations": []any{map[string]any{
-			"metricName": "monitor_status", "timeAggregation": aggregation, "spaceAggregation": aggregation,
+			"metricName": "monitor_status", "timeAggregation": overTime, "spaceAggregation": overMonitors,
 		}},
-		"filter": map[string]any{"expression": "monitor_name = " + Quote(monitor)},
+		"filter": map[string]any{"expression": filter},
 	}
 }
 
@@ -154,6 +177,7 @@ type healthResponse struct {
 		} `json:"meta"`
 		Data struct {
 			Results []struct {
+				QueryName    string  `json:"queryName"`
 				Data         [][]any `json:"data"`
 				Aggregations []struct {
 					Series []struct {

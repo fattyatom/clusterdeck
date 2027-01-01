@@ -447,19 +447,23 @@ func (k *check) monitor(contract Contract) {
 		k.add(name, SignalWaiting, fmt.Sprintf("waiting for the first Uptime Kuma samples of %s", monitor))
 		return
 	}
-	all, err := k.Health.MonitorSteps(k.ctx, monitor, from, until)
+	all, err := k.Health.MonitorSteps(k.ctx, monitor, k.r.Env, from, until)
 	if err != nil {
 		k.noAnswer(name, "Uptime Kuma gave no answer for "+monitor, err)
 		return
 	}
-	down := 0
+	down, shared, judged := 0, 0, 0
 	var last *metrics.MonitorStep
 	for i, s := range all {
 		if s.Start.Before(from) {
 			continue
 		}
 		last = &all[i]
-		if s.Status == metrics.MonitorDown || s.Status == metrics.MonitorPending {
+		judged++
+		switch {
+		case s.Shared:
+			shared++
+		case s.Status == metrics.MonitorDown || s.Status == metrics.MonitorPending:
 			down++
 		}
 	}
@@ -471,10 +475,16 @@ func (k *check) monitor(contract Contract) {
 		k.add(name, SignalBad, fmt.Sprintf("Uptime Kuma %s was down for %d step(s) of the soak", monitor, down))
 	case over && until.Sub(last.End) > 2*last.End.Sub(last.Start):
 		k.add(name, SignalUnknown, fmt.Sprintf("Uptime Kuma samples for %s stopped before the soak ended", monitor))
+	case over && last.Shared:
+		k.add(name, SignalUnknown, "every monitor was down at the end of the soak, so "+monitor+" proves nothing")
+	case over && 2*shared > judged:
+		k.add(name, SignalUnknown, fmt.Sprintf("every monitor was down for %d of %d steps of the soak, so %s proves nothing", shared, judged, monitor))
 	case over && last.Status == metrics.MonitorMaintenance:
 		k.add(name, SignalUnknown, fmt.Sprintf("Uptime Kuma %s was in maintenance at the end of the soak", monitor))
 	case over && last.Status != metrics.MonitorUp:
 		k.add(name, SignalBad, fmt.Sprintf("Uptime Kuma %s was down at the end of the soak", monitor))
+	case shared > 0:
+		k.add(name, SignalOK, fmt.Sprintf("Uptime Kuma %s up, ignoring %d step(s) when every monitor was down", monitor, shared))
 	default:
 		k.add(name, SignalOK, "Uptime Kuma "+monitor+" up")
 	}
