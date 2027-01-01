@@ -13,7 +13,7 @@ type WorkloadState struct {
 	Name     string
 	Phase    string
 	Problems []string
-	// Idle says that it is scaled to zero.
+	// Idle says that it is scaled to zero, or suspended.
 	Idle bool
 }
 
@@ -25,7 +25,7 @@ func tracks(meta metav1.ObjectMeta, application string) bool {
 	return meta.Labels[LabelArgoInstance] == application
 }
 
-// ArgoWorkloads lists the Deployments and StatefulSets one Application manages.
+// ArgoWorkloads lists the Deployments, StatefulSets and CronJobs one Application manages.
 func (c *Client) ArgoWorkloads(ctx context.Context, ns, application string) ([]WorkloadState, error) {
 	deps, err := c.Core.AppsV1().Deployments(ns).List(ctx, metav1.ListOptions{})
 	if err != nil {
@@ -43,6 +43,10 @@ func (c *Client) ArgoWorkloads(ctx context.Context, ns, application string) ([]W
 	if err != nil {
 		return nil, fmt.Errorf("list statefulsets: %w", err)
 	}
+	crons, err := c.Core.BatchV1().CronJobs(ns).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("list cronjobs: %w", err)
+	}
 	var out []WorkloadState
 	for _, d := range deps.Items {
 		if tracks(d.ObjectMeta, application) {
@@ -59,6 +63,11 @@ func (c *Client) ArgoWorkloads(ctx context.Context, ns, application string) ([]W
 			phase = "progressing"
 		}
 		out = append(out, WorkloadState{Name: "statefulset/" + s.Name, Phase: phase, Idle: want == 0})
+	}
+	for _, j := range crons.Items {
+		if tracks(j.ObjectMeta, application) {
+			out = append(out, WorkloadState{Name: "cronjob/" + j.Name, Phase: "complete", Idle: j.Spec.Suspend != nil && *j.Spec.Suspend})
+		}
 	}
 	return out, nil
 }

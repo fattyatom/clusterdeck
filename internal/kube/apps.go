@@ -376,6 +376,8 @@ type ArgoApplication struct {
 	Images    []string       `json:"images,omitempty"`
 	// Kinds are those of the resources it manages, as group/kind.
 	Kinds []string `json:"-"`
+	// Workloads counts those of the kinds ArgoWorkloads reads, in any namespace.
+	Workloads int `json:"-"`
 }
 
 // BackupHookJob is the Argo CD hook Job that backs an app up before a release.
@@ -447,6 +449,10 @@ func describeApplication(item unstructured.Unstructured) ArgoApplication {
 		group, _, _ := unstructured.NestedString(r, "group")
 		kind, _, _ := unstructured.NestedString(r, "kind")
 		a.Kinds = append(a.Kinds, group+"/"+kind)
+		switch group + "/" + kind {
+		case "apps/Deployment", "apps/StatefulSet", "batch/CronJob":
+			a.Workloads++
+		}
 	}
 	slices.Sort(a.Kinds)
 	a.Kinds = slices.Compact(a.Kinds)

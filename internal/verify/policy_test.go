@@ -218,3 +218,15 @@ func TestAMisspelledReleaseRuleIsNotCheckedByTheRolloutAlone(t *testing.T) {
 		}
 	}
 }
+
+func TestAReleaseRuleWithAnEmptyValueIsNotCheckedByTheRolloutAlone(t *testing.T) {
+	for _, rule := range []string{`null`, `{"monitor": ""}`, `{"monitor": null}`, `{"slug": ""}`, `{"monitor": " "}`, `{"slug": "shop", "run_proof": ""}`} {
+		p, err := ParsePolicy([]byte(`{"apps": {"a": {}}, "releases": {"apps/shop": ` + rule + `}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := p.For("apps/shop").Unverifiable(); !strings.Contains(got, "empty") {
+			t.Errorf("%s: Unverifiable() = %q, want it refused as empty", rule, got)
+		}
+	}
+}

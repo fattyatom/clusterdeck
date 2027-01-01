@@ -170,7 +170,7 @@ func policyKey(application, folder string) string {
 
 func (r *Recorder) question(ctx context.Context, rel Release, a kube.ArgoApplication) verify.Release {
 	q := verify.Release{
-		App: policyKey(a.Name, a.Source.Path), Kinds: a.Kinds, Suspended: a.Health == "Suspended", Env: rel.Env, Revision: rel.Revision,
+		App: policyKey(a.Name, a.Source.Path), Kinds: a.Kinds, Managed: a.Workloads, Env: rel.Env, Revision: rel.Revision,
 		StartedAt: rel.Check.RolloutAt, RolledOutAt: rel.Check.RolledOutAt,
 		Deadline: rel.Check.BeganAt.Sub(rel.Check.RolloutAt) + verify.DefaultDeadline,
 		Argo:     &verify.Argo{Application: a.Name, Sync: a.Sync, Health: a.Health, Revision: a.Revision},

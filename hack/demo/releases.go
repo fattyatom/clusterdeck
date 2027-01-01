@@ -70,7 +70,7 @@ func demoRecorder(core kubernetes.Interface, cluster *kube.Client, now time.Time
 			Check:     &release.Check{State: verify.NothingToCheck, Signals: []verify.Signal{signal("rollout", verify.SignalOK, "applied, and nothing in it runs or carries traffic")}},
 			StartedAt: at(99), Events: []release.Event{{At: at(98), State: "applied", Actor: "argo"}, {At: at(97), State: release.EventCheckNothing, Actor: release.ActorClusterdeck}}},
 		{Env: "production", App: "archive", Application: "archive", Revision: "6c8e0a2b4d6f8193", State: release.StateApplied, Merged: pr(398, "chore(deps): archive 2.2 → 2.3", "renovate", "2.2", "2.3", 160),
-			Check:     check(verify.Parked, 128, nil, signal("parked", verify.SignalOK, "every workload is scaled to zero, so this version does not run")),
+			Check:     check(verify.Parked, 128, nil, signal("parked", verify.SignalOK, "every workload is scaled to zero or suspended, so this version does not run")),
 			StartedAt: at(159), Events: []release.Event{{At: at(158), State: "applied", Actor: "argo"}, {At: at(127), State: release.EventCheckParked, Actor: release.ActorClusterdeck}}},
 		{Env: "testing", App: "mail", Application: "mail-testing", Revision: "e07d15c2b3a49586", State: release.StateApplied, Merged: pr(416, "chore(deps): mail 5.0.1 → 5.0.2", "renovate", "", "", 9),
 			Check:     check(verify.Verifying, -240, nil, signal("errors", verify.SignalOK, "0 error log lines from mail since the rollout"), signal("monitor", verify.SignalOK, "Uptime Kuma mail-testing up")),

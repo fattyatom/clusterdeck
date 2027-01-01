@@ -197,9 +197,6 @@ func TestSuspendedAppsAndSeveralSourcesCanBeJudged(t *testing.T) {
 		if got := c.checker.asked[0].Argo; got.Health != "Healthy" || got.Revision != rev1 {
 			t.Errorf("health %q: argo = %+v, want healthy at the synced revision, as the recorder judged it", health, got)
 		}
-		if got := c.checker.asked[0].Suspended; got != (health == "Suspended") {
-			t.Errorf("health %q: suspended = %v", health, got)
-		}
 	}
 }
 
@@ -521,9 +518,9 @@ func TestTheQuestionNamesTheAppByItsFolder(t *testing.T) {
 		{"root", "apps", "apps"},
 	} {
 		r := &Recorder{}
-		a := kube.ArgoApplication{Name: tc.name, Source: &gitops.Source{Path: tc.folder}, Kinds: []string{"/Service"}}
+		a := kube.ArgoApplication{Name: tc.name, Source: &gitops.Source{Path: tc.folder}, Kinds: []string{"/Service"}, Workloads: 3}
 		got := r.question(ctx, Release{Check: &Check{}}, a)
-		if got.App != tc.want || !slices.Equal(got.Kinds, a.Kinds) {
+		if got.App != tc.want || !slices.Equal(got.Kinds, a.Kinds) || got.Managed != 3 {
 			t.Errorf("%s at %s: app = %q, kinds = %q, want %q", tc.name, tc.folder, got.App, got.Kinds, tc.want)
 		}
 	}

@@ -60,7 +60,7 @@ type Workload struct {
 	Name     string
 	Phase    Phase
 	Problems []string
-	// Idle says that it is scaled to zero.
+	// Idle says that it is scaled to zero, or suspended.
 	Idle bool
 }
 
@@ -100,8 +100,8 @@ type Release struct {
 	Workloads   []Workload
 	// Kinds are those the app consists of, as group/kind. Empty means not known.
 	Kinds []string
-	// Suspended says that Argo CD reports the app as parked on purpose.
-	Suspended bool
+	// Managed counts the workloads it has anywhere. More than Workloads means that some were not read.
+	Managed int
 	// Compose says no Argo CD deploys the app, so none is waited for.
 	Compose bool
 }
@@ -110,13 +110,20 @@ func (r Release) inert() bool {
 	return len(r.Workloads) == 0 && len(r.Kinds) > 0 && !slices.ContainsFunc(r.Kinds, func(kind string) bool { return !inertKinds[kind] })
 }
 
-// scaledToZero says that nothing of the app runs: not even a DaemonSet, which has
-// no replicas, or a CronJob, which counts as off only when Argo CD says so.
-func (r Release) scaledToZero() bool {
+// idle says that none of the workloads that were read runs. Argo CD judges a
+// DaemonSet, which always runs and is not among them.
+func (r Release) idle() bool {
 	return len(r.Workloads) > 0 &&
 		!slices.ContainsFunc(r.Workloads, func(w Workload) bool { return !w.Idle }) &&
-		!slices.Contains(r.Kinds, "apps/DaemonSet") &&
-		(r.Suspended || !slices.Contains(r.Kinds, "batch/CronJob"))
+		!slices.Contains(r.Kinds, "apps/DaemonSet")
+}
+
+// scaledToZero says that nothing of the app runs. Without a Deployment or a
+// StatefulSet at zero it stays unsaid: an app whose only workload here is a
+// suspended CronJob may run through an operator.
+func (r Release) scaledToZero() bool {
+	return r.idle() && len(r.Workloads) >= r.Managed &&
+		slices.ContainsFunc(r.Workloads, func(w Workload) bool { return !strings.HasPrefix(w.Name, "cronjob/") })
 }
 
 type Signal struct {
@@ -323,6 +330,9 @@ func (k *check) soak() State {
 	if ok {
 		k.signalsFor(contract, giveUpAt)
 	}
+	if len(k.signals) == 1 && k.settled() && k.r.idle() && !k.r.scaledToZero() {
+		k.add("parked", SignalUnknown, "every workload that was read is scaled to zero or suspended, so the rollout proves nothing")
+	}
 
 	switch {
 	case k.any(SignalBad):
@@ -330,7 +340,7 @@ func (k *check) soak() State {
 	case k.now.Before(k.soakEnd.Add(IngestLag)):
 		return Verifying
 	case k.settled() && contract.RunProof == "" && k.r.scaledToZero():
-		k.add("parked", SignalOK, "every workload is scaled to zero, so this version does not run")
+		k.add("parked", SignalOK, "every workload is scaled to zero or suspended, so this version does not run")
 		return Parked
 	case !k.any(SignalUnknown) && !k.any(SignalWaiting):
 		return Good

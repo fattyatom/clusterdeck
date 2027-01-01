@@ -650,8 +650,9 @@ func TestAParkedAppIsNotCalledUnverifiable(t *testing.T) {
 		r := soaking()
 		r.Workloads = nil
 		for _, i := range idle {
-			r.Workloads = append(r.Workloads, Workload{Name: "w", Phase: PhaseComplete, Idle: i})
+			r.Workloads = append(r.Workloads, Workload{Name: "deployment/w", Phase: PhaseComplete, Idle: i})
 		}
+		r.Managed = len(idle)
 		return r
 	}
 	with := func(change func(*Release)) Release {
@@ -681,10 +682,11 @@ func TestAParkedAppIsNotCalledUnverifiable(t *testing.T) {
 		"something else still settles":     {silent(), mapped, with(func(r *Release) { r.Argo.Health = "Progressing" }), judgedAt, Verifying, ""},
 		"something else never settled":     {silent(), mapped, with(func(r *Release) { r.Argo.Health = "Progressing" }), overdue, Failed, "Progressing"},
 		"scaled by hand":                   {silent(), manual, with(func(r *Release) { r.Argo.Sync = "OutOfSync" }), overdue, Unverifiable, "OutOfSync"},
-		"a run is still awaited":           {&fakeHealth{total: 5}, Contract{Slug: "demo", RunProof: proof}, with(func(r *Release) { r.Suspended = true }), judgedAt, Verifying, ""},
-		"a daemon set runs":                {silent(), manual, with(func(r *Release) { r.Kinds, r.Suspended = []string{"apps/DaemonSet"}, true }), overdue, Unverifiable, "parked"},
-		"scheduled jobs run":               {silent(), manual, with(func(r *Release) { r.Kinds = []string{"batch/CronJob"} }), overdue, Unverifiable, "parked"},
-		"scheduled jobs are suspended too": {silent(), manual, with(func(r *Release) { r.Kinds, r.Suspended = []string{"batch/CronJob"}, true }), judgedAt, Parked, ""},
+		"a run is still awaited":           {&fakeHealth{total: 5}, Contract{Slug: "demo", RunProof: proof}, parked(true), judgedAt, Verifying, ""},
+		"one in a namespace nobody read":   {silent(), manual, with(func(r *Release) { r.Managed = 2 }), overdue, Unverifiable, "parked"},
+		"more read than Argo CD lists":     {silent(), manual, with(func(r *Release) { r.Managed = 0 }), judgedAt, Parked, ""},
+		"only jobs, suspended":             {silent(), manual, with(func(r *Release) { r.Workloads[0].Name = "cronjob/w" }), overdue, Unverifiable, "parked"},
+		"a daemon set runs":                {silent(), manual, with(func(r *Release) { r.Kinds = []string{"apps/DaemonSet"} }), overdue, Unverifiable, "parked"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := checker(tc.health, tc.contract).Check(context.Background(), tc.release, tc.at)
@@ -694,4 +696,40 @@ func TestAParkedAppIsNotCalledUnverifiable(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestACompleteRolloutOfNothingIsNotAPass(t *testing.T) {
+	r := soaking()
+	r.Kinds, r.Managed = []string{"apps/Deployment", "batch/CronJob"}, 2
+	r.Workloads = []Workload{{Name: "deployment/web", Phase: PhaseComplete, Idle: true}, {Name: "cronjob/backup", Phase: PhaseComplete, Idle: true}}
+	got := ruled(nil, Contract{}).Check(context.Background(), r, judgedAt)
+	if expect(t, got, Parked, ""); names(got) != "rollout parked" {
+		t.Fatalf("signals = %q", names(got))
+	}
+	r.Workloads[1].Idle = false
+	expect(t, ruled(nil, Contract{}).Check(context.Background(), r, judgedAt), Good, "")
+}
+
+func TestWhatRunsNothingThatWasReadIsNeverAPassByRolloutAlone(t *testing.T) {
+	idle := func(name string) []Workload { return []Workload{{Name: name, Phase: PhaseComplete, Idle: true}} }
+	for name, change := range map[string]func(*Release){
+		"another namespace was not read": func(r *Release) { r.Workloads, r.Managed = idle("deployment/web"), 2 },
+		"only a suspended job":           func(r *Release) { r.Workloads, r.Managed = idle("cronjob/backup"), 1 },
+	} {
+		r := soaking()
+		change(&r)
+		c := ruled(nil, Contract{})
+		if got := c.Check(context.Background(), r, judgedAt); got.State != Verifying {
+			t.Errorf("%s: %s after the soak, want it still open", name, got.State)
+		}
+		expect(t, c.Check(context.Background(), r, overdue), Unverifiable, "scaled to zero")
+		up := ruled(healthy(), Contract{Monitor: "{app}-{env}"})
+		expect(t, up.Check(context.Background(), r, judgedAt), Good, "")
+	}
+}
+
+func TestADaemonSetThatRolledOutIsEnoughBesideAnIdleDeployment(t *testing.T) {
+	r := soaking()
+	r.Workloads, r.Managed, r.Kinds = []Workload{{Name: "deployment/web", Phase: PhaseComplete, Idle: true}}, 1, []string{"apps/DaemonSet"}
+	expect(t, ruled(nil, Contract{}).Check(context.Background(), r, judgedAt), Good, "")
 }
