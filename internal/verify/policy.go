@@ -4,12 +4,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 )
 
 const DefaultErrorFilter = "severity_text IN ('ERROR', 'FATAL') OR body REGEXP ' (ERR|FTL|PNC) '"
+
+var releaseKeys = []string{"slug", "monitor", "run_proof", "error_filter"}
 
 var ErrContract = errors.New("policy.json contract cannot be used")
 
@@ -24,6 +28,7 @@ type Contract struct {
 	Health      string `json:"health"`
 
 	release bool
+	unknown string
 }
 
 // Policy is a promotion policy, whose apps also say how a release is checked. An
@@ -41,6 +46,23 @@ func ParsePolicy(raw []byte) (Policy, error) {
 	if len(p.Apps) == 0 {
 		return Policy{}, errors.New("policy.json: no apps")
 	}
+	// A misspelled key must not leave the rollout as the only check.
+	var written struct {
+		Releases map[string]map[string]json.RawMessage `json:"releases"`
+	}
+	if err := json.Unmarshal(raw, &written); err != nil {
+		return Policy{}, fmt.Errorf("policy.json: %w", err)
+	}
+	for app, rule := range written.Releases {
+		for _, key := range slices.Sorted(maps.Keys(rule)) {
+			if !strings.HasPrefix(key, "_") && !slices.Contains(releaseKeys, key) {
+				c := p.Releases[app]
+				c.unknown = key
+				p.Releases[app] = c
+				break
+			}
+		}
+	}
 	return p, nil
 }
 
@@ -57,6 +79,8 @@ func (c Contract) Unverifiable() string {
 	switch {
 	case c.Manual != "":
 		return "manual review by contract: " + c.Manual
+	case c.unknown != "":
+		return fmt.Sprintf("its release rule in policy.json has an unknown key %q", c.unknown)
 	case c.release && c.Slug == "" && (c.RunProof != "" || c.ErrorFilter != ""):
 		return "its release rule reads logs, so it needs a slug in policy.json"
 	case c.Slug == "" && !c.release:
@@ -65,9 +89,9 @@ func (c Contract) Unverifiable() string {
 	return ""
 }
 
-// judgesErrors says whether error lines count. A release rule has to ask for it:
-// it is for apps whose logs say too little, or too much, for the usual check.
-func (c Contract) judgesErrors() bool { return !c.release || c.ErrorFilter != "" }
+// judgesErrors says whether error lines count. A release rule with a run proof has
+// to ask for it, because the usual filter does not fit every job's logs.
+func (c Contract) judgesErrors() bool { return !c.release || c.RunProof == "" || c.ErrorFilter != "" }
 
 func (c Contract) MonitorName(env string) (string, error) {
 	if c.Monitor == "" {

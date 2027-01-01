@@ -577,16 +577,17 @@ func TestAReleaseRuleSaysWhatIsChecked(t *testing.T) {
 		reason  string
 		signals string
 	}{
-		"up, and silent in the logs":      {silent, Contract{Monitor: "{app}-{env}"}, soaking(), judgedAt, Good, "", "rollout monitor"},
-		"still watched":                   {silent, Contract{Monitor: "{app}-{env}"}, soaking(), soakEnd, Verifying, "", "rollout monitor"},
-		"down":                            {down(), Contract{Monitor: "{app}-{env}"}, soaking(), judgedAt, Failed, "was down", "rollout monitor"},
-		"rollout only":                    {nil, Contract{}, soaking(), judgedAt, Good, "", "rollout"},
-		"rollout only, broken":            {nil, Contract{}, broken, judgedAt, Failed, "CrashLoopBackOff", "rollout"},
-		"monitor without SigNoz":          {nil, Contract{Monitor: "{app}-{env}"}, soaking(), overdue, Unverifiable, "SigNoz is not configured", "rollout monitor"},
-		"a run is enough":                 {noisy, Contract{Slug: "demo", RunProof: proof}, soaking(), judgedAt, Good, "", "rollout run"},
-		"no run yet":                      {noRun, Contract{Slug: "demo", RunProof: proof}, soaking(), judgedAt, Verifying, "", "rollout run"},
-		"a run, and its own error filter": {noisy, Contract{Slug: "demo", RunProof: proof, ErrorFilter: "body CONTAINS 'FAILED'"}, soaking(), judgedAt, Failed, "3 error log lines", "rollout errors run"},
-		"only an error filter":            {healthy(), Contract{Slug: "demo", ErrorFilter: "body CONTAINS 'FAILED'"}, soaking(), judgedAt, Good, "", "rollout errors"},
+		"up, and silent in the logs":            {silent, Contract{Monitor: "{app}-{env}"}, soaking(), judgedAt, Good, "", "rollout monitor"},
+		"still watched":                         {silent, Contract{Monitor: "{app}-{env}"}, soaking(), soakEnd, Verifying, "", "rollout monitor"},
+		"down":                                  {down(), Contract{Monitor: "{app}-{env}"}, soaking(), judgedAt, Failed, "was down", "rollout monitor"},
+		"rollout only":                          {nil, Contract{}, soaking(), judgedAt, Good, "", "rollout"},
+		"rollout only, broken":                  {nil, Contract{}, broken, judgedAt, Failed, "CrashLoopBackOff", "rollout"},
+		"monitor without SigNoz":                {nil, Contract{Monitor: "{app}-{env}"}, soaking(), overdue, Unverifiable, "SigNoz is not configured", "rollout monitor"},
+		"a run is enough":                       {noisy, Contract{Slug: "demo", RunProof: proof}, soaking(), judgedAt, Good, "", "rollout run"},
+		"no run yet":                            {noRun, Contract{Slug: "demo", RunProof: proof}, soaking(), judgedAt, Verifying, "", "rollout run"},
+		"a run, and its own error filter":       {noisy, Contract{Slug: "demo", RunProof: proof, ErrorFilter: "body CONTAINS 'FAILED'"}, soaking(), judgedAt, Failed, "3 error log lines", "rollout errors run"},
+		"only a slug, so the usual error check": {noisy, Contract{Slug: "demo"}, soaking(), judgedAt, Failed, "3 error log lines", "rollout errors"},
+		"only an error filter":                  {healthy(), Contract{Slug: "demo", ErrorFilter: "body CONTAINS 'FAILED'"}, soaking(), judgedAt, Good, "", "rollout errors"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := ruled(tc.health, tc.rule).Check(context.Background(), tc.release, tc.at)
@@ -604,6 +605,14 @@ func TestTheFirstCheckUnderAReleaseRuleAsksOnlyForWhatItNames(t *testing.T) {
 	expect(t, got, Verifying, "")
 	if names(got) != "rollout run" || len(h.asked) != 0 {
 		t.Fatalf("signals = %q, asked = %v", names(got), h.asked)
+	}
+}
+
+func TestAReleaseRuleWithOnlyASlugAwaitsErrorLinesFromTheStart(t *testing.T) {
+	got := ruled(healthy(), Contract{Slug: "demo"}).Check(context.Background(), soaking(), rolled)
+	expect(t, got, Verifying, "")
+	if names(got) != "rollout errors" {
+		t.Fatalf("signals = %q", names(got))
 	}
 }
 
@@ -645,6 +654,11 @@ func TestAParkedAppIsNotCalledUnverifiable(t *testing.T) {
 		}
 		return r
 	}
+	with := func(change func(*Release)) Release {
+		r := parked(true)
+		change(&r)
+		return r
+	}
 	silent := func() *fakeHealth { return &fakeHealth{} }
 	down := silent()
 	down.steps = steps(rolled, soakEnd, map[int]metrics.MonitorStatus{5: metrics.MonitorDown})
@@ -664,6 +678,13 @@ func TestAParkedAppIsNotCalledUnverifiable(t *testing.T) {
 		"no workloads known":               {silent(), manual, parked(), overdue, Unverifiable, "parked"},
 		"scaled to zero by mistake":        {down, mapped, parked(true), judgedAt, Failed, "was down"},
 		"never checks passed without pods": {healthy(), mapped, parked(true), judgedAt, Parked, ""},
+		"something else still settles":     {silent(), mapped, with(func(r *Release) { r.Argo.Health = "Progressing" }), judgedAt, Verifying, ""},
+		"something else never settled":     {silent(), mapped, with(func(r *Release) { r.Argo.Health = "Progressing" }), overdue, Failed, "Progressing"},
+		"scaled by hand":                   {silent(), manual, with(func(r *Release) { r.Argo.Sync = "OutOfSync" }), overdue, Unverifiable, "OutOfSync"},
+		"a run is still awaited":           {&fakeHealth{total: 5}, Contract{Slug: "demo", RunProof: proof}, with(func(r *Release) { r.Suspended = true }), judgedAt, Verifying, ""},
+		"a daemon set runs":                {silent(), manual, with(func(r *Release) { r.Kinds, r.Suspended = []string{"apps/DaemonSet"}, true }), overdue, Unverifiable, "parked"},
+		"scheduled jobs run":               {silent(), manual, with(func(r *Release) { r.Kinds = []string{"batch/CronJob"} }), overdue, Unverifiable, "parked"},
+		"scheduled jobs are suspended too": {silent(), manual, with(func(r *Release) { r.Kinds, r.Suspended = []string{"batch/CronJob"}, true }), judgedAt, Parked, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := checker(tc.health, tc.contract).Check(context.Background(), tc.release, tc.at)

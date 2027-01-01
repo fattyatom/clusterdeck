@@ -196,3 +196,25 @@ func TestAReleaseRuleThatReadsLogsNeedsASlug(t *testing.T) {
 		}
 	}
 }
+
+func TestAMisspelledReleaseRuleIsNotCheckedByTheRolloutAlone(t *testing.T) {
+	p, err := ParsePolicy([]byte(`{"apps": {"apps/blog": {"slug": "blog", "typo": 1}}, "releases": {
+  "apps/shop": {"_note": "prose is ignored", "monitr": "{app}-{env}"},
+  "apps/photos": {"_note": "prose is ignored", "monitor": "{app}-{env}"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.For("apps/shop").Unverifiable(); !strings.Contains(got, `"monitr"`) {
+		t.Errorf("shop: Unverifiable() = %q, want the unknown key named", got)
+	}
+	for _, app := range []string{"apps/photos", "apps/blog"} {
+		if got := p.For(app).Unverifiable(); got != "" {
+			t.Errorf("%s: Unverifiable() = %q", app, got)
+		}
+	}
+	for _, raw := range []string{`{"apps":{"a":{}},"releases":[]}`, `{"apps":{"a":{}},"releases":{"b":1}}`} {
+		if _, err := ParsePolicy([]byte(raw)); err == nil {
+			t.Errorf("ParsePolicy(%s) succeeded", raw)
+		}
+	}
+}
