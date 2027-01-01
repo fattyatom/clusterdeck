@@ -230,3 +230,25 @@ func TestAReleaseRuleWithAnEmptyValueIsNotCheckedByTheRolloutAlone(t *testing.T)
 		}
 	}
 }
+
+func TestOnlyAReleaseRuleOfItsOwnSaysConfigOnly(t *testing.T) {
+	p, err := ParsePolicy([]byte(`{"apps": {"apps/blog": {"slug": "blog", "config_only": "ignored"}, "apps/shop": {"manual": "a person promotes it"}}, "releases": {
+  "apps/shop": {"config_only": "routes"},
+  "apps/photos": {"config_only": "routes", "monitor": "{app}-{env}"},
+  "apps/search": {"config_only": "routes", "slug": "search"},
+  "apps/empty": {"config_only": ""}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.For("apps/blog"); got.ConfigOnly != "" || got.Unverifiable() != "" {
+		t.Errorf("blog = %+v, want its logs checked as ever", got)
+	}
+	if got := p.For("apps/shop"); got.ConfigOnly != "routes" || got.Unverifiable() != "" {
+		t.Errorf("shop = %+v, %q", got, got.Unverifiable())
+	}
+	for app, want := range map[string]string{"apps/photos": "config_only", "apps/search": "config_only", "apps/empty": "empty"} {
+		if got := p.For(app).Unverifiable(); !strings.Contains(got, want) {
+			t.Errorf("%s: Unverifiable() = %q, want it refused", app, got)
+		}
+	}
+}

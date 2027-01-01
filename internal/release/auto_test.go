@@ -139,6 +139,7 @@ func TestReleasesThatAreHeldForAPerson(t *testing.T) {
 		"a rollback itself":                    {func(c, _ *Release) { c.Merged.Kind = KindRollback }, "rollback itself"},
 		"nothing earlier ran well":             {func(_, g *Release) { g.State = StateFailed }, "no earlier release"},
 		"the earlier one was never confirmed":  {func(_, g *Release) { g.Check = nil }, "never confirmed"},
+		"the earlier one was only config":      {func(_, g *Release) { g.Check.State = verify.ConfigOnly }, "never confirmed"},
 		"the earlier one was parked":           {func(_, g *Release) { g.Check.State = verify.Parked }, "never confirmed"},
 		"the earlier one had nothing to check": {func(_, g *Release) { g.Check.State = verify.NothingToCheck }, "never confirmed"},
 		"the earlier one could not be checked": {func(_, g *Release) { g.Check.State = verify.Unverifiable }, "never confirmed"},

@@ -34,6 +34,7 @@ func TestAReleaseSaysHowItStands(t *testing.T) {
 		"checks failed":       {Release{State: StateApplied, Check: check(verify.Failed)}, "✕", "applied · checks failed", platform.Bad},
 		"unverifiable":        {Release{State: StateApplied, Check: check(verify.Unverifiable)}, "?", "applied · can't be verified", platform.Warn},
 		"runs nothing":        {Release{State: StateApplied, Check: check(verify.NothingToCheck)}, "✓", "applied · nothing to check", platform.Good},
+		"config only":         {Release{State: StateApplied, Check: check(verify.ConfigOnly)}, "–", "applied · config only", platform.Muted},
 		"parked":              {Release{State: StateApplied, Check: check(verify.Parked)}, "–", "applied · parked", platform.Muted},
 		"no verdict":          {Release{State: StateApplied, Check: check(CheckReplaced)}, "✓", "applied", platform.Good},
 	} {
@@ -48,7 +49,7 @@ func TestTheTimelineNamesEveryEvent(t *testing.T) {
 		EventMerged: "merged", EventSynced: "synced again", EventBackedUp: "data saved", EventRestored: "data restored",
 		EventRollbackAsked: "rollback asked for", EventRollbackHeld: "not rolled back automatically",
 		EventCheckGood: "checks passed", EventCheckFailed: "checks failed", EventCheckUnverifiable: "can't be verified",
-		EventCheckNothing: "nothing to check", EventCheckParked: "parked",
+		EventCheckNothing: "nothing to check", EventCheckParked: "parked", EventCheckConfigOnly: "config only",
 		string(StateRollingOut): "rolling out", "new": "new",
 	} {
 		if got := (Event{State: state}).text(); got != want {

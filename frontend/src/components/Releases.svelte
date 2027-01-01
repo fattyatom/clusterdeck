@@ -73,7 +73,7 @@
         </div>
       {/each}
     </div>
-    <p class="small muted">Applied means Argo CD synced it and reports the app healthy. Checks then watch its logs and uptime for a while; "can't be verified" means they got no answer, not that something is wrong. "Nothing to check" and "parked" mean that nothing of it runs.</p>
+    <p class="small muted">Applied means Argo CD synced it and reports the app healthy. Checks then watch its logs and uptime for a while; "can't be verified" means they got no answer, not that something is wrong. "Nothing to check" and "parked" mean that nothing of it runs. "Config only" means that it runs no program of its own, so only its sync and health were checked.</p>
   {/if}
 </section>
 

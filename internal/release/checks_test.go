@@ -343,6 +343,7 @@ func TestStatusOf(t *testing.T) {
 		{StateApplied, check(verify.Unverifiable), "error: can't be verified: why"},
 		{StateApplied, &Check{State: verify.NothingToCheck}, "success: nothing to check"},
 		{StateApplied, &Check{State: verify.Parked}, "success: parked, so not checked"},
+		{StateApplied, &Check{State: verify.ConfigOnly}, "success: config only, so there is no program to check"},
 		{StateApplied, check(CheckReplaced), "error: replaced before its checks finished"},
 	} {
 		state, text := statusOf(Release{State: tc.state, Check: tc.check})
@@ -535,7 +536,7 @@ func TestTheQuestionSaysWhichWorkloadsAreIdle(t *testing.T) {
 }
 
 func TestNothingToCheckAndParkedEndTheCheck(t *testing.T) {
-	for state, event := range map[verify.State]string{verify.NothingToCheck: EventCheckNothing, verify.Parked: EventCheckParked} {
+	for state, event := range map[verify.State]string{verify.NothingToCheck: EventCheckNothing, verify.Parked: EventCheckParked, verify.ConfigOnly: EventCheckConfigOnly} {
 		c := checkedRecorder(t)
 		c.checker.result = verify.Result{State: state}
 		c.Pass(ctx)
