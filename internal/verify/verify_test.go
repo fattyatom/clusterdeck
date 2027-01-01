@@ -733,3 +733,45 @@ func TestADaemonSetThatRolledOutIsEnoughBesideAnIdleDeployment(t *testing.T) {
 	r.Workloads, r.Managed, r.Kinds = []Workload{{Name: "deployment/web", Phase: PhaseComplete, Idle: true}}, 1, []string{"apps/DaemonSet"}
 	expect(t, ruled(nil, Contract{}).Check(context.Background(), r, judgedAt), Good, "")
 }
+
+func TestConfigurationAloneIsConfigOnlyAndNeverAPass(t *testing.T) {
+	config := func(change func(*Release)) Release {
+		r := soaking()
+		r.Workloads, r.Managed, r.Kinds = nil, 0, []string{"/Service", "example.com/Route"}
+		if change != nil {
+			change(&r)
+		}
+		return r
+	}
+	kind := func(k string) Release { return config(func(r *Release) { r.Kinds = append(r.Kinds, k) }) }
+	for name, tc := range map[string]struct {
+		release Release
+		at      time.Time
+		want    State
+		reason  string
+	}{
+		"after the watch":              {config(nil), judgedAt, ConfigOnly, ""},
+		"never while it is watched":    {config(nil), judgedAt.Add(-time.Second), Verifying, ""},
+		"it broke during the watch":    {config(func(r *Release) { r.Argo.Health = "Degraded" }), judgedAt, Failed, "Degraded"},
+		"it has not settled":           {config(func(r *Release) { r.Argo.Health = "Progressing" }), judgedAt, Verifying, ""},
+		"changed by hand":              {config(func(r *Release) { r.Argo.Sync = "OutOfSync" }), overdue, Unverifiable, "OutOfSync"},
+		"Argo CD is silent":            {config(func(r *Release) { r.Argo = nil }), overdue, Unverifiable, "no answer"},
+		"its parts are not known":      {config(func(r *Release) { r.Kinds = nil }), overdue, Unverifiable, "what it consists of"},
+		"a workload was read":          {config(func(r *Release) { r.Workloads = workload(PhaseComplete) }), overdue, Unverifiable, "runs a program"},
+		"a workload was not read":      {config(func(r *Release) { r.Managed = 1 }), overdue, Unverifiable, "runs a program"},
+		"it has a daemon set":          {kind("apps/DaemonSet"), overdue, Unverifiable, "runs a program"},
+		"it has a job":                 {kind("batch/Job"), overdue, Unverifiable, "runs a program"},
+		"it has a pod":                 {kind("/Pod"), overdue, Unverifiable, "runs a program"},
+		"it has a replica set":         {kind("apps/ReplicaSet"), overdue, Unverifiable, "runs a program"},
+		"it has a progressive rollout": {kind("argoproj.io/Rollout"), overdue, Unverifiable, "runs a program"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := ruled(nil, Contract{ConfigOnly: "routes to other apps"}).Check(context.Background(), tc.release, tc.at)
+			expect(t, got, tc.want, tc.reason)
+			if tc.want == ConfigOnly && !strings.Contains(signal(t, got, "config").Detail, "routes to other apps") {
+				t.Fatalf("signals = %+v", got.Signals)
+			}
+		})
+	}
+	expect(t, ruled(nil, Contract{}).Check(context.Background(), config(nil), judgedAt), Good, "")
+}

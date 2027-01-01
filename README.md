@@ -370,14 +370,18 @@ to check besides the rollout, so `{}` checks the rollout alone:
   "releases": {
     "apps/shop": {"monitor": "{app}-{env}"},
     "apps/photos": {"slug": "photos", "run_proof": "body CONTAINS 'run complete'"},
-    "platform/relay": {}
+    "platform/relay": {},
+    "platform/routes": {"config_only": "routes to other apps"}
   }
 }
 ```
 
 `slug` alone counts error lines as usual. With `run_proof` the release waits for a
 successful run, and error lines count only if `error_filter` says which. A key that
-clusterdeck does not know, or one without a value, makes the release unverifiable. An app in a folder without an environment, like `platform/relay`, is keyed
+clusterdeck does not know, or one without a value, makes the release unverifiable. `config_only` stands alone and says why
+there is no program to watch. If the app does run one that Kubernetes itself knows,
+the release can't be verified. clusterdeck can't tell what an operator runs for it,
+so use it only where you know that there is nothing. An app in a folder without an environment, like `platform/relay`, is keyed
 by that folder.
 
 | Shown as | Meaning | Commit status |
@@ -387,6 +391,7 @@ by that folder.
 | applied · checks failed | Error lines, downtime, or a workload that broke | `failure` |
 | applied · can't be verified | No rules for the app, or no answer from SigNoz. It says nothing about the app | `error` |
 | applied · nothing to check | It has only roles, quotas, admission policies or Argo CD applications, which run nothing | `success` |
+| applied · config only | Its rule says `config_only`, and it stayed synced and healthy for the whole watch. It is no pass: nothing shows that the configuration works, and an automatic rollback never returns to it | `success` |
 | applied · parked | It has Deployments or StatefulSets, all scaled to zero, every CronJob is suspended, and there is no DaemonSet. If some are in a namespace other than the Application's, which is not read, it can't be verified instead | `success` |
 
 A person acts on a verdict, or clusterdeck itself for the apps that are [rolled back

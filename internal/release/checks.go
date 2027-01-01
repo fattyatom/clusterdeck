@@ -24,6 +24,7 @@ const (
 	EventCheckUnverifiable = "check-unverifiable"
 	EventCheckNothing      = "check-nothing"
 	EventCheckParked       = "check-parked"
+	EventCheckConfigOnly   = "check-config-only"
 )
 
 const (
@@ -201,7 +202,7 @@ func (r *Release) judged(res verify.Result, now time.Time) {
 	c.State, c.RolledOutAt, c.SoakEndsAt, c.CheckedAt = res.State, res.RolledOutAt, res.SoakEndsAt, now
 	c.Signals, c.Reasons = res.Signals, res.Reasons
 	event := map[verify.State]string{verify.Good: EventCheckGood, verify.Failed: EventCheckFailed, verify.Unverifiable: EventCheckUnverifiable,
-		verify.NothingToCheck: EventCheckNothing, verify.Parked: EventCheckParked}[res.State]
+		verify.NothingToCheck: EventCheckNothing, verify.Parked: EventCheckParked, verify.ConfigOnly: EventCheckConfigOnly}[res.State]
 	if event != "" {
 		r.addEvent(Event{At: now, State: event, Actor: ActorClusterdeck, Detail: strings.Join(res.Reasons, "; ")})
 	}
@@ -244,6 +245,8 @@ func statusOf(r Release) (state, description string) {
 		return "success", "nothing to check"
 	case verify.Parked:
 		return "success", "parked, so not checked"
+	case verify.ConfigOnly:
+		return "success", "config only, so there is no program to check"
 	case CheckReplaced:
 		return "error", "replaced before its checks finished"
 	}

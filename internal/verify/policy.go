@@ -13,7 +13,7 @@ import (
 
 const DefaultErrorFilter = "severity_text IN ('ERROR', 'FATAL') OR body REGEXP ' (ERR|FTL|PNC) '"
 
-var releaseKeys = []string{"slug", "monitor", "run_proof", "error_filter"}
+var releaseKeys = []string{"slug", "monitor", "run_proof", "error_filter", "config_only"}
 
 var ErrContract = errors.New("policy.json contract cannot be used")
 
@@ -26,6 +26,8 @@ type Contract struct {
 	RunProof    string `json:"run_proof"`
 	Manual      string `json:"manual"`
 	Health      string `json:"health"`
+	// ConfigOnly says why there is no program to watch. Only a release rule can say so.
+	ConfigOnly string `json:"config_only"`
 
 	release bool
 	mistake string
@@ -82,6 +84,7 @@ func (p Policy) For(app string) Contract {
 	c, release := p.Releases[app]
 	if !release {
 		c = p.Apps[app]
+		c.ConfigOnly = ""
 	}
 	c.App, c.release = app, release
 	return c
@@ -93,6 +96,8 @@ func (c Contract) Unverifiable() string {
 		return "manual review by contract: " + c.Manual
 	case c.mistake != "":
 		return "its release rule in policy.json " + c.mistake
+	case c.ConfigOnly != "" && (c.Slug != "" || c.Monitor != "" || c.RunProof != "" || c.ErrorFilter != ""):
+		return "its release rule in policy.json has config_only beside something to check"
 	case c.release && c.Slug == "" && (c.RunProof != "" || c.ErrorFilter != ""):
 		return "its release rule reads logs, so it needs a slug in policy.json"
 	case c.Slug == "" && !c.release:

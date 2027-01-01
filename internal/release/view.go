@@ -54,6 +54,7 @@ var checkMarks = map[verify.State]Mark{
 	verify.Unverifiable:   mark("?", "can't be verified", platform.Warn),
 	verify.NothingToCheck: mark("✓", "nothing to check", platform.Good),
 	verify.Parked:         mark("–", "parked", platform.Muted),
+	verify.ConfigOnly:     mark("–", "config only", platform.Muted),
 }
 
 var eventTexts = map[string]string{
@@ -68,6 +69,7 @@ var eventTexts = map[string]string{
 	EventCheckUnverifiable: checkMarks[verify.Unverifiable].Text,
 	EventCheckNothing:      checkMarks[verify.NothingToCheck].Text,
 	EventCheckParked:       checkMarks[verify.Parked].Text,
+	EventCheckConfigOnly:   checkMarks[verify.ConfigOnly].Text,
 }
 
 // status judges an applied release by its health check, once that has something to say.

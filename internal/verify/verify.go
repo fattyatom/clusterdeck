@@ -37,6 +37,8 @@ const (
 	// NothingToCheck and Parked are no verdict on the version: nothing runs it.
 	NothingToCheck State = "nothing"
 	Parked         State = "parked"
+	// ConfigOnly is no pass either: it was applied, and no program of its own can prove it works.
+	ConfigOnly State = "config-only"
 )
 
 type SignalState string
@@ -108,6 +110,16 @@ type Release struct {
 
 func (r Release) inert() bool {
 	return len(r.Workloads) == 0 && len(r.Kinds) > 0 && !slices.ContainsFunc(r.Kinds, func(kind string) bool { return !inertKinds[kind] })
+}
+
+var programKinds = []string{
+	"/Pod", "apps/DaemonSet", "apps/Deployment", "apps/ReplicaSet", "apps/StatefulSet",
+	"argoproj.io/Rollout", "batch/CronJob", "batch/Job",
+}
+
+func (r Release) runsPrograms() bool {
+	return len(r.Workloads) > 0 || r.Managed > 0 ||
+		slices.ContainsFunc(r.Kinds, func(kind string) bool { return slices.Contains(programKinds, kind) })
 }
 
 // idle says that none of the workloads that were read runs. Argo CD judges a
@@ -329,6 +341,7 @@ func (k *check) soak() State {
 	k.stillRunning(!k.now.Before(recoverBy))
 	if ok {
 		k.signalsFor(contract, giveUpAt)
+		k.configOnly(contract)
 	}
 	if len(k.signals) == 1 && k.settled() && k.r.idle() && !k.r.scaledToZero() {
 		k.add("parked", SignalUnknown, "every workload that was read is scaled to zero or suspended, so the rollout proves nothing")
@@ -343,6 +356,9 @@ func (k *check) soak() State {
 		k.add("parked", SignalOK, "every workload is scaled to zero or suspended, so this version does not run")
 		return Parked
 	case !k.any(SignalUnknown) && !k.any(SignalWaiting):
+		if contract.ConfigOnly != "" {
+			return ConfigOnly
+		}
 		return Good
 	case !k.now.Before(giveUpAt):
 		return Unverifiable
@@ -399,6 +415,18 @@ func (k *check) signalsFor(contract Contract, giveUpAt time.Time) {
 		k.logs(contract, giveUpAt)
 	}
 	k.monitor(contract)
+}
+
+func (k *check) configOnly(contract Contract) {
+	switch {
+	case contract.ConfigOnly == "":
+	case k.r.runsPrograms():
+		k.add("config", SignalUnknown, "policy.json calls it config only, but it runs a program")
+	case len(k.r.Kinds) == 0:
+		k.add("config", SignalUnknown, "policy.json calls it config only, but Argo CD did not say what it consists of")
+	default:
+		k.add("config", SignalOK, "only its sync and health were checked, because it is config only: "+contract.ConfigOnly)
+	}
 }
 
 func (k *check) logs(contract Contract, giveUpAt time.Time) {

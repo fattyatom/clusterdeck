@@ -227,7 +227,7 @@ test("a deploy asked for here shows in the timeline", async ({ page, world }) =>
 
 test("a release shows how its health checks stand, and why", async ({ page, world }) => {
   const { releases } = await world.activity();
-  for (const [state, words] of [["good", "checks passed"], ["failed", "checks failed"], ["unverifiable", "can't be verified"], ["verifying", "checking"], ["nothing", "nothing to check"], ["parked", "parked"]]) {
+  for (const [state, words] of [["good", "checks passed"], ["failed", "checks failed"], ["unverifiable", "can't be verified"], ["verifying", "checking"], ["nothing", "nothing to check"], ["parked", "parked"], ["config-only", "config only"]]) {
     const r = need(releases, (r) => r.state === "applied" && r.check?.state === state && r.check.signals?.length, `an applied release whose check is ${state}`);
     await page.goto(`/#releases/${r.application}`);
     await expect(entry(page, r)).toContainText(`applied · ${words}`);
@@ -244,6 +244,14 @@ test("a parked app's release says that nothing of it runs", async ({ page, world
   await page.goto(`/#releases/${r.application}`);
   await entry(page, r).locator("summary").click();
   await expect(entry(page, r).getByRole("list", { name: "Checks" })).toContainText("every workload is scaled to zero or suspended");
+});
+
+test("a release of configuration alone says so, and does not look like a problem", async ({ page, world }) => {
+  const r = need((await world.activity()).releases, (r) => r.check?.state === "config-only", "a release of configuration alone");
+  await page.goto(`/#releases/${r.application}`);
+  await expect(entry(page, r)).toContainText("applied · config only");
+  await expect(entry(page, r)).not.toContainText("can't be verified");
+  await expect(region(page)).toContainText('"Config only" means that it runs no program of its own');
 });
 
 test("a release that failed its checks is rolled back without anyone asking", async ({ page, world }) => {
