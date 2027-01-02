@@ -26,6 +26,8 @@ type Report struct {
 type AppReport struct {
 	App
 	FailedRun *Run `json:"failedRun,omitempty"`
+	// DeployedRun is the newest run that ended with the app as git has it, as far as doco-cd remembers.
+	DeployedRun *Run `json:"-"`
 }
 
 // Report reads apps and runs. Runs holds the newest run and the failed ones,
@@ -49,7 +51,7 @@ func (c *Client) Report(ctx context.Context) (*Report, error) {
 	if appsErr == nil {
 		out.Apps = make([]AppReport, 0, len(apps))
 		for _, a := range apps {
-			out.Apps = append(out.Apps, AppReport{App: a, FailedRun: failedRun(a.Stack, runs)})
+			out.Apps = append(out.Apps, AppReport{App: a, FailedRun: failedRun(a.Stack, runs), DeployedRun: deployedRun(a.Stack, runs)})
 		}
 	}
 	if runsErr == nil {
@@ -74,6 +76,13 @@ func failedRun(stack string, runs []Run) *Run {
 		if r.Status == "succeeded" && slices.Contains(r.Stacks, stack) {
 			return nil
 		}
+	}
+	return nil
+}
+
+func deployedRun(stack string, runs []Run) *Run {
+	if i := slices.IndexFunc(runs, func(r Run) bool { return r.Deployed(stack) }); i >= 0 {
+		return &runs[i]
 	}
 	return nil
 }

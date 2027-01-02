@@ -272,6 +272,12 @@ func TestSettingsReachTheServer(t *testing.T) {
 	if want := "PATCH /apis/apps/v1/namespaces/shop-testing/deployments/web"; len(restarts) != 1 || restarts[0] != want {
 		t.Errorf("Deployment changes = %v, want only %q", restarts, want)
 	}
+	const watched = "docker apps could not be read for their checks"
+	for end := time.Now().Add(5 * time.Second); !strings.Contains(p.logs.String(), watched); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the Docker apps are not watched")
+		}
+	}
 }
 
 func TestHalfConfiguredFeaturesStayOffAndSaySo(t *testing.T) {

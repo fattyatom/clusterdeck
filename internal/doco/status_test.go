@@ -64,3 +64,18 @@ func TestRunStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestAServiceSaysItsOwnCondition(t *testing.T) {
+	for want, s := range map[string]Service{
+		Healthy:     {Role: RoleService, State: "running", Health: "healthy"},
+		Progressing: {Role: RoleService, State: "running", Health: "starting"},
+		Degraded:    {Role: RoleService, State: "running", Health: "unhealthy"},
+	} {
+		if got := s.Condition(); got != want {
+			t.Errorf("%+v is %s, want %s", s, got, want)
+		}
+	}
+	if got := (Service{Role: RoleJob, State: "exited", ExitCode: 1}).Condition(); got != Healthy {
+		t.Errorf("a failed scheduled job makes its app %s", got)
+	}
+}

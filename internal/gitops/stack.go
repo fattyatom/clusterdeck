@@ -195,6 +195,26 @@ func (g *GitHub) StackNames(ctx context.Context, from Stacks) ([]string, error) 
 	return out, nil
 }
 
+// StackFolders returns the folder of every stack in the deployment file that
+// comes from this repository.
+func (g *GitHub) StackFolders(ctx context.Context, from Stacks) (map[string]string, error) {
+	repo, err := from.repo()
+	if err != nil {
+		return nil, err
+	}
+	list, err := g.stacksAt(ctx, repo, from.Config, from.Branch)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, s := range list {
+		if s.RepositoryURL == "" {
+			out[s.Name] = s.dir()
+		}
+	}
+	return out, nil
+}
+
 func (g *GitHub) commitsOf(ctx context.Context, repo, ref, dir string, count int) ([]commit, error) {
 	var list []commit
 	q := url.Values{"sha": {ref}, "path": {dir}, "per_page": {fmt.Sprint(count)}}

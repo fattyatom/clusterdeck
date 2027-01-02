@@ -127,8 +127,8 @@ func (s *Server) handleApps(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// offerRollbacks says of each Docker app whether it can be rolled back, by the
-// user asking and by itself. It returns a notice when git did not tell.
+// offerRollbacks says of each Docker app how its checks stand, and whether it can
+// be rolled back, by the user asking and by itself. It returns a notice when git did not tell.
 func (s *Server) offerRollbacks(r *http.Request, apps []kube.App) string {
 	var auto map[string]*kube.StackNote
 	if s.opts.AutoStacks != nil {
@@ -153,6 +153,9 @@ func (s *Server) offerRollbacks(r *http.Request, apps []kube.App) string {
 	for _, a := range apps {
 		if a.Stack != nil {
 			a.Stack.Auto = auto[a.Namespace]
+			if s.opts.StackChecks != nil {
+				a.Stack.Check = s.opts.StackChecks(a.Namespace, a.Stack.Revision)
+			}
 			a.Stack.CanRollBack = on && slices.Contains(names, a.Namespace)
 		}
 	}

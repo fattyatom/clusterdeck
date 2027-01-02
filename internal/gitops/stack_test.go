@@ -255,8 +255,15 @@ func TestStackNamesLeavesOutWhatCannotBeRolledBack(t *testing.T) {
 	if err != nil || !slices.Equal(names, []string{"testing-shop", "testing-blog", "testing-here"}) {
 		t.Fatalf("%v, %v", names, err)
 	}
+	folders, err := g.StackFolders(context.Background(), shopStacks())
+	if err != nil || len(folders) != 3 || folders["testing-far"] != "" || folders["testing-shop"] != "apps/shop" {
+		t.Errorf("folders = %v, %v, want those of this repository", folders, err)
+	}
 	from := shopStacks()
 	from.Config = "none.yml"
+	if _, err := g.StackFolders(context.Background(), from); !errors.Is(err, ErrInvalid) {
+		t.Errorf("folders of no such file: %v", err)
+	}
 	if _, err := g.StackNames(context.Background(), from); !errors.Is(err, ErrInvalid) {
 		t.Errorf("no such file: %v", err)
 	}

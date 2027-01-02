@@ -217,6 +217,9 @@ func TestRollout(t *testing.T) {
 
 		{name: "docker needs no Argo CD", edit: func(r *Release) { r.App, r.Compose, r.Argo = dockerApp, true, nil }, now: early, want: Verifying},
 		{name: "docker without containers at the deadline", edit: func(r *Release) { r.App, r.Compose, r.Argo, r.Workloads = dockerApp, true, nil, nil }, now: late, want: Unverifiable, reason: "no containers"},
+		{name: "docker trouble is timed by who reports it", edit: func(r *Release) {
+			r.App, r.Compose, r.Argo, r.Workloads = dockerApp, true, nil, workload(PhaseProgressing)
+		}, now: late, want: RollingOut},
 		{name: "a k3s app may have only CronJobs", edit: func(r *Release) { r.Workloads = nil }, now: early, want: Verifying},
 		{name: "unknown environment", edit: func(r *Release) { r.Env = "staging' OR 'a'='a" }, now: early, want: Unverifiable, reason: "environment"},
 	} {

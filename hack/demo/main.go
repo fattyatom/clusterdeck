@@ -365,7 +365,7 @@ func main() {
 		h := server.New(demoLogs{cluster}, wave{cluster}, server.Options{
 			ClusterName: "demo-cluster", AuthHeader: "X-Forwarded-Email", ActionsEnabled: actions, ViewOnlyUsers: viewOnly, ActionNamespaces: cluster.ActionNamespaces,
 			Static: web.FS(), Logger: slog.New(slog.NewTextHandler(os.Stderr, nil)), Releases: recorder, Docker: docker, Stacks: stacks,
-			AutoRollbackApps: append([]string{"docker/testing-status", "docker/testing-wiki"}, recorder.Auto...), AutoStacks: demoNotes(now),
+			AutoRollbackApps: append([]string{"docker/testing-status", "docker/testing-wiki"}, recorder.Auto...), AutoStacks: demoNotes(now), StackChecks: demoStackChecks,
 		})
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			r.Header.Set("X-Forwarded-Email", demoUser)

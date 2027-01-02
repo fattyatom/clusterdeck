@@ -6,6 +6,8 @@ import (
 
 	"github.com/fattyatom/clusterdeck/internal/doco"
 	"github.com/fattyatom/clusterdeck/internal/doco/fake"
+	"github.com/fattyatom/clusterdeck/internal/kube"
+	"github.com/fattyatom/clusterdeck/internal/platform"
 	"github.com/fattyatom/clusterdeck/internal/stack"
 )
 
@@ -77,4 +79,16 @@ func demoDocker(now time.Time) *doco.Client {
 		fake.Job{Name: "export", Stack: "testing-wiki", Schedule: "often", ScheduleError: "bad schedule", Enabled: true},
 	)
 	return &doco.Client{URL: s.URL, Key: key}
+}
+
+// demoStackChecks has one result of each kind that matters to a reader. The others were not watched.
+func demoStackChecks(stack, _ string) *kube.StackCheck {
+	return map[string]*kube.StackCheck{
+		"testing-status": {Status: platform.Status{Text: "checks passed", Tone: platform.Good}, Icon: "✓", Signals: []kube.StackSignal{
+			{Name: "rollout", State: "ok", Detail: "rolled out and healthy"}, {Name: "errors", State: "ok", Detail: "0 error log lines from status since the rollout"}}},
+		"testing-wiki": {Status: platform.Status{Text: "checking", Tone: platform.Info}, Icon: "●", Text: "waiting: wiki is progressing", Signals: []kube.StackSignal{
+			{Name: "rollout", State: "waiting", Detail: "wiki is progressing"}}},
+		"production-wiki": {Status: platform.Status{Text: "checks failed", Tone: platform.Bad}, Icon: "✕", Text: "7 error log lines from wiki since the rollout", Signals: []kube.StackSignal{
+			{Name: "rollout", State: "ok", Detail: "rolled out and healthy"}, {Name: "errors", State: "bad", Detail: "7 error log lines from wiki since the rollout"}}},
+	}[stack]
 }

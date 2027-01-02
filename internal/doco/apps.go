@@ -205,6 +205,9 @@ func appHealth(services []Service) string {
 	return health
 }
 
+// Condition is Healthy, Progressing or Degraded.
+func (s Service) Condition() string { return serviceHealth(s) }
+
 func serviceHealth(s Service) string {
 	if s.Role == RoleJob {
 		return Healthy

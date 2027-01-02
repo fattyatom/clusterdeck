@@ -66,9 +66,11 @@ type Options struct {
 	// AutoStacks names the stacks that are rolled back without a person, with
 	// what was last done about each.
 	AutoStacks func() map[string]*stack.Note
-	Static     fs.FS
-	Logger     *slog.Logger
-	Now        func() time.Time
+	// StackChecks returns how the health check of the version a stack runs stands, or nil.
+	StackChecks func(stack, revision string) *kube.StackCheck
+	Static      fs.FS
+	Logger      *slog.Logger
+	Now         func() time.Time
 }
 
 type Server struct {

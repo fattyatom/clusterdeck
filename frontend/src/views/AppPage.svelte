@@ -3,6 +3,7 @@
   import { appsHref, containerHref, fmtAgo, releasesHref, rolloutsHref, shortRev } from "../lib/format.js";
   import { argoNamespace, envLabel, plural, restartReport, restartTargets } from "../lib/catalog.js";
   import { confirmAction } from "../lib/notify.svelte.js";
+  import { signalIcon } from "../lib/releases.js";
   import Badge from "../components/Badge.svelte";
   import ContainerTable from "../components/ContainerTable.svelte";
   import DataTable from "../components/DataTable.svelte";
@@ -157,12 +158,22 @@
   {#if stacks.length}
     <DataTable head={["Stack", "Health", "Commit", "Deployed", ""]}>
       {#each stacks as a (a.namespace)}
-        {@const { status, revision, deployedAt, failed, auto, canRollBack } = a.stack}
+        {@const { status, revision, deployedAt, failed, check, auto, canRollBack } = a.stack}
         <tr aria-label={a.namespace}>
           <td class="mono">{a.namespace}</td>
           <td>
             <Badge {status} />
             {#if failed}<div class="small err">Last deployment failed {fmtAgo(failed.at)}: {failed.text}</div>{/if}
+            {#if check}
+              <details class="small">
+                <summary><span class="release-state {check.status.tone}"><span aria-hidden="true">{check.icon}</span> {check.status.text}</span>{#if check.text}<span class="muted">: {check.text}</span>{/if}</summary>
+                {#if check.signals.length}
+                  <ul class="checks" aria-label="Checks">
+                    {#each check.signals as c}<li><span aria-hidden="true">{signalIcon(c)}</span> {c.name}: {c.detail}</li>{/each}
+                  </ul>
+                {/if}
+              </details>
+            {/if}
             {#if auto}<div class="small muted">{auto.at ? `${fmtAgo(auto.at)}: ` : ""}{auto.text}</div>{/if}
           </td>
           <td class="mono">{shortRev(revision)}</td>

@@ -104,7 +104,8 @@ type Release struct {
 	Kinds []string
 	// Managed counts the workloads it has anywhere. More than Workloads means that some were not read.
 	Managed int
-	// Compose says no Argo CD deploys the app, so none is waited for.
+	// Compose says no Argo CD deploys the app, so none is waited for. The caller
+	// then decides how long trouble may last, and reports a workload as failed after that.
 	Compose bool
 }
 
@@ -246,7 +247,7 @@ func (k *check) rollout() State {
 		return Verifying
 	case k.r.StartedAt.IsZero():
 		state, detail = SignalUnknown, "the rollout's start time is unknown"
-	case overdue && state == SignalWaiting:
+	case overdue && state == SignalWaiting && !k.r.Compose:
 		state, detail = SignalBad, fmt.Sprintf("not rolled out after %s: %s", deadline, detail)
 	}
 	k.add("rollout", state, detail)
@@ -360,6 +361,8 @@ func (k *check) soak() State {
 			return ConfigOnly
 		}
 		return Good
+	case k.r.Compose && slices.ContainsFunc(k.signals, func(s Signal) bool { return s.Name == "rollout" && s.State == SignalWaiting }):
+		return Verifying
 	case !k.now.Before(giveUpAt):
 		return Unverifiable
 	}
@@ -390,7 +393,7 @@ func (k *check) stillRunning(overdue bool) {
 		return
 	}
 	state, detail := k.running()
-	if state == SignalWaiting && overdue {
+	if state == SignalWaiting && overdue && !k.r.Compose {
 		state = SignalBad
 	}
 	if a := k.r.Argo; state == SignalOK && a != nil && a.Sync != "Synced" {
