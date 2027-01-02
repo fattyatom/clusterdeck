@@ -28,7 +28,9 @@ const (
 	// and doco-cd's own retries come first.
 	stackBroken = 10 * time.Minute
 	// stackRecovered ends a failure. An app that crashes in a loop looks healthy between two crashes.
-	stackRecovered   = 2 * time.Minute
+	stackRecovered = 2 * time.Minute
+	// stackGap is the most that one look may add to either: nobody saw what happened in between.
+	stackGap         = 2 * time.Minute
 	stackCheckBudget = 20 * time.Second
 
 	stackChecksKey = "docker-checks.json"
@@ -44,14 +46,22 @@ type Folders interface {
 
 // StackCheck is the health check of the version a Docker app runs.
 type StackCheck struct {
-	Stack        string    `json:"stack"`
-	App          string    `json:"app"`
-	Revision     string    `json:"revision"`
-	Check        Check     `json:"check"`
-	FailingSince time.Time `json:"failingSince,omitzero"`
-	WellSince    time.Time `json:"wellSince,omitzero"`
+	Stack    string `json:"stack"`
+	App      string `json:"app"`
+	Revision string `json:"revision"`
+	Check    Check  `json:"check"`
+	// Trouble is how long the app was seen in trouble, with the short recoveries in it, and
+	// Well how long it has been healthy since. Troubled says that it is not over.
+	Troubled bool          `json:"troubled,omitempty"`
+	Trouble  time.Duration `json:"trouble,omitempty"`
+	Well     time.Duration `json:"well,omitempty"`
+	// Fine and SeenAt are of the last look.
+	Fine   bool      `json:"fine,omitempty"`
+	SeenAt time.Time `json:"seenAt,omitzero"`
 	// Deployed says that doco-cd finished deploying this version. What fails after that is another.
 	Deployed bool `json:"deployed,omitempty"`
+	// Broken is why doco-cd's run for this version failed.
+	Broken *string `json:"broken,omitempty"`
 	// Last is the failure of the same version, shown until it has a new verdict.
 	Last *Check `json:"last,omitempty"`
 	// Told says that the log has the failure of this version already.
@@ -184,65 +194,79 @@ func (c *StackChecks) follow(apps map[string]*doco.AppReport, now time.Time) {
 // look keeps track of how long the app has been in trouble. An app that is not there is not judged.
 func (s *StackCheck) look(a *doco.AppReport, now time.Time) {
 	if a == nil {
-		s.WellSince = time.Time{}
+		s.Fine, s.Well = false, 0
 		return
 	}
-	if a.DeployedRun != nil && s.covers(a.DeployedRun) {
+	var since time.Duration
+	if !s.SeenAt.IsZero() {
+		since = min(now.Sub(s.SeenAt), stackGap)
+	}
+	s.SeenAt = now
+	if a.DeployedRun != nil && !endOf(a.DeployedRun).Before(s.Check.RolloutAt) {
 		s.Deployed = true
 	}
-	if a.Health != doco.Healthy || s.undeployed(a) {
-		s.WellSince = time.Time{}
-		if s.FailingSince.IsZero() {
-			s.FailingSince = now
-		}
+	if s.deploys(a.FailedRun) {
+		s.Broken = &a.FailedRun.Reason
+	}
+	if s.Troubled {
+		s.Trouble += since
+	}
+	if !s.healthy(a) {
+		s.Troubled, s.Fine, s.Well = true, false, 0
 		return
 	}
-	if s.WellSince.IsZero() {
-		s.WellSince = now
+	if s.Fine {
+		s.Well += since
 	}
-	if now.Sub(s.WellSince) >= stackRecovered {
-		s.FailingSince = time.Time{}
+	if s.Fine = true; s.Well >= stackRecovered {
+		s.Troubled, s.Trouble = false, 0
 	}
 }
 
-// covers says that a run ended after this version was put on a container.
-func (s *StackCheck) covers(r *doco.Run) bool {
-	ended := r.CreatedAt
+func (s *StackCheck) healthy(a *doco.AppReport) bool {
+	return a.Health == doco.Healthy && !s.undeployed()
+}
+
+func endOf(r *doco.Run) time.Time {
 	if r.FinishedAt != nil {
-		ended = *r.FinishedAt
+		return *r.FinishedAt
 	}
-	return !ended.Before(s.Check.RolloutAt)
+	return r.CreatedAt
+}
+
+// deploys says that a run put this version on a container. One that began later
+// may be for the next version, which doco-cd does not tell.
+func (s *StackCheck) deploys(r *doco.Run) bool {
+	return r != nil && !r.CreatedAt.After(s.Check.RolloutAt) && !endOf(r).Before(s.Check.RolloutAt)
 }
 
 // undeployed says that doco-cd failed to get the whole app to this version, although
 // some of its containers may have it.
-func (s *StackCheck) undeployed(a *doco.AppReport) bool {
-	return !s.Deployed && a.FailedRun != nil && s.covers(a.FailedRun)
+func (s *StackCheck) undeployed() bool {
+	return !s.Deployed && s.Broken != nil
 }
 
-func (s *StackCheck) workloads(a *doco.AppReport, now time.Time) []verify.Workload {
+func (s *StackCheck) workloads(a *doco.AppReport) []verify.Workload {
 	if a == nil {
 		return nil
 	}
 	bad := verify.PhaseProgressing
-	if !s.FailingSince.IsZero() && now.Sub(s.FailingSince) >= stackBroken {
+	if s.Trouble >= stackBroken {
 		bad = verify.PhaseFailed
 	}
 	var out []verify.Workload
-	failing := false
 	for _, svc := range a.Services {
 		w := verify.Workload{Name: svc.Name, Phase: verify.PhaseComplete}
 		if svc.Condition() != doco.Healthy {
-			w.Phase, w.Problems, failing = bad, []string{svc.Status.Text}, true
+			w.Phase, w.Problems = bad, []string{svc.Status.Text}
 		}
 		out = append(out, w)
 	}
-	if s.undeployed(a) {
-		failing = true
-		out = append(out, verify.Workload{Name: "the last deployment", Phase: bad, Problems: []string{a.FailedRun.Reason}})
+	if s.undeployed() {
+		out = append(out, verify.Workload{Name: "the last deployment", Phase: bad, Problems: []string{*s.Broken}})
 	}
-	if !failing && !s.FailingSince.IsZero() {
-		out = append(out, verify.Workload{Name: "the app", Phase: bad, Problems: []string{"it keeps failing again"}})
+	if s.Troubled && s.healthy(a) {
+		out = append(out, verify.Workload{Name: "the app", Phase: verify.PhaseProgressing})
 	}
 	return out
 }
@@ -258,7 +282,7 @@ func (c *StackChecks) judge(ctx context.Context, s *StackCheck, a *doco.AppRepor
 	res := c.Checker.Check(ctx, verify.Release{
 		App: policyKey(s.App, folder), Env: c.Env, Revision: s.Revision, Compose: true,
 		StartedAt: k.RolloutAt, RolledOutAt: k.RolledOutAt, Deadline: k.BeganAt.Sub(k.RolloutAt) + verify.DefaultDeadline,
-		Workloads: s.workloads(a, now),
+		Workloads: s.workloads(a),
 	}, now)
 	if res.Err != nil {
 		c.Logger.Warn("docker app check got no answer", "stack", s.Stack, "error", res.Err.Error())
@@ -335,11 +359,20 @@ func (c *StackChecks) save(ctx context.Context) {
 	saved, err := c.Store.Save(ctx, c.Namespace, c.Env, string(raw), c.saved)
 	if err != nil {
 		c.Logger.Warn("docker app checks not saved", "error", err.Error())
-		// Another copy may have written in between, as during a rollout.
-		if saved, err := c.Store.Load(ctx, c.Namespace, c.Env); err == nil {
-			c.saved = saved
-		}
+		c.adopt(ctx)
 		return
+	}
+	c.saved = saved
+}
+
+// adopt goes on from what another copy wrote in between, as during a rollout.
+func (c *StackChecks) adopt(ctx context.Context) {
+	saved, err := c.Store.Load(ctx, c.Namespace, c.Env)
+	if err != nil {
+		return
+	}
+	if saved != nil && (c.saved == nil || *saved != *c.saved) {
+		c.checks = parseStackChecks(saved)
 	}
 	c.saved = saved
 }

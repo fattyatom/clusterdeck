@@ -383,6 +383,89 @@ func TestAFailedDeploymentOfTheNextVersionIsNotBlamedOnThisOne(t *testing.T) {
 	if h.says(t, "checks passed"); h.told() != 0 {
 		t.Errorf("told: %s", h.log.String())
 	}
+
+	h = newHost(t)
+	h.apps[0].DeployedRun, h.apps[0].FailedRun = nil, &doco.Run{CreatedAt: ended, FinishedAt: &ended}
+	h.pass(90 * time.Minute)
+	if h.says(t, "can't be verified: doco-cd has not said"); h.told() != 0 {
+		t.Errorf("told: %s", h.log.String())
+	}
+}
+
+func TestAFailedDeploymentIsRememberedWhenItsRetryFailsToo(t *testing.T) {
+	h := newHost(t)
+	first, retry := now.Add(20*time.Second), now.Add(5*time.Minute)
+	h.apps[0].DeployedRun = nil
+	h.apps[0].FailedRun = &doco.Run{CreatedAt: now.Add(-time.Minute), FinishedAt: &first, Reason: "no image"}
+	h.pass(5 * time.Minute)
+	h.apps[0].FailedRun = &doco.Run{CreatedAt: retry, FinishedAt: &retry, Reason: "no image"}
+	h.pass(6 * time.Minute)
+	h.says(t, "checks failed: the last deployment failed: no image")
+}
+
+func TestTroubleNobodyWatchedDoesNotFailAnApp(t *testing.T) {
+	for name, gap := range map[string]func(*host){
+		"clusterdeck was away": func(h *host) { h.clock = h.clock.Add(30 * time.Minute); h.again() },
+		"doco-cd was silent": func(h *host) {
+			h.down = errors.New("down")
+			h.pass(12 * time.Minute)
+			h.down = nil
+		},
+	} {
+		for _, after := range []string{doco.Healthy, doco.Progressing} {
+			h := newHost(t)
+			h.pass(time.Minute)
+			h.becomes(doco.Progressing)
+			h.pass(time.Minute)
+			gap(h)
+			h.becomes(after)
+			h.pass(time.Minute)
+			if h.says(t, "checking"); h.told() != 0 {
+				t.Errorf("%s: told: %s", name, h.log.String())
+			}
+			h.becomes(doco.Healthy)
+			h.pass(20 * time.Minute)
+			h.says(t, "checks passed")
+		}
+	}
+}
+
+func TestAnAppThatRecoversJustInTimePasses(t *testing.T) {
+	h := newHost(t)
+	h.pass(3 * time.Minute)
+	h.becomes(doco.Degraded)
+	h.pass(9 * time.Minute)
+	h.becomes(doco.Healthy)
+	h.pass(2 * time.Minute)
+	h.says(t, "checking")
+	h.pass(15 * time.Minute)
+	if h.says(t, "checks passed"); h.told() != 0 {
+		t.Errorf("told: %s", h.log.String())
+	}
+}
+
+func TestACopyGoesOnFromWhatAnotherWrote(t *testing.T) {
+	h := newHost(t)
+	h.pass(2 * time.Minute)
+	store := StackConfigMap{Core: h.kube}
+	saved, err := store.Load(ctx, "deck-testing", EnvTesting)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed := strings.Replace(saved.Raw, `"state":"verifying"`, `"state":"failed"`, 1)
+	if failed == saved.Raw {
+		t.Fatalf("no open check in %s", saved.Raw)
+	}
+	if _, err := store.Save(ctx, "deck-testing", EnvTesting, failed, saved); err != nil {
+		t.Fatal(err)
+	}
+	conflicts := 1
+	h.kube.PrependReactor("update", "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) {
+		conflicts--
+		return conflicts == 0, nil, errors.New("conflict")
+	})
+	h.pass(5 * time.Minute)
+	h.says(t, "checks failed")
 }
 
 func TestADeploymentDocoCDDoesNotSpeakForIsNotAPass(t *testing.T) {
@@ -408,8 +491,8 @@ func TestADeploymentDocoCDDoesNotSpeakForIsNotAPass(t *testing.T) {
 	h.apps[0].DeployedRun, h.apps[0].FailedRun = nil, &doco.Run{CreatedAt: now, FinishedAt: &failed}
 	h.pass(5 * time.Minute)
 	h.apps[0].FailedRun = nil
-	h.pass(85 * time.Minute)
-	h.says(t, "can't be verified: doco-cd has not said")
+	h.pass(10 * time.Minute)
+	h.says(t, "checks failed: the last deployment failed")
 }
 
 func TestTroubleLateInACheckMayLastAsLongAsEarlyTrouble(t *testing.T) {
@@ -485,4 +568,38 @@ func TestACopyDoesNotOverwriteWhatItHasNotRead(t *testing.T) {
 	if got, err := store.Save(ctx, "deck-testing", EnvTesting, "[]", &SavedChecks{Version: "7"}); err != nil || got.Version != "7" {
 		t.Errorf("%+v, %v", got, err)
 	}
+}
+
+func TestARetryThatSucceedsEndsTheTrouble(t *testing.T) {
+	h := newHost(t)
+	first, retry := now.Add(20*time.Second), now.Add(5*time.Minute)
+	h.apps[0].DeployedRun = nil
+	h.apps[0].FailedRun = &doco.Run{CreatedAt: now, FinishedAt: &first}
+	h.pass(5 * time.Minute)
+	h.apps[0].DeployedRun, h.apps[0].FailedRun = &doco.Run{CreatedAt: retry, FinishedAt: &retry}, nil
+	h.pass(20 * time.Minute)
+	h.says(t, "checks passed")
+}
+
+func TestACheckGoesOnWhileItCannotBeSaved(t *testing.T) {
+	h := newHost(t)
+	h.pass(time.Minute)
+	h.kube.PrependReactor("update", "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("down")
+	})
+	h.pass(18 * time.Minute)
+	h.says(t, "checks passed")
+}
+
+func TestSilenceIsNoRecovery(t *testing.T) {
+	h := newHost(t)
+	h.becomes(doco.Degraded)
+	h.pass(time.Minute)
+	h.becomes(doco.Healthy)
+	h.pass(time.Minute)
+	h.down = errors.New("down")
+	h.pass(3 * time.Minute)
+	h.down = nil
+	h.pass(time.Minute)
+	h.says(t, "checking: waiting: the app is progressing")
 }

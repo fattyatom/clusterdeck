@@ -570,9 +570,11 @@ folder above the `testing` or `production` one that is its `working_dir`, or by 
 - **It only reports.** No rollback starts because of it, and it sets no commit status. A failure is also logged once
   at level `ERROR`, as "a Docker app failed its checks after a deployment", so that an alert can find it.
   If you check clusterdeck itself by its error lines and let it roll back, leave this line out of its rule.
-- It fails on error lines, downtime, or when the app was unhealthy, or its deployment failed, for 10 minutes. Shorter trouble is left to restarts and doco-cd's own retries.
+- It fails on error lines, downtime, or when the app was unhealthy, or its deployment failed, for 10 minutes. Shorter trouble is left to restarts and doco-cd's own retries. An app
+  has recovered after 2 healthy minutes, and time in which nobody could look hardly counts.
 - It passes only when doco-cd also said that it finished the deployment, so its key needs `runs:read`. Without that, or when
-  doco-cd restarted and has not deployed since, the result is "can't be verified".
+  doco-cd restarted and has not deployed since, the result is "can't be verified". A run covers every app of the
+  deployment file, so while another app in it fails, that is also what this one gets.
 - A version is the commit doco-cd put on the newest container. A change that needs no new container is not watched, nor is one
   deployed more than an hour before clusterdeck first saw it.
 - Only the version that runs has a result. It is kept in the ConfigMap `release-<env>-docker-checks` in `RELEASES_NAMESPACE`, and
