@@ -603,3 +603,33 @@ func TestSilenceIsNoRecovery(t *testing.T) {
 	h.pass(time.Minute)
 	h.says(t, "checking: waiting: the app is progressing")
 }
+
+func TestABrokenAppFailsAlsoWhenDocoCDWasSilentForAWhile(t *testing.T) {
+	for at, silence := range map[time.Duration]time.Duration{
+		2 * time.Minute:  9 * time.Minute,
+		10 * time.Minute: time.Minute,
+		time.Minute:      40 * time.Minute,
+	} {
+		h := newHost(t)
+		h.becomes(doco.Degraded)
+		h.pass(at)
+		h.down = errors.New("down")
+		h.pass(silence)
+		h.says(t, "checking")
+		h.down = nil
+		h.pass(12 * time.Minute)
+		if h.says(t, "checks failed: web failed: unhealthy"); h.told() != 1 {
+			t.Errorf("silent after %s: told %d times", at, h.told())
+		}
+	}
+}
+
+func TestADeploymentMayFinishLongAfterItsContainersAreHealthy(t *testing.T) {
+	h := newHost(t)
+	h.apps[0].DeployedRun = nil
+	h.pass(50 * time.Minute)
+	h.says(t, "checking: waiting: doco-cd has not said")
+	h.apps[0].DeployedRun = &doco.Run{CreatedAt: now, FinishedAt: &h.clock}
+	h.pass(time.Minute)
+	h.says(t, "checks passed")
+}

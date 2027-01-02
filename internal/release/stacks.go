@@ -281,7 +281,7 @@ func (c *StackChecks) judge(ctx context.Context, s *StackCheck, a *doco.AppRepor
 	k := &s.Check
 	res := c.Checker.Check(ctx, verify.Release{
 		App: policyKey(s.App, folder), Env: c.Env, Revision: s.Revision, Compose: true,
-		StartedAt: k.RolloutAt, RolledOutAt: k.RolledOutAt, Deadline: k.BeganAt.Sub(k.RolloutAt) + verify.DefaultDeadline,
+		StartedAt: k.RolloutAt, RolledOutAt: k.RolledOutAt, Deadline: k.BeganAt.Sub(k.RolloutAt) + verify.QuietWindow,
 		Workloads: s.workloads(a),
 	}, now)
 	if res.Err != nil {
@@ -304,7 +304,7 @@ func (c *StackChecks) unconfirmed(k *Check, now time.Time) {
 	const why = "doco-cd has not said that it finished the deployment"
 	sig := verify.Signal{Name: "deployment", State: verify.SignalWaiting, Detail: why}
 	k.State = verify.Verifying
-	if !now.Before(k.SoakEndsAt.Add(verify.AnswerGrace)) {
+	if !now.Before(k.BeganAt.Add(verify.QuietWindow)) {
 		k.State, sig.State, k.Reasons = verify.Unverifiable, verify.SignalUnknown, []string{why}
 	}
 	k.Signals = append(k.Signals, sig)
