@@ -213,3 +213,31 @@ func TestOnlyAFinishedDeploymentDeploysAStack(t *testing.T) {
 		}
 	}
 }
+
+func TestReportTellsWhichRunDeployedAnApp(t *testing.T) {
+	const webFailed = "deployment failed: failed to deploy stack web: failed to pull images"
+	for want, runs := range map[string][]fake.Run{
+		"":      {passOver(1, "scheduled_job", "succeeded", "", "web"), passOver(2, "poll", "succeeded", "", "other"), passOver(3, "poll", "running", "", "web")},
+		"run-2": {passOver(1, "poll", "succeeded", "", "web"), passOver(2, "poll", "succeeded", "", "web"), passOver(3, "poll", "failed", webFailed, "web")},
+	} {
+		for i := range runs {
+			if runs[i].Status != "running" {
+				ended := runs[i].CreatedAt.Add(time.Second)
+				runs[i].FinishedAt = &ended
+			}
+		}
+		rep := reportOf(t, allPermissions, func(s *fake.Server) {
+			s.SetProject("web", managed("web"))
+			for _, r := range runs {
+				s.AddRun(r)
+			}
+		})
+		got := ""
+		if r := rep.Apps[0].DeployedRun; r != nil {
+			got = r.ID
+		}
+		if got != want {
+			t.Errorf("deployed by %q, want %q", got, want)
+		}
+	}
+}

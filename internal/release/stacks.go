@@ -50,6 +50,10 @@ type StackCheck struct {
 	Check        Check     `json:"check"`
 	FailingSince time.Time `json:"failingSince,omitzero"`
 	WellSince    time.Time `json:"wellSince,omitzero"`
+	// Deployed says that doco-cd finished deploying this version. What fails after that is another.
+	Deployed bool `json:"deployed,omitempty"`
+	// Last is the failure of the same version, shown until it has a new verdict.
+	Last *Check `json:"last,omitempty"`
 	// Told says that the log has the failure of this version already.
 	Told bool `json:"told,omitempty"`
 }
@@ -166,46 +170,54 @@ func (c *StackChecks) follow(apps map[string]*doco.AppReport, now time.Time) {
 			}
 			continue
 		}
-		c.checks[name] = &StackCheck{
-			Stack: name, App: a.App.App, Revision: a.Revision, Told: same && old.Told,
-			Check: Check{BeganAt: now, RolloutAt: *a.DeployedAt},
+		s := &StackCheck{Stack: name, App: a.App.App, Revision: a.Revision, Check: Check{BeganAt: now, RolloutAt: *a.DeployedAt}}
+		if same {
+			s.Told = old.Told
+			if old.Check.State == verify.Failed {
+				s.Last = &old.Check
+			}
 		}
+		c.checks[name] = s
 	}
 }
 
-// look keeps track of how long the app has been failing. An app that is not there is not judged.
+// look keeps track of how long the app has been in trouble. An app that is not there is not judged.
 func (s *StackCheck) look(a *doco.AppReport, now time.Time) {
-	switch {
-	case a == nil:
+	if a == nil {
 		s.WellSince = time.Time{}
-	case a.Health == doco.Degraded || undeployed(a):
+		return
+	}
+	if a.DeployedRun != nil && s.covers(a.DeployedRun) {
+		s.Deployed = true
+	}
+	if a.Health != doco.Healthy || s.undeployed(a) {
 		s.WellSince = time.Time{}
 		if s.FailingSince.IsZero() {
 			s.FailingSince = now
 		}
-	case a.Health != doco.Healthy:
-		s.WellSince = time.Time{}
-	default:
-		if s.WellSince.IsZero() {
-			s.WellSince = now
-		}
-		if now.Sub(s.WellSince) >= stackRecovered {
-			s.FailingSince = time.Time{}
-		}
+		return
+	}
+	if s.WellSince.IsZero() {
+		s.WellSince = now
+	}
+	if now.Sub(s.WellSince) >= stackRecovered {
+		s.FailingSince = time.Time{}
 	}
 }
 
-// undeployed says that doco-cd did not get the whole app to what git has, although
-// some of its containers may be new.
-func undeployed(a *doco.AppReport) bool {
-	if a.FailedRun == nil || a.DeployedAt == nil {
-		return false
+// covers says that a run ended after this version was put on a container.
+func (s *StackCheck) covers(r *doco.Run) bool {
+	ended := r.CreatedAt
+	if r.FinishedAt != nil {
+		ended = *r.FinishedAt
 	}
-	ended := a.FailedRun.CreatedAt
-	if a.FailedRun.FinishedAt != nil {
-		ended = *a.FailedRun.FinishedAt
-	}
-	return !ended.Before(*a.DeployedAt)
+	return !ended.Before(s.Check.RolloutAt)
+}
+
+// undeployed says that doco-cd failed to get the whole app to this version, although
+// some of its containers may have it.
+func (s *StackCheck) undeployed(a *doco.AppReport) bool {
+	return !s.Deployed && a.FailedRun != nil && s.covers(a.FailedRun)
 }
 
 func (s *StackCheck) workloads(a *doco.AppReport, now time.Time) []verify.Workload {
@@ -220,15 +232,12 @@ func (s *StackCheck) workloads(a *doco.AppReport, now time.Time) []verify.Worklo
 	failing := false
 	for _, svc := range a.Services {
 		w := verify.Workload{Name: svc.Name, Phase: verify.PhaseComplete}
-		switch svc.Condition() {
-		case doco.Degraded:
+		if svc.Condition() != doco.Healthy {
 			w.Phase, w.Problems, failing = bad, []string{svc.Status.Text}, true
-		case doco.Progressing:
-			w.Phase = verify.PhaseProgressing
 		}
 		out = append(out, w)
 	}
-	if undeployed(a) {
+	if s.undeployed(a) {
 		failing = true
 		out = append(out, verify.Workload{Name: "the last deployment", Phase: bad, Problems: []string{a.FailedRun.Reason}})
 	}
@@ -256,10 +265,25 @@ func (c *StackChecks) judge(ctx context.Context, s *StackCheck, a *doco.AppRepor
 	}
 	k.State, k.RolledOutAt, k.SoakEndsAt, k.CheckedAt = res.State, res.RolledOutAt, res.SoakEndsAt, now
 	k.Signals, k.Reasons = res.Signals, res.Reasons
+	if k.State == verify.Good && !s.Deployed {
+		c.unconfirmed(k, now)
+	}
 	if k.State == verify.Failed && !s.Told {
 		s.Told = true
 		c.Logger.Error("a Docker app failed its checks after a deployment", "stack", s.Stack, "revision", s.Revision, "reason", strings.Join(k.Reasons, "; "))
 	}
+}
+
+// unconfirmed holds back a pass that only the containers speak for. doco-cd forgets
+// its runs when it restarts, and the next one tells again.
+func (c *StackChecks) unconfirmed(k *Check, now time.Time) {
+	const why = "doco-cd has not said that it finished the deployment"
+	sig := verify.Signal{Name: "deployment", State: verify.SignalWaiting, Detail: why}
+	k.State = verify.Verifying
+	if !now.Before(k.SoakEndsAt.Add(verify.AnswerGrace)) {
+		k.State, sig.State, k.Reasons = verify.Unverifiable, verify.SignalUnknown, []string{why}
+	}
+	k.Signals = append(k.Signals, sig)
 }
 
 // folder is that of a stack in the repository, as last read when git does not
@@ -352,12 +376,16 @@ func (c *StackChecks) Shown(stack, revision string) *kube.StackCheck {
 	if !ok || s.Revision != revision {
 		return nil
 	}
-	m, ok := checkMarks[s.Check.State]
+	check := &s.Check
+	if check.open() && s.Last != nil {
+		check = s.Last
+	}
+	m, ok := checkMarks[check.State]
 	if !ok {
 		m = checkMarks[verify.RollingOut]
 	}
-	out := &kube.StackCheck{Status: m.Status, Icon: m.Icon, Text: s.Check.text(c.now()), Signals: []kube.StackSignal{}}
-	for _, sig := range s.Check.Signals {
+	out := &kube.StackCheck{Status: m.Status, Icon: m.Icon, Text: check.text(c.now()), Signals: []kube.StackSignal{}}
+	for _, sig := range check.Signals {
 		out.Signals = append(out.Signals, kube.StackSignal{Name: sig.Name, State: string(sig.State), Detail: sig.Detail})
 	}
 	return out

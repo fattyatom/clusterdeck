@@ -11,7 +11,9 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/fattyatom/clusterdeck/internal/doco"
 	"github.com/fattyatom/clusterdeck/internal/gitops"
@@ -57,13 +59,11 @@ func (h *host) CountLogs(_ context.Context, filter string, _, _ time.Time) (int6
 }
 
 func (h *host) again() {
-
 	h.StackChecks = &StackChecks{
 		Env: EnvTesting, Docker: h, Folders: h, Checker: &verify.Checker{Health: h, Policies: h},
 		Store: StackConfigMap{Core: h.kube}, Namespace: "deck-testing", PeerNamespace: "deck", Logger: slog.New(slog.NewJSONHandler(&h.log, nil)),
 		Now: func() time.Time { return h.clock },
 	}
-
 }
 
 func service(name, state, health string) doco.Service {
@@ -71,7 +71,8 @@ func service(name, state, health string) doco.Service {
 }
 
 func shopStack(env, revision string, at time.Time) doco.AppReport {
-	return doco.AppReport{App: doco.App{Stack: env + "-shop", Env: env, App: "shop", Revision: revision, DeployedAt: &at, Health: doco.Healthy,
+	ended := at.Add(20 * time.Second)
+	return doco.AppReport{DeployedRun: &doco.Run{CreatedAt: at.Add(-time.Minute), FinishedAt: &ended}, App: doco.App{Stack: env + "-shop", Env: env, App: "shop", Revision: revision, DeployedAt: &at, Health: doco.Healthy,
 		Services: []doco.Service{service("web", "running", "healthy")}}}
 }
 
@@ -216,6 +217,7 @@ func TestADeploymentRetriedForEverStillGetsAVerdict(t *testing.T) {
 func TestADeploymentThatDidNotFinishIsNotAPass(t *testing.T) {
 	h := newHost(t)
 	ended := now.Add(20 * time.Second)
+	h.apps[0].DeployedRun = nil
 	h.apps[0].FailedRun = &doco.Run{CreatedAt: now.Add(-time.Minute), FinishedAt: &ended, Reason: "an image could not be pulled"}
 	h.pass(11 * time.Minute)
 	h.says(t, "checks failed: ")
@@ -226,7 +228,11 @@ func TestADeploymentThatDidNotFinishIsNotAPass(t *testing.T) {
 	h = newHost(t)
 	before := now.Add(-time.Second)
 	h.apps[0].FailedRun = &doco.Run{CreatedAt: now.Add(-time.Minute), FinishedAt: &before}
-	h.pass(18 * time.Minute)
+	h.apps[0].DeployedRun = nil
+	h.pass(12 * time.Minute)
+	h.says(t, "checking")
+	h.apps[0].DeployedRun = &doco.Run{CreatedAt: now, FinishedAt: &ended}
+	h.pass(6 * time.Minute)
 	h.says(t, "checks passed")
 }
 
@@ -366,4 +372,117 @@ func TestACheckIsNotLostWhenItCannotBeSaved(t *testing.T) {
 	h.again()
 	h.pass(time.Minute)
 	h.says(t, "checks passed")
+}
+
+func TestAFailedDeploymentOfTheNextVersionIsNotBlamedOnThisOne(t *testing.T) {
+	h := newHost(t)
+	h.pass(3 * time.Minute)
+	ended := h.clock
+	h.apps[0].FailedRun = &doco.Run{CreatedAt: ended, FinishedAt: &ended, Reason: "the next one could not be pulled"}
+	h.pass(15 * time.Minute)
+	if h.says(t, "checks passed"); h.told() != 0 {
+		t.Errorf("told: %s", h.log.String())
+	}
+}
+
+func TestADeploymentDocoCDDoesNotSpeakForIsNotAPass(t *testing.T) {
+	h := newHost(t)
+	finished := h.apps[0].DeployedRun
+	h.apps[0].DeployedRun = nil
+	h.pass(18 * time.Minute)
+	h.says(t, "checking: waiting: doco-cd has not said")
+	h.apps[0].DeployedRun = finished
+	h.pass(time.Minute)
+	h.says(t, "checks passed")
+
+	h = newHost(t)
+	before := now.Add(-time.Second)
+	h.apps[0].DeployedRun = &doco.Run{CreatedAt: before, FinishedAt: &before}
+	h.pass(90 * time.Minute)
+	if h.says(t, "can't be verified: doco-cd has not said"); h.told() != 0 {
+		t.Errorf("told: %s", h.log.String())
+	}
+
+	h = newHost(t)
+	failed := now.Add(20 * time.Second)
+	h.apps[0].DeployedRun, h.apps[0].FailedRun = nil, &doco.Run{CreatedAt: now, FinishedAt: &failed}
+	h.pass(5 * time.Minute)
+	h.apps[0].FailedRun = nil
+	h.pass(85 * time.Minute)
+	h.says(t, "can't be verified: doco-cd has not said")
+}
+
+func TestTroubleLateInACheckMayLastAsLongAsEarlyTrouble(t *testing.T) {
+	for _, health := range []string{doco.Progressing, doco.Degraded} {
+		h := newHost(t)
+		h.pass(5 * time.Minute)
+		h.clock = now.Add(2 * time.Hour)
+		h.becomes(health)
+		h.pass(10 * time.Minute)
+		h.says(t, "checking")
+		h.pass(time.Minute)
+		h.says(t, "checks failed: web failed")
+	}
+}
+
+func TestAFailureStaysOnThePageWhileTheSameVersionIsTriedAgain(t *testing.T) {
+	h := newHost(t)
+	h.becomes(doco.Degraded)
+	h.pass(11 * time.Minute)
+	h.says(t, "checks failed")
+	at := h.clock
+	h.apps[0].DeployedAt = &at
+	h.pass(5 * time.Minute)
+	h.says(t, "checks failed")
+	h.becomes(doco.Healthy)
+	h.apps[0].DeployedRun = &doco.Run{CreatedAt: at, FinishedAt: &at}
+	h.pass(20 * time.Minute)
+	h.says(t, "checks passed")
+}
+
+func TestAnAppFirstSeenLateGetsTheSameTimeToComeBack(t *testing.T) {
+	h := newHost(t)
+	apps := h.apps
+	h.clock = now.Add(50 * time.Minute)
+	h.becomes(doco.Progressing)
+	h.pass(time.Minute)
+	h.apps = []doco.AppReport{}
+	h.pass(5 * time.Minute)
+	h.apps = apps
+	h.says(t, "checking")
+}
+
+func TestChecksAreNotStartedAfreshWhenTheSavedOnesCannotBeRead(t *testing.T) {
+	h := newHost(t)
+	h.pass(18 * time.Minute)
+	h.again()
+	h.kube.PrependReactor("get", "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return h.clock.Before(now.Add(20 * time.Minute)), nil, errors.New("down")
+	})
+	asked := len(h.scopes)
+	h.pass(time.Minute)
+	h.says(t, "nothing")
+	h.pass(3 * time.Minute)
+	if h.says(t, "checks passed"); len(h.scopes) != asked {
+		t.Error("the version is checked twice")
+	}
+}
+
+func TestACopyDoesNotOverwriteWhatItHasNotRead(t *testing.T) {
+	h := newHost(t)
+	h.pass(time.Minute)
+	h.kube.PrependReactor("update", "configmaps", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		cm := a.(k8stesting.UpdateAction).GetObject().(*corev1.ConfigMap)
+		if cm.ResourceVersion != "7" {
+			return true, nil, errors.New("conflict")
+		}
+		return true, cm, nil
+	})
+	store := StackConfigMap{Core: h.kube}
+	if _, err := store.Save(ctx, "deck-testing", EnvTesting, "[]", &SavedChecks{Version: "6"}); err == nil {
+		t.Error("saved over a newer one")
+	}
+	if got, err := store.Save(ctx, "deck-testing", EnvTesting, "[]", &SavedChecks{Version: "7"}); err != nil || got.Version != "7" {
+		t.Errorf("%+v, %v", got, err)
+	}
 }
