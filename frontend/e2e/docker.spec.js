@@ -47,6 +47,24 @@ test("an app that runs fine but failed to deploy says so", async ({ page, world 
   await expect(row(page, fine.namespace)).not.toContainText("Last deployment failed");
 });
 
+test("a Docker app shows how the checks of its version stand, and why", async ({ page, world }) => {
+  for (const words of ["checks passed", "checks failed", "checking"]) {
+    const a = need(world.stacks, (a) => a.stack.check?.status.text === words, `a Docker app whose version says ${words}`);
+    await page.goto(`/${appPageHref(a)}`);
+    const r = row(page, a.namespace);
+    await expect(r.locator("summary")).toContainText(words);
+    if (a.stack.check.text) await expect(r.locator("summary")).toContainText(a.stack.check.text);
+    const checks = r.getByRole("list", { name: "Checks" });
+    await expect(checks).toBeHidden();
+    await r.locator("summary").click();
+    for (const s of a.stack.check.signals) await expect(checks).toContainText(s.detail);
+  }
+  const old = need(world.stacks, (a) => !a.stack.check, "a Docker app that was not watched");
+  await page.goto(`/${appPageHref(old)}`);
+  await expect(row(page, old.namespace)).toBeVisible();
+  await expect(row(page, old.namespace).locator("summary")).toHaveCount(0);
+});
+
 test("apps doco-cd refuses are a notice beside the cluster's apps", async ({ page, world }) => {
   const notice = "Docker: Apps: the doco-cd API key lacks a permission";
   const g = need(world.defaultEnv.groups, (g) => g.apps.every((a) => !a.stack), "an app of the cluster");

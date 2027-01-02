@@ -148,6 +148,7 @@ func run(logger *slog.Logger) error {
 		}
 	}
 	var recorder *release.Recorder
+	var stackChecks *release.StackChecks
 	if cfg.ReleasesEnv != "" {
 		recorder = &release.Recorder{
 			Argo: cluster, Promotions: promotions, Store: release.ConfigMaps{Core: core},
@@ -160,6 +161,15 @@ func run(logger *slog.Logger) error {
 				checker.Policies = &verify.CachedPolicy{Source: repo}
 			}
 			recorder.Checker = checker
+			if cfg.HealthPolicyPath != "" && opts.Stacks != nil {
+				stackChecks = &release.StackChecks{
+					Env:    cfg.ReleasesEnv,
+					From:   gitops.Stacks{RepoURL: "https://github.com/" + cfg.ReleasesRepo, Branch: cfg.ReleasesBranch, Config: cfg.DocoCDDeployConfig},
+					Docker: &doco.Client{URL: cfg.DocoCDURL, Key: cfg.DocoCDAPIKey}, Folders: github, Checker: checker,
+					Store: release.StackConfigMap{Core: core}, Namespace: cfg.ReleasesNamespace, PeerNamespace: cfg.ReleasesPeerNamespace, Logger: logger,
+				}
+				opts.StackChecks = stackChecks.Shown
+			}
 			recorder.Workloads, recorder.Statuses, recorder.PublicURL = cluster, github, cfg.PublicURL()
 			recorder.Cluster, recorder.Git, recorder.Auto = cluster, rollbacks, cfg.AutoRollbackApps
 		}
@@ -196,6 +206,9 @@ func run(logger *slog.Logger) error {
 	}()
 	if recorder != nil {
 		go recorder.Run(ctx, release.DefaultInterval)
+	}
+	if stackChecks != nil {
+		go stackChecks.Run(ctx, release.StackCheckInterval)
 	}
 	if watcher != nil && len(watcher.Stacks) > 0 {
 		go watcher.Watch(ctx, cfg.AutoRollbackInterval)

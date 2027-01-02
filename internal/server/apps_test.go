@@ -123,6 +123,20 @@ func TestAppsSayWhichStacksCanBeRolledBack(t *testing.T) {
 		t.Errorf("git unreadable: %+v", got.Notices)
 	}
 
+	if _, web, _ := stacks(may); web.Check != nil {
+		t.Errorf("check = %+v with none configured", web.Check)
+	}
+	checked := may
+	checked.StackChecks = func(name, revision string) *kube.StackCheck {
+		if name != "testing-web" {
+			return nil
+		}
+		return &kube.StackCheck{Text: "of " + revision}
+	}
+	if _, web, shop := stacks(checked); web.Check == nil || web.Revision == "" || web.Check.Text != "of "+web.Revision || shop.Check != nil {
+		t.Errorf("checks: web %+v, shop %+v", web.Check, shop.Check)
+	}
+
 	auto := may
 	auto.AutoStacks = func() map[string]*stack.Note {
 		return map[string]*stack.Note{"testing-web": {At: at, Text: "Merged #9"}, "testing-shop": nil}
